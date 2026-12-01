@@ -1,0 +1,12 @@
+{
+  "asset": "content/posts/ai/corecoder/assets/request-history.webp",
+  "source": "https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/demo.py",
+  "method": "Recorded the role and call ID of every message passed to ScriptedLLM.chat while running the upstream Fibonacci script through Agent.chat in a temporary directory. The third tool receipt contained a passing pytest result. Each plotted cell represents one observed message, and the request's separate tools field is excluded.",
+  "requests": [
+    ["system", "user"],
+    ["system", "user", "assistant:c1", "tool:c1"],
+    ["system", "user", "assistant:c1", "tool:c1", "assistant:c2", "tool:c2"],
+    ["system", "user", "assistant:c1", "tool:c1", "assistant:c2", "tool:c2", "assistant:c3", "tool:c3"]
+  ],
+  "rendering": "Matplotlib with Noto Sans CJK, exported as lossless WebP"
+}
