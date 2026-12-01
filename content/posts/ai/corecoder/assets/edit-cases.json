@@ -1,0 +1,171 @@
+{
+  "cases": [
+    {
+      "target": "line",
+      "gate": "allow",
+      "old_string": "    return a - b",
+      "new_string": "    return a + b",
+      "prompts": 1,
+      "receipt": "Error: old_string appears 2 times in ops.py. Include more surrounding lines to make it unique.",
+      "values": [
+        5,
+        5
+      ],
+      "tests": {
+        "test_add": "failed",
+        "test_subtract": "passed"
+      },
+      "checkpoints": 0,
+      "undo": "Nothing to undo."
+    },
+    {
+      "target": "add",
+      "gate": "allow",
+      "old_string": "def add(a, b):\n    return a - b",
+      "new_string": "def add(a, b):\n    return a + b",
+      "prompts": 1,
+      "receipt": "Edited ops.py\n--- a/ops.py\n+++ b/ops.py\n@@ -1,5 +1,5 @@\n def add(a, b):\n-    return a - b\n+    return a + b\n \n \n def subtract(a, b):\n",
+      "values": [
+        9,
+        5
+      ],
+      "tests": {
+        "test_add": "passed",
+        "test_subtract": "passed"
+      },
+      "checkpoints": 1,
+      "undo": "Restored ops.py."
+    },
+    {
+      "target": "subtract",
+      "gate": "allow",
+      "old_string": "def subtract(a, b):\n    return a - b",
+      "new_string": "def subtract(a, b):\n    return a + b",
+      "prompts": 1,
+      "receipt": "Edited ops.py\n--- a/ops.py\n+++ b/ops.py\n@@ -3,4 +3,4 @@\n \n \n def subtract(a, b):\n-    return a - b\n+    return a + b\n",
+      "values": [
+        5,
+        9
+      ],
+      "tests": {
+        "test_add": "failed",
+        "test_subtract": "failed"
+      },
+      "checkpoints": 1,
+      "undo": "Restored ops.py."
+    },
+    {
+      "target": "line",
+      "gate": "deny",
+      "old_string": "    return a - b",
+      "new_string": "    return a + b",
+      "prompts": 1,
+      "receipt": "Permission denied: the user refused this edit_file call. Do not retry it unchanged; ask what they would prefer instead.",
+      "values": [
+        5,
+        5
+      ],
+      "tests": {
+        "test_add": "failed",
+        "test_subtract": "passed"
+      },
+      "checkpoints": 0,
+      "undo": "Nothing to undo."
+    },
+    {
+      "target": "add",
+      "gate": "deny",
+      "old_string": "def add(a, b):\n    return a - b",
+      "new_string": "def add(a, b):\n    return a + b",
+      "prompts": 1,
+      "receipt": "Permission denied: the user refused this edit_file call. Do not retry it unchanged; ask what they would prefer instead.",
+      "values": [
+        5,
+        5
+      ],
+      "tests": {
+        "test_add": "failed",
+        "test_subtract": "passed"
+      },
+      "checkpoints": 0,
+      "undo": "Nothing to undo."
+    },
+    {
+      "target": "subtract",
+      "gate": "deny",
+      "old_string": "def subtract(a, b):\n    return a - b",
+      "new_string": "def subtract(a, b):\n    return a + b",
+      "prompts": 1,
+      "receipt": "Permission denied: the user refused this edit_file call. Do not retry it unchanged; ask what they would prefer instead.",
+      "values": [
+        5,
+        5
+      ],
+      "tests": {
+        "test_add": "failed",
+        "test_subtract": "passed"
+      },
+      "checkpoints": 0,
+      "undo": "Nothing to undo."
+    },
+    {
+      "target": "line",
+      "gate": "plan",
+      "old_string": "    return a - b",
+      "new_string": "    return a + b",
+      "prompts": 0,
+      "receipt": "Plan mode is on, so this call was refused: plan mode is read-only. Do not retry it. Keep investigating with the read-only tools, then present the plan and stop. The user can approve it by typing \"approve\", or exit plan mode with /plan.",
+      "values": [
+        5,
+        5
+      ],
+      "tests": {
+        "test_add": "failed",
+        "test_subtract": "passed"
+      },
+      "checkpoints": 0,
+      "undo": "Nothing to undo."
+    },
+    {
+      "target": "add",
+      "gate": "plan",
+      "old_string": "def add(a, b):\n    return a - b",
+      "new_string": "def add(a, b):\n    return a + b",
+      "prompts": 0,
+      "receipt": "Plan mode is on, so this call was refused: plan mode is read-only. Do not retry it. Keep investigating with the read-only tools, then present the plan and stop. The user can approve it by typing \"approve\", or exit plan mode with /plan.",
+      "values": [
+        5,
+        5
+      ],
+      "tests": {
+        "test_add": "failed",
+        "test_subtract": "passed"
+      },
+      "checkpoints": 0,
+      "undo": "Nothing to undo."
+    },
+    {
+      "target": "subtract",
+      "gate": "plan",
+      "old_string": "def subtract(a, b):\n    return a - b",
+      "new_string": "def subtract(a, b):\n    return a + b",
+      "prompts": 0,
+      "receipt": "Plan mode is on, so this call was refused: plan mode is read-only. Do not retry it. Keep investigating with the read-only tools, then present the plan and stop. The user can approve it by typing \"approve\", or exit plan mode with /plan.",
+      "values": [
+        5,
+        5
+      ],
+      "tests": {
+        "test_add": "failed",
+        "test_subtract": "passed"
+      },
+      "checkpoints": 0,
+      "undo": "Nothing to undo."
+    }
+  ],
+  "manual": {
+    "undo": "Skipped ops.py: the file changed after the edit. The checkpoint was kept; review the file before undoing it.",
+    "checkpoints": 1,
+    "note_kept": true
+  }
+}

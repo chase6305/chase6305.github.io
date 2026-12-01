@@ -6,14 +6,14 @@ draft: false
 tags: ["CoreCoder", "LLM Agents", "Agent Harness", "Python", "CLI"]
 categories: ["人工智能"]
 authors: ["chase"]
-summary: "跟踪一条 Fibonacci 指令的四次模型调用，对照四种 pytest 回执，再看同一条失败断言怎样在上下文压缩、会话保存和续聊时被保留或截短。"
-description: "跟踪一条 Fibonacci 指令的四次模型调用，对照四种 pytest 回执，再看同一条失败断言怎样在上下文压缩、会话保存和续聊时被保留或截短。"
+summary: "沿一条 Fibonacci 指令读懂 CoreCoder 的主循环，用 pytest 核对九组编辑的结果，再追踪长日志和断流重试中模型实际拿到的消息。"
+description: "沿一条 Fibonacci 指令读懂 CoreCoder 的主循环，用 pytest 核对九组编辑的结果，再追踪长日志和断流重试中模型实际拿到的消息。"
 contentLanguage: "zh-CN"
 toc: true
 imageZoom: true
 images: ["assets/request-history.webp"]
 reading_prerequisites: "能运行 Python、读懂函数调用和 JSON。离线示例需要 Git 与 Python 3.10 或更新版本。"
-reading_focus: "观察工具回执怎样改变下一步，沿 Agent.chat 追踪消息的累积，再分清授权、会话恢复和文件撤销各自处理的状态。"
+reading_focus: "沿 Agent.chat 区分终端文字、工具回执和文件状态，亲手验证授权、断流重试与会话恢复怎样影响下一次请求。"
 related_posts:
   - "/posts/ai/pyrua-lean"
   - "/posts/ai/rrsi"
@@ -21,15 +21,19 @@ related_posts:
 
 终端显示 `tool: bash(...pytest...)` 时，测试跑过了吗？CoreCoder 在执行命令**之前**就打印这行提示。接下来，用户可能拒绝调用，pytest 可能找不到用例，也可能真的测出一个错误。三种情况都会产生工具回执，但下一步该做的事完全不同。[演示终端的输出位置][demo] · [工具分发顺序][dispatch]
 
-CoreCoder（原名 NanoCoder）是 Yufeng He 用 Python 写的开源终端编程智能体，采用 MIT 许可证。读者可以替换模型、单步调试一次工具调用，或给它接入新工具。本文固定到 2026 年 12 月 1 日的提交 `3082637`，包元数据为 `0.29.0`。这个快照中，`corecoder/` 下的 Python 源文件合计 3,892 行，含空行和注释，测试与文档另计。[固定版本源码][repo] · [包配置][package] · [许可证][license]
+CoreCoder（原名 NanoCoder）是 Yufeng He 用 Python 写的开源终端编程智能体，采用 MIT 许可证。读者可以替换模型、单步调试一次工具调用，或给它接入新工具。本文固定到 2026 年 12 月 1 日的提交 `3082637`，包元数据为 `0.29.0`。这个快照的 `corecoder/` 目录有 26 个 Python 文件，合计 3,892 行，含空行和注释。测试与文档另计。[固定版本源码][repo] · [包配置][package] · [许可证][license]
 
-第一次接触编程智能体，可以先运行演示，在第四次模型调用上设断点，读出真正的 pytest 输出。[安装与复跑](#demo) · [消息轨迹与断点](#trace)
+第一次接触编程智能体，可以先跑离线演示，再在第四次模型调用上设断点，读出真正的 pytest 输出。[安装与复跑](#demo) · [消息轨迹与断点](#trace)
 
-如果你关心的是“它怎么知道下一步该做什么”，可以直接比较四种测试回执。如果你遇到过“昨天的报错还在，今天续聊却说不清原因”，可以从日志留存实验读起。[回执如何改变下一步](#feedback) · [同一条断言能保留到哪一步](#retention)
+也可以从一个具体问题开始读。
+
+- 测试失败后，哪条消息会让它回头读代码？[比较四种测试回执](#feedback)
+- 工具显示编辑成功，为什么坏掉的测试反而更多了？[重放九次编辑](#edit-lab)
+- 昨天的报错还保存在会话里，为什么今天续聊只看得到失败数？[跟踪同一条断言](#retention)
 
 ## 1. 五分钟跑通离线演示 {#demo}
 
-下面的命令适用于 Linux 或 macOS 的 shell。在单独的虚拟环境中安装开发依赖，因为演示内部会调用 `python -m pytest`。安装需要联网，安装后的演示可以离线运行。[安装配置][package] · [命令行入口][cli]
+下面的命令适用于 Linux 或 macOS 的 shell。在单独的虚拟环境中安装开发依赖，因为演示内部会调用 `python -m pytest`。安装需要联网，演示本身可以离线运行。也可以直接在浏览器里切换下文的编辑实验。[安装配置][package] · [命令行入口][cli]
 
 ```bash
 git clone https://github.com/he-yufeng/CoreCoder.git
@@ -37,11 +41,13 @@ cd CoreCoder
 git checkout --detach 3082637e2a91abf0dafe4891033d924f52b21506
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[dev]'
+python -m pip install -e '.[dev]' 'pytest==8.4.2' 'openai==3.61.0'
 corecoder --demo
 ```
 
-演示结束时，终端会打印 `workspace kept at ...`。进入它给出的目录，再运行 `python -m pytest -q test_fib.py`。这个版本只定义了**一个测试函数，里面有三个断言**，分别检查 `fib(0) == 0`、`fib(1) == 1` 和 `fib(10) == 55`。本文在独立环境中复跑得到 `1 passed`。在临时目录把最后一个期望值改为 54 再跑一次，pytest 会指出实际得到的 55。演示屏幕上的结束语预先写在脚本里，真正的 pytest 输出保存在工具消息中。[演示及其生成文件][demo]
+这里固定了两个直接影响实验输出的依赖。pytest 负责运行生成的测试，OpenAI Python SDK 负责把服务端的响应流交给 CoreCoder。仓库给这两项设置了版本下限。上面的组合已在 Linux 的 Python 3.10.0 和 3.12.14 环境中分别通过文末的 38 项测试。第 6 节会更换 SDK 来比较同一次断线。[依赖声明][package] · [对照两套 SDK](#stream-replay)
+
+演示结束时，终端会打印 `workspace kept at ...`。生成的两个文件留在这个目录里，两次内置写入也各自登记了一个文件检查点。进入它给出的目录，再运行 `python -m pytest -q test_fib.py`。这个版本只定义了**一个测试函数，里面有三个断言**，分别检查 `fib(0) == 0`、`fib(1) == 1` 和 `fib(10) == 55`。本文在独立环境中复跑得到 `1 passed`。在临时目录把最后一个期望值改为 54 再跑一次，pytest 会指出实际得到的 55。演示屏幕上的结束语预先写在脚本里，真正的 pytest 输出保存在工具消息中。[演示及其生成文件][demo]
 
 **接真实模型时**，从要分析的项目目录启动 `corecoder`。默认后端使用 OpenAI 兼容的聊天接口，所选端点和模型需要支持流式输出与工具调用。将服务商的密钥设为 `CORECODER_API_KEY`，用 `CORECODER_MODEL` 指定模型 ID，自建或第三方端点再设 `OPENAI_BASE_URL`。单次只读任务可以用下面的命令。需要其他协议时，仓库还提供可选的 `litellm` 安装项，配合 `CORECODER_PROVIDER=litellm` 选择后端。[配置读取][config] · [两种后端][llm]
 
@@ -63,7 +69,7 @@ corecoder -p '阅读 pyproject.toml，指出 corecoder 命令由哪个 Python �
 
 用户只发出一条指令，模型接口却被调用四次。同一个模型回答也可以既含文字又含工具调用。循环判断是否继续，检查的是 `resp.tool_calls`。只要还有待执行的调用，哪怕文字已经写着“完成”，程序仍会先处理工具。顶层默认最多走 50 轮，耗尽时返回达到上限的提示。[Agent.chat 实现][agent]
 
-工具结果靠 ID 与请求配对。CoreCoder 先保存带 `tool_calls` 的 assistant 消息，再写入一条 `role="tool"` 消息，其中 `tool_call_id` 指回对应请求。如果工具执行途中按下 Ctrl+C，循环会给尚未记下回执的调用补上 `[interrupted]`，再重新抛出中断。这个标记修复了消息配对。某个并行调用可能已经写完文件，只是结果还没写入历史，重试前要先查看磁盘上的内容。[消息组装][llm] · [中断处理][agent]
+工具结果靠 ID 与请求配对。CoreCoder 先保存带 `tool_calls` 的 assistant 消息，再写入一条 `role="tool"` 消息，其中 `tool_call_id` 指回对应请求。如果工具执行途中按下 Ctrl+C，循环会给尚未记下回执的调用补上 `[interrupted]`，再重新抛出中断。这个标记修复了消息配对。某个并行调用可能已经写完文件，只是结果还没写入历史，重试前要先查看磁盘上的内容。若只是屏幕文字重复，可以先比较流式回调和实际工具次数。[断流回放](#stream-replay) · [消息组装][llm] · [中断处理][agent]
 
 <figure class="article-figure" id="fig-request-history">
 {{< post-image src="assets/request-history.webp" alt="四次请求都以系统消息和用户指令开头。第二次增加 c1 的调用与回执，第三次再增加 c2 一对，第四次再增加 c3 一对，消息条数依次为 2、4、6、8。" >}}
@@ -77,6 +83,8 @@ python -m pdb -m corecoder --demo
 ```
 
 在 `(Pdb)` 提示符输入 `b corecoder/demo.py:39`，再输入 `c`。第一次停住时，`p len(messages)` 得到 2。再输入三次 `c`，第四次停住时，`p messages[-1]["tool_call_id"]` 得到 `'c3'`，`p messages[-1]["content"]` 会显示真正的 pytest 输出。读过测试结果，再用最后一次 `c` 看演示给出的结束语。
+
+这个断点也能解释一句误导人的“通过”。在一次 Linux 复跑里，演示生成的临时目录名含有空格，`c3` 的错误输出显示 `cd` 没能进入目录，退出码为 2。此时 pytest 还没启动，演示仍然给出了同一句结束语。用引号括住终端打印的完整路径，进入该目录独立运行 `python -m pytest -q test_fib.py`，同一份文件得到 `1 passed`。[演示构造的命令][demo-command]
 
 ### 亲手观察一条回执
 
@@ -127,7 +135,7 @@ print(reply)
 | 分出独立对话做子任务 | `agent` | 子任务使用自己的消息历史，父任务收到一份文字报告。 |
 {.table-readable}
 
-以修复一个错误的加法函数为例。如果文件里两处都有 `return a - b`，只给这一行作 `old_string` 会命中两处，`edit_file` 返回匹配次数并保留原文件。把函数签名和缩进一起纳入旧文本，就能定位到 `add`。成功后工具返回 unified diff。此时可以确认“改到了哪一行”，还需执行测试才能回答“行为是否正确”。[精确替换][edit] · [命令输出处理][bash-tool]
+要找“已经动了哪一行”，可以看 `edit_file` 成功回执里的 unified diff。要找“动过哪些文件”，交互命令 `/diff` 会列出内置编辑与写入工具登记过的路径。如果想比较一个已纳入 Git 的文件和暂存区之间的实际内容，可在项目里运行 `git diff -- 文件名`。[编辑回执][edit-result] · [交互命令的文件列表][diff-command]
 
 ### 一条 pytest 命令的四种结果 {#feedback}
 
@@ -166,7 +174,32 @@ python -B feedback_probe.py --receipts
 
 交互模式里的“一直允许”按**工具名**保存。对 `bash` 的持久授权同样适用于以后提交的其他命令。普通单次模式 `-p` 没有人可询问，默认拒绝需要批准的调用。显式指定 `--yes` 会自动授权。将 `Agent` 嵌入 Python 程序时，要自己传入 `Permission` 才会走这一层授权，演示用的默认构造器省略了这个参数。[授权实现][permissions] · [CLI 装配][cli]
 
-`/undo` 管的是另一件事。内置的写入和编辑工具记录修改前的字节，并标记此次写出的内容。撤销一次写入会恢复旧内容，若当时是新建文件则移除它。若文件还在，但你后来手改了它，撤销会报告冲突并保留检查点。运行 pytest 所生成的缓存，以及 shell 命令造成的其他改动，都在这个撤销范围之外。实际操作仍使用运行 CoreCoder 的操作系统账户权限。[文件检查点][checkpoints] · [shell 执行][bash-tool]
+### 同样把减号改成加号，为什么会坏掉两个测试 {#edit-lab}
+
+`ops.py` 里有两个函数。任务是修好加法，同时保住减法。给两个函数同样的输入 7 和 2，加法测试期望 9，减法测试期望 5。初始结果都是 5。
+
+```python
+def add(a, b):
+    return a - b
+
+
+def subtract(a, b):
+    return a - b
+```
+
+每次都请 `edit_file` 把 `a - b` 换成 `a + b`。可以只给公共的返回行，也可以连同其中一个函数签名一起匹配。下面的九份记录来自三种匹配范围和三种编辑条件。每次从原文件重新开始。授权询问次数来自 `Permission` 回调，回执来自 `Agent.chat()` 的消息历史。随后由实验脚本单独运行两个 pytest 用例，因此即使编辑被拒，仍然有测试结果。[参数匹配][edit-match] · [计划模式与授权][permit]
+
+{{< corecoder-edit >}}
+
+先看“允许一次”。只给返回行会命中两处，文件保留原样。包含 `add` 签名时，两项测试都通过。换成 `subtract` 签名，回执同样以 `Edited ops.py` 开头，加法却仍算出 5，原本正确的减法也变成了 9。展开回执中的差异，能看见加号究竟落在哪个函数。再选“计划模式”，三种旧文本都会在匹配之前被拦住，授权询问次数为 0。
+
+在第 1 节的虚拟环境里运行下面的命令，可以重做全部九组。加上 `--json` 会打印完整回执和两个测试各自的结果，临时文件的绝对路径统一显示为 `ops.py`。[下载 edit_probe.py](edit_probe.py) · [查看九组原始记录](assets/edit-cases.json)
+
+```bash
+python -B edit_probe.py
+```
+
+**撤销检查的是文件字节。** 两次成功写入各生成一个检查点。直接撤销后，实验逐字节比对了恢复的文件，包括原有的 CRLF 行尾。在另一份修好加法的文件末尾手动加一行注释，另起一个 Python 进程读取同一份检查点再撤销，结果变为 `Skipped`。注释仍在，检查点也还剩一个。默认检查点栈保存在 `~/.corecoder/checkpoints.json`，记录的是文件路径和写入前后的内容，新启动的进程也从这份栈取最近一项。第 7 节的会话 ID 则用来找回消息。内置工具新建的文件在撤销时会被移除，shell 和测试进程产生的其他文件由它们自行管理。[记录与撤销][undo-impl] · [检查点的磁盘位置][checkpoints]
 
 ## 5. 长日志里的失败断言能保留多久 {#context}
 
@@ -229,15 +262,39 @@ python -B context_probe.py
 
 ## 6. 模型流、并发调用和子智能体 {#concurrency}
 
-**流式响应怎样变成一次完整调用？** 接口可能分几段才送全文件名和参数。模型适配层 `llm.py` 在接收过程中把正文交给终端显示，把工具参数片段按调用索引收集起来。流读完后才解析 JSON、生成 `ToolCall`，交给主循环执行。这个顺序也决定了失败恢复方式。建立响应流时遇到暂时性故障，可在重试用尽后尝试配置的备用模型。已经开始读取的流中断时，支持的暂时性错误只会在同一模型上重试。工具执行发生在响应组装完成之后。[流式解析与重试][llm]
+### 屏幕上说了两次“正在读”，文件读了几次 {#stream-replay}
 
-### 同一轮同时读两个文件
+第 2 节的脚本模型直接返回完整的工具调用。真实接口还要走一步。服务端可以用 SSE（Server-Sent Events）分段发送正文和工具参数。正文一到，`on_token` 就能让终端显示它。工具参数先按 `index` 分组，同一索引的参数片段按到达顺序拼接。适配器读完这一轮才解析 JSON，把完整的 `ToolCall` 交给 `Agent.chat()`。[流式组装][stream-drain] · [进入工具分发的时机][dispatch]
 
-批量调用共用一份对话历史。例如同时读取实现和测试时，主循环先在调度线程上处理授权，再把获准调用交给线程池，最多 8 个工作线程，按请求顺序把回执写回历史。按序写回只能保证消息顺序。如果“跑测试”依赖“改完文件”，应拆成前后两轮。文件写锁能串行化修改，却不能推断两个调用的业务依赖。[批量分发][agent] · [文件修改锁][tool-base]
+用第 1 节的虚拟环境运行下面的脚本。本机端点通过 HTTP 给 SDK 发送固定事件，真实的 `ReadFileTool` 读取临时的 `ops.py`。端点先发一段“正在读。”，再交错发送两个调用。索引 1 要读第 5 行的 `subtract`，索引 0 要读第 1 行的 `add`。CoreCoder 按索引组装调用，所以下一轮模型请求里的工具回执依次是 `add-line`、`sub-line`。编号把每行内容配回了正确的请求。[下载 stream_probe.py](stream_probe.py)
+
+```bash
+python -B stream_probe.py --trace
+```
+
+下面这组结果使用 Python SDK `openai 3.61.0`。实验把 SDK 自身的请求重试次数设为 0，以便单独数清 CoreCoder 发出的 HTTP 请求。`primary` 和 `backup` 是同一个本机端点接受的两个模型名。两次中断实验都在正文和第一个工具参数片段送达后提前关闭连接。[建流与备用模型][stream-retry] · [建流重试的次数][create-retry]
+
+| 本机端点做了什么 | 屏幕、读文件工具与下一轮请求的实测结果 |
+| --- | --- |
+| 一次送完 | “正在读”出现 1 次，两行各读 1 次。主模型接到两份回执后作答。 |
+| 主模型建流连续三次返回 HTTP 503 | 备用模型发起两次读取，各读 1 行。工具回执又发给了主模型，新一轮从配置的首选模型开始。 |
+| 第一次截断，重发时送完 | “正在读”出现 2 次，历史中发起调用的助手消息只有 1 条。两行各读 1 次。 |
+| 每次都在同一位置截断 | 主模型共试 3 次，屏幕上出现 3 次“正在读”。实际读取 0 次，最终抛出 `APIConnectionError`，历史里只剩原用户消息。 |
+{.table-readable}
+
+**诊断时先分清故障发生在哪一步。** 建立流之前，暂时性故障耗尽重试后可以换备用模型。已经开始读取的流发生受支持的连接异常时，CoreCoder 在同一模型上从头请求，终端已经显示的文字会留在屏幕上。工具执行要等一次响应成功组装完成。排查重复执行时，可以同时数工具入口的调用次数，并核对下一轮请求里的 `tool_call_id`。[两层重试的实现][stream-retry] · [中途断流的上游测试][stream-tests]
+
+**同一个断开的连接，在两套 SDK 里表现不同。** 在另一套虚拟环境中，把第 1 节安装命令末尾的 `openai==3.61.0` 换成 `openai==1.109.1`，用同一份脚本重跑。CoreCoder 提交、事件的发送顺序和中断位置都相同。两组截断都只发出 1 次 HTTP 请求，实际读取 0 次，异常为 `RemoteProtocolError`。这一版直接把底层读流异常向上传递。上表使用的 `3.61.0` 会把它转成 CoreCoder 能识别的 `APIConnectionError`。所以复核重试次数时，除了 CoreCoder 提交，也要记下脚本首行打印的 SDK 版本。[1.109.1 的事件迭代器][sdk-legacy] · [3.61.0 的异常转换][sdk-modern]
+
+### 两个读请求按什么顺序返回 {#同一轮同时读两个文件}
+
+上一例中哪份回执排在前面，由请求顺序决定。主循环先在调度线程处理整批调用的执行前钩子和授权，再把获准的调用交给最多 8 个线程。它按请求顺序收回结果，实际读完文件的先后可以不同。如果第二步要验证第一步刚改好的文件，应把“编辑”和“跑测试”放在相邻的两轮，等编辑回执回来再发测试请求。内置文件写锁保护读改写过程，测试命令有自己的执行时机。[批量分发][parallel] · [文件修改锁][tool-base]
 
 ### 子任务能看到父任务的什么信息
 
-`agent` 工具创建新的 `Agent`，有独立历史和清单，与父级共享模型客户端、授权对象和钩子。子任务的第一条用户消息来自委托文本。若设置了依赖，调用者还会把上游报告追加到这条消息。子级移除了继续派生的 `agent` 工具。`research` 模式进一步只暴露四个只读白名单工具，适合独立查清一个函数被哪些测试覆盖。命名子任务可用 `depends_on` 显式表达依赖，例如让第二个工作者拿到第一个的调查报告再分析遗漏用例。一组最多 8 项，同一批最多 4 项并行，汇报按输入顺序排列。父子任务可以读写同一文件。一个任务改动磁盘文件后，另一个任务再次读取时就可能看到新内容。[子任务与依赖调度][subagent] · [离线协作示例][team-demo]
+假设父任务要求“修好 `add`，保留 `subtract`”。想把检查工作交给子任务，应在委托文本里写明这两个约束。子任务有新的消息历史和清单，自己的首条用户消息来自委托文本。它与父任务共用模型客户端、授权对象和钩子，也能读取同一工作区。单个子任务最多运行 20 轮。指定 `research` 模式时，它只从父级工具中保留只读白名单里的工具。[构造子任务][child-tools] · [委托文本的组装方式][child-prompt]
+
+如果让第二个子任务审查第一个的调查结果，用命名任务的 `depends_on` 声明依赖。调度器会把已完成的上游文字报告附进第二个任务的提示，父级最终按输入顺序收到各份报告。一组最多 8 项，同一批最多 4 项并行。上游报告若超过 5,000 个字符，传递的是前 4,500 个字符和截短标记。需要下游核对的证据，可以在报告里写出文件路径、测试名和行号，让它重新读取。[报告截短][child-prompt] · [依赖调度][team-schedule] · [离线协作示例][team-demo]
 
 ## 7. 保存一次对话，或接入自己的工具 {#extensions}
 
@@ -251,7 +308,53 @@ python -B context_probe.py
 
 ### 怎样接入项目手册
 
-假设需要“按错误编号查询项目手册”。若查询逻辑就在 Python 进程里，继承 `Tool`，给出名字、带编号参数的 schema 和返回文本的 `execute()`，把实例加入传给 `Agent` 的工具列表即可。可以沿用前面回执实验的办法，用脚本模型验证一个存在的编号和一个缺失编号。自定义工具会经过按名称判断的授权流程。授予哪些工具只读能力需要在实现中明确决定。[工具基类][tool-base] · [权限表][permissions]
+假设仓库有一本项目手册，要按编号读一条说明。最小实现只需要一个名字、参数说明和返回文本的 `execute()`。工具对象同时用在两处。它的 `schema()` 告诉模型可以发什么参数，`Agent(tools=[...])` 把名字注册到本地执行表。下面查的是一份固定字典，适合先把从注册到回执的链路走通。[工具基类][tool-base] · [注册与分发][tool-dispatch]
+
+<details>
+<summary>运行一个本地手册工具，分别查询已有编号和缺失编号</summary>
+
+在第 1 节的环境中运行以下代码。两次都走完整的 `Agent.chat()`。
+
+```python
+from corecoder.agent import Agent
+from corecoder.demo import ScriptedLLM
+from corecoder.llm import LLMResponse, ToolCall
+from corecoder.permissions import Permission
+from corecoder.tools.base import Tool
+
+
+class LookupNote(Tool):
+    name = "lookup_note"
+    description = "按编号读取项目手册中的一条说明"
+    parameters = {
+        "type": "object",
+        "properties": {"code": {"type": "string"}},
+        "required": ["code"],
+    }
+
+    def execute(self, code: str) -> str:
+        notes = {"E17": "配置文件缺少 project 字段。"}
+        return notes.get(code, f"手册中没有 {code}。")
+
+
+def consent(name, arguments):
+    return "once" if name == "lookup_note" else "deny"
+
+
+for code in ("E17", "E99"):
+    call = ToolCall(id=code, name="lookup_note", arguments={"code": code})
+    model = ScriptedLLM([LLMResponse(tool_calls=[call]), LLMResponse(content="查阅结束")])
+    agent = Agent(llm=model, tools=[LookupNote()], permission=Permission(ask=consent))
+    agent.chat(f"查阅 {code}")
+    receipt = next(m for m in agent.messages if m.get("tool_call_id") == code)
+    print(code, receipt["content"])
+```
+
+输出依次为 `E17 配置文件缺少 project 字段。` 和 `E99 手册中没有 E99。`。后者表明查询已执行，只是字典里没有这个编号。再把 `Permission(ask=consent)` 改为 `Permission()`，两次都会得到授权拒绝。这个版本按工具名识别四个内置只读工具，自定义的 `lookup_note` 需要自己的授权决定。[按名称判断的授权表][permissions]
+
+</details>
+
+上例把工具注册在这一个 Python 程序里。要让平时启动的 `corecoder` 也能调用它，可以沿 CLI 创建 `Agent` 的位置找到工具列表，那里合并了内置的 `ALL_TOOLS` 和已发现的 MCP 工具。[内置注册表][registry] · [CLI 装配工具的位置][cli-tools]
 
 若手册已经由独立服务提供，可以用 **MCP（Model Context Protocol）** 接入。在 `~/.corecoder/mcp.json` 配置服务后，客户端通过本地进程的标准输入输出或 Streamable HTTP 握手，按服务声明发现工具、文本资源和提示模板。外部工具会带上 `mcp__服务名__工具名` 前缀，沿用原有授权与回执流程。`/mcp` 可查连接状态。一次远端操作超时时，服务端可能已经完成操作，重连后应先核对结果。仓库提供了两种传输方式的完整配置示例。[MCP 客户端][mcp] · [本地进程示例][mcp-local] · [HTTP 示例][mcp-http]
 
@@ -259,7 +362,7 @@ python -B context_probe.py
 
 如果想知道“拒绝写入以后，模型还能继续调查吗”，可以先读 `tests/test_plan_mode.py` 中的拒写用例，再回到 `agent.py` 看拒绝理由在哪一步进入历史。如果想知道“保存在摘要里的约束还能留多久”，可以从 `tests/test_context_rolling_summary.py` 看第二次压缩究竟提交哪些新消息。这两处测试都能让读者替换一个输入，直接检查工作目录或消息列表的变化。[计划模式测试][plan-tests] · [滚动摘要测试][context-tests]
 
-在固定提交的源码根目录运行以下命令，即可复查本文涉及的离线演示、计划模式、滚动摘要、文件撤销，以及会话的导出和续聊。本文实测这组用例为 `26 passed`。其中演示用例核对了入口返回值、函数名和测试文件的存在性。要验收算出来的 Fibonacci 数值，还要查看生成目录里的 pytest 结果。[上游演示测试][demo-test]
+在固定提交的源码根目录运行以下命令，即可复查本文涉及的离线演示、计划模式、滚动摘要、文件撤销，以及会话的导出和续聊。这组共 26 个用例。其中演示用例核对了入口返回值、函数名和测试文件的存在性。要验收算出来的 Fibonacci 数值，还要查看生成目录里的 pytest 结果。[上游演示测试][demo-test]
 
 ```bash
 python -m pytest -q \
@@ -271,6 +374,17 @@ python -m pytest -q \
   tests/test_session_catalog_cli.py::test_valid_resume_installs_history_and_selects_model_before_construction
 ```
 
+想复核第 4 节和第 6 节，可以再跑下面这组。前两个用例分别验证重复匹配和 Windows 行尾，接着两组覆盖流中重试和备用模型，最后一个检查依赖报告能否传给下游。两组合计实测 `38 passed`。[中途断流用例][stream-tests] · [按依赖转交报告的用例][team-test]
+
+```bash
+python -m pytest -q \
+  tests/test_tools.py::test_edit_file_duplicate_string \
+  tests/test_tools.py::test_edit_file_keeps_crlf_line_endings \
+  tests/test_core.py::TestMidStreamRetry \
+  tests/test_core.py::TestModelFallback \
+  tests/test_multi_agent.py::test_multi_agent_dependencies_share_results_in_dependency_order
+```
+
 想往其他模块深入，仓库的 `article/` 目录还收录了作者的八篇中英双语源码导读，其中第 3 篇讲模型与费用，第 5 篇讲并行和子智能体，第 8 篇讲扩展接口。[上游测试目录][tests] · [作者导读目录][essays]
 
 ## 阅读自测与验收 {#self-check}
@@ -280,11 +394,31 @@ python -m pytest -q \
 - **四次请求的消息条数合计为 20，为什么结束时历史只有 8 条？** 每次请求都会再次带上较早的消息。会话历史保存一条用户消息、三对调用与回执和最终回答，系统消息在每次发起请求时组装。
 - **模型一边输出文字一边请求读文件，主循环何时停？** 这一轮先执行读文件并追加回执。后续响应不含工具调用时，本次对话正常返回。
 - **已经批准执行计划，为什么写入时又出现确认？** 批准会退出计划模式，具体工具仍由当前会话的授权策略决定。
+- **编辑回执都是 Edited，怎样看出改错了函数？** 展开差异核对函数签名，再看两个独立用例。误改 subtract 时加法仍返回 5，减法变成 9，两个用例都失败。
 - **压缩目标是保留最近四条消息，为什么有时更多？** 若切分点落在工具回执上，实现会向前移动，保住发出请求的 assistant 消息。
 - **JSON 存档里还有 89 和 55，为什么续聊时模型只能说测试失败？** 加入新的用户消息后，主循环会在发给模型前重新检查预算。第 5 行的断言可能在这一刻被截短，末行的失败状态仍然可见。
 - **导出的 Markdown 没有断言，能据此判断回执已经截短吗？** 不能。导出只选保留的对话正文。若断言仅出现在工具回执里，JSON 仍可能保有它，核对数值还可以回到原始日志。
+- **屏幕出现两次“正在读”，怎样核实工具究竟执行了几次？** 数读文件入口的实际调用，再核对下一轮请求中的 ID。首次断流后重发成功的对照里，每个行号只读了一次。
 - **从第二个用户轮次前分支，能拿回当时的文件吗？** 会话分支保存消息前缀。内置编辑可查文件检查点，shell 造成的文件变化需要另行恢复。
 
+[edit-match]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/tools/edit.py#L48-L89
+[edit-result]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/tools/edit.py#L90-L116
+[diff-command]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/cli.py#L436-L449
+[permit]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/agent.py#L138-L151
+[undo-impl]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/checkpoints.py#L67-L110
+[stream-drain]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/llm.py#L246-L309
+[stream-retry]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/llm.py#L201-L244
+[create-retry]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/llm.py#L329-L345
+[stream-tests]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/tests/test_core.py#L990-L1036
+[parallel]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/agent.py#L170-L215
+[child-tools]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/tools/agent.py#L81-L106
+[child-prompt]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/tools/agent.py#L138-L161
+[team-schedule]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/tools/agent.py#L207-L244
+[cli-tools]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/cli.py#L252-L269
+[tool-dispatch]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/agent.py#L153-L168
+[team-test]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/tests/test_multi_agent.py#L127-L159
+[sdk-legacy]: https://github.com/openai/openai-python/blob/a1493f92a7cd4399d57046aadc943aeadda5b8e7/src/openai/_streaming.py#L49-L56
+[sdk-modern]: https://github.com/openai/openai-python/blob/17a5c4765679a3830ac101e00a6718d52144a48c/src/openai/_streaming.py#L55-L61
 [repo]: https://github.com/he-yufeng/CoreCoder/tree/3082637e2a91abf0dafe4891033d924f52b21506
 [package]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/pyproject.toml
 [license]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/LICENSE
@@ -296,13 +430,11 @@ python -m pytest -q \
 [read]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/tools/read.py
 [tool-base]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/tools/base.py
 [registry]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/tools/__init__.py
-[edit]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/tools/edit.py
 [bash-tool]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/tools/bash.py
 [permissions]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/permissions.py
 [hooks]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/hooks.py
 [checkpoints]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/checkpoints.py
 [context-tests]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/tests/test_context_rolling_summary.py
-[subagent]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/tools/agent.py
 [team-demo]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/examples/multi_agent_demo.py
 [mcp]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/mcp.py
 [mcp-local]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/examples/mcp_filesystem.md
@@ -311,6 +443,7 @@ python -m pytest -q \
 [tests]: https://github.com/he-yufeng/CoreCoder/tree/3082637e2a91abf0dafe4891033d924f52b21506/tests
 [essays]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/article/00-index.md
 [dispatch]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/agent.py#L70-L124
+[demo-command]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/demo.py#L81-L95
 [demo-entry]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/demo.py#L38-L45
 [demo-test]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/tests/test_demo.py#L26-L32
 [compact-layers]: https://github.com/he-yufeng/CoreCoder/blob/3082637e2a91abf0dafe4891033d924f52b21506/corecoder/context.py#L67-L99

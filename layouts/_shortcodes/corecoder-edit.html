@@ -1,0 +1,54 @@
+{{- $id := printf "corecoder-edit-%d" .Ordinal -}}
+{{- $reference := (.Page.Resources.Get "assets/edit-cases.json").Content | transform.Unmarshal -}}
+{{- $default := index (where (where $reference.cases "gate" "allow") "target" "line") 0 -}}
+{{- $css := resources.Get "css/corecoder-edit.css" | minify | fingerprint -}}
+{{- $js := resources.Get "js/corecoder-edit.js" | minify | fingerprint -}}
+<link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+<section class="corecoder-edit" aria-label="编辑回执实验" data-corecoder-edit data-records="{{ $reference.cases | jsonify }}">
+  <div class="corecoder-edit__controls" data-controls hidden>
+    <label for="{{ $id }}-target">旧文本包含哪个函数签名
+      <select id="{{ $id }}-target" name="target">
+        <option value="line" data-choice-label="只给返回行">无</option>
+        <option value="add" data-choice-label="包含 add 的函数签名">add</option>
+        <option value="subtract" data-choice-label="包含 subtract 的函数签名">subtract</option>
+      </select>
+    </label>
+    <label for="{{ $id }}-gate">编辑条件
+      <select id="{{ $id }}-gate" name="gate">
+        <option value="allow">允许一次</option>
+        <option value="deny">拒绝一次</option>
+        <option value="plan">计划模式</option>
+      </select>
+    </label>
+  </div>
+  <p class="corecoder-edit__choice"><strong data-choice>只给返回行 · 允许一次</strong></p>
+  <p>授权询问 <span data-prompts>{{ $default.prompts }}</span> 次，编辑尝试结束时有 <span data-count>{{ $default.checkpoints }}</span> 个检查点。</p>
+  <dl class="corecoder-edit__tests">
+    <div>
+      <dt><code>add(7, 2)</code> 应返回 9</dt>
+      <dd>实测 <strong data-add>{{ index $default.values 0 }}</strong>，<code>test_add</code> <span data-add-test>{{ if eq $default.tests.test_add "passed" }}通过{{ else }}失败{{ end }}</span>。</dd>
+    </div>
+    <div>
+      <dt><code>subtract(7, 2)</code> 应返回 5</dt>
+      <dd>实测 <strong data-subtract>{{ index $default.values 1 }}</strong>，<code>test_subtract</code> <span data-subtract-test>{{ if eq $default.tests.test_subtract "passed" }}通过{{ else }}失败{{ end }}</span>。</dd>
+    </div>
+  </dl>
+  <p>随后直接撤销，CoreCoder 返回 <samp lang="en" data-undo>{{ $default.undo }}</samp></p>
+  <details>
+    <summary>查看 <code>edit-1</code> 的替换参数和回执</summary>
+    <div class="corecoder-edit__excerpt">
+      <p>要查找的原文 <code>old_string</code></p>
+      <pre><samp data-old>{{ $default.old_string }}</samp></pre>
+    </div>
+    <div class="corecoder-edit__excerpt">
+      <p>请求替换成的文本 <code>new_string</code></p>
+      <pre><samp data-new>{{ $default.new_string }}</samp></pre>
+    </div>
+    <div class="corecoder-edit__excerpt">
+      <p>工具回执</p>
+      <pre lang="en"><samp data-receipt>{{ $default.receipt }}</samp></pre>
+    </div>
+  </details>
+  <span class="hx:sr-only" role="status" aria-atomic="true" data-status></span>
+</section>
+<script src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}" defer></script>
