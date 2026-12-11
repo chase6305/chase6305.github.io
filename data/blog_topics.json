@@ -57,6 +57,7 @@
     "description": "先用 Transformer 与训练指标建立共同语言，再按视觉生成、强化学习或优化器分支选读；最后进入信息论、权重编辑与 Agent 自改进。各分支可以独立进入。",
     "posts": [
       "posts/ai/algorithms/overview.md",
+      "posts/ai/robust-regression-loss/index.md",
       "posts/ai/transformer-attention/index.md",
       "posts/ai/llm-training-metrics/index.md",
       "posts/ai/distributed-training-memory/index.md",

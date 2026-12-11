@@ -1,0 +1,30 @@
+{{- $css := resources.Get "css/grasp-angle.css" | minify | fingerprint -}}
+{{- $js := resources.Get "js/grasp-angle.js" | minify | fingerprint -}}
+<link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+<section class="grasp-angle" data-grasp-angle aria-label="夹指对称性与角度 Huber 实验">
+  <p><strong>换一个抓取要求，梯度往哪边指？</strong></p>
+  <p>目标工具角为 0°，预测绕工具 z 轴旋转。试着保持预测在 179°，只改变两根夹指能否互换。</p>
+  <fieldset data-controls hidden>
+    <legend>抓取设置</legend>
+    <label><span>预测转角 <strong data-angle-label aria-hidden="true">179°</strong></span>
+      <input name="angle" type="range" min="-180" max="180" step="1" value="179">
+    </label>
+    <label>Huber 阈值
+      <select name="threshold">
+        <option value="1">1°</option>
+        <option value="5" selected>5°</option>
+        <option value="30">30°</option>
+      </select>
+    </label>
+    <label class="grasp-angle__swap"><input name="swap" type="checkbox"> 两根夹指可以互换</label>
+  </fieldset>
+  <p data-settings>预测 179°，阈值 5°，要求夹指方向一致。</p>
+  <dl>
+    <div><dt>到有效目标的最短角</dt><dd data-error-angle>179°</dd></div>
+    <div><dt>角度 Huber 损失（rad²）</dt><dd data-cost>0.268825</dd></div>
+    <div><dt>损失对预测转角的导数（每弧度）</dt><dd data-slope>+0.087266</dd></div>
+  </dl>
+  <p data-direction>减小预测转角，损失会下降。</p>
+  <span class="hx:sr-only" role="status" aria-atomic="true" data-status></span>
+</section>
+<script src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}" defer></script>

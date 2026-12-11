@@ -80,6 +80,8 @@ def main():
             bundle.mkdir(parents=True)
             shutil.copyfile(ROOT / "content/orca-avatar-64.webp", bundle / "small.webp")
             (bundle / "wide.png").write_bytes(wide_png())
+            if relative == "posts/default":
+                (bundle / "chart.png").write_bytes(wide_png())
             shutil.copyfile(ROOT / "content/posts/ai/gymnasium/1/LunarLander.gif", bundle / "animation.gif")
             (bundle / "points.svg").write_text(
                 '<svg xmlns="http://www.w3.org/2000/svg" width="72pt" height="36pt" '
@@ -91,6 +93,8 @@ def main():
                 '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1e-2\n+2e-3\t1.25e2 5.02e1">'
                 '<rect width="125" height="50.2"/></svg>')
             setting = "" if option is None else f"reserveFigureSpace: {str(option).lower()}\n"
+            if relative == "posts/default":
+                setting += "eagerOriginalImages: [chart.png]\n"
             if not zoom:
                 setting += "imageZoom: false\n"
             (bundle / "index.md").write_text(
@@ -101,6 +105,8 @@ def main():
                 '![unknown](https://example.com/unknown.webp)\n\n'
                 '[![linked](small.webp)](https://example.com/paper)\n')
             with (bundle / "index.md").open("a") as stream:
+                if relative == "posts/default":
+                    stream.write('\n{{< post-image src="chart.png" alt="print-chart" >}}\n')
                 stream.write('\n![responsive](wide.png)\n\n![motion](animation.gif \"Motion preview\")\n')
                 stream.write('\n<figure class=\"article-figure\">\n'
                              '{{< post-image src=\"animation.gif\" alt=\"motion-bare\" >}}\n</figure>\n')
@@ -119,10 +125,18 @@ def main():
                 assert parsed.meta["og:image:alt"] == "raster"
                 assert parsed.meta["twitter:image:alt"] == "raster"
             images = parsed.images
-            assert len(parsed.zoom_links) == (9 if zoom else 0)
+            eager_chart = relative == "posts/default"
+            assert len(parsed.zoom_links) == (9 if zoom else 0) + int(eager_chart)
             assert all(link.get("target") == "_blank" and link.get("aria-label") for link in parsed.zoom_links)
-            assert {link["href"] for link in parsed.zoom_links} == ({images[name]["src"] for name in
-                ("raster", "points", "ratio", "scientific", "explicit", "unknown", "responsive", "motion", "motion-bare")} if zoom else set())
+            zoom_names = ["raster", "points", "ratio", "scientific", "explicit", "unknown", "responsive", "motion", "motion-bare"]
+            if eager_chart:
+                chart = images["print-chart"]
+                assert chart["src"].endswith("/chart.png") and chart["decoding"] == "sync"
+                assert chart.get("loading") != "lazy" and "srcset" not in chart
+                assert (chart["width"], chart["height"]) == ("640", "320")
+                zoom_names.append("print-chart")
+            assert {link["href"] for link in parsed.zoom_links} == ({images[name]["src"] for name in zoom_names} if zoom else set())
+            assert images["responsive"].get("loading") == "lazy" and images["responsive"]["decoding"] == "async"
             assert len(parsed.sources) == 2 and parsed.picture_depth == 0
             assert parsed.sources[0] == parsed.sources[1]
             source = parsed.sources[0]
@@ -164,7 +178,7 @@ def main():
                 assert "125.5/50.2" in images["ratio"]["style"].replace(" ", "")
                 assert "125/50.2" in images["scientific"]["style"].replace(" ", "")
                 assert "240px" in images["explicit"]["style"]
-    print(json.dumps({"page_modes": len(fixtures), "images_per_mode": 10,
+    print(json.dumps({"page_modes": len(fixtures), "base_images_per_mode": 10, "eager_original_chart": "passed",
                       "full_width_png_webp_and_original_links": "passed",
                       "responsive_zoom_uses_original": "passed",
                       "gif_static_picture_and_original_link": "passed",
