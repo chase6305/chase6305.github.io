@@ -127,6 +127,31 @@ class PoseLossTests(unittest.TestCase):
             row = f"| {degrees}° | " + " | ".join(f"{v:.4f}" for v in slopes) + " |"
             self.assertIn(row, self.article)
 
+    def test_one_step_table_against_central_differences(self):
+        # Differentiate with respect to the prediction, keeping the reading fixed.
+        losses = {
+            "半平方": lambda r: r**2 / 2,
+            "Huber": lambda r: huber(1, r),
+            "Pseudo-Huber": lambda r: np.hypot(1, r) - 1,
+            "Log-Cosh": lambda r: np.log(np.cosh(r)),
+            "Cauchy": lambda r: np.log1p(r**2) / 2,
+            "Welsch": lambda r: -np.expm1(-r**2) / 2,
+            "Tukey 双权": lambda r: (1 - max(0, 1 - r**2)**3) / 6,
+        }
+        table = self.article.split("| 残差为 3 时的导数 |", 1)[1].split("\n\n", 1)[0]
+        rows = table.splitlines()[2:]
+        self.assertEqual(len(rows), len(losses))
+        for row, (name, loss) in zip(rows, losses.items()):
+            label, slope, prediction = (cell.strip() for cell in row.strip("|").split("|"))
+            self.assertEqual(label, name)
+            step = 1e-5
+            grad = (loss(23 - (20 + step)) - loss(23 - (20 - step))) / (2 * step)
+            for cell, value in [(slope, -grad), (prediction, 20 - 0.1 * grad)]:
+                digits = cell.removeprefix("约 ").removesuffix(" mm")
+                places = len(digits.partition(".")[2])
+                tolerance = 0.5 * 10**(-places) if cell.startswith("约 ") else 1e-8
+                self.assertAlmostEqual(float(digits), value, delta=tolerance, msg=row)
+
     def test_scalar_broadcasting_changes_pairs(self):
         pred = torch.tensor([[0.], [10.]])
         labels = torch.tensor([0., 10.])
