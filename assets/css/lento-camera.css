@@ -1,0 +1,66 @@
+.lento-camera {
+  margin-block: 1.5em;
+  padding: 1em;
+  color: var(--chase-text);
+  background: var(--chase-surface);
+  border: 1px solid var(--chase-border);
+  border-radius: .8em;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.lento-camera .lento-camera__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,14em),1fr));
+  align-items: center;
+  gap: 1.25em;
+}
+.lento-camera svg {
+  display: block;
+  width: min(100%,18em);
+  margin-inline: auto;
+}
+.lento-camera [data-line], .lento-camera circle { stroke: var(--chase-accent); }
+.lento-camera circle { fill: var(--chase-accent); }
+.lento-camera input { accent-color: var(--chase-accent); }
+.lento-camera [data-current] { color: var(--chase-accent); font-weight: bold; }
+.lento-camera [hidden] { display: none !important; }
+.lento-camera [data-controls] { min-width: 0; }
+.content .lento-camera p { margin-block: .6em; }
+.lento-camera label { display: block; }
+.lento-camera input[type=range] {
+  display: block;
+  width: 100%;
+  height: 2em;
+  margin: 0 0 .5em;
+}
+.lento-camera input[type=checkbox] { width: 1em; height: 1em; }
+.lento-camera button {
+  margin-top: .8em;
+  color: var(--chase-accent);
+  background: var(--chase-surface-strong);
+  font: inherit;
+  padding: .4em .8em;
+  border: 1px solid;
+  border-radius: .4em;
+  cursor: pointer;
+}
+.lento-camera :is(input, button):focus-visible {
+  outline: 3px solid var(--chase-accent);
+  outline-offset: 3px;
+}
+@media (forced-colors: active) {
+  .lento-camera :is(input, button):focus-visible { outline-color: Highlight; }
+  .lento-camera [data-line], .lento-camera circle { stroke: CanvasText; }
+  .lento-camera circle { fill: CanvasText; }
+}
+.lento-camera [role=status] {
+  border-top: 1px solid var(--chase-border);
+  margin-top: 1em;
+  break-inside: avoid;
+}
+.content .lento-camera [role=status] p:last-child { margin-bottom: 0; }
+@media print {
+  .lento-camera { break-inside: avoid; }
+  .lento-camera button, .lento-camera input[type=range] { display: none; }
+  .lento-camera svg { max-width: 10em; }
+}

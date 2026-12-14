@@ -1,0 +1,75 @@
+{
+  "article": "content/posts/ai/lento-1/index.md",
+  "source": "https://lento-1.github.io/lento-1.pdf",
+  "pdf_sha256": "6d70ba300d1331ddebba9577568b44d74119dddb9c0cf806e4f001165fb949f3",
+  "figures": [
+    {
+      "asset": "assets/task.webp",
+      "source": "Appendix G.2. Two candidate blocks and one possible placement region. The arrow maps instruction to goal and does not specify a trajectory.",
+      "tool": "imagegen",
+      "prompt": "Create a very precise illustrated robotics task sheet, overhead top-down orthographic view, clean white studio background with a light birch rectangular worktable with softly rounded corners and very subtle grain filling the canvas. Wide landscape 3:2. Minimalist realistic miniature 3D objects lit from upper left. EXACTLY SIX physical items in a simple and immediately clear two-row arrangement. BACK ROW (upper third) from left to right: one red bell pepper with a little green stem, a small red wooden cube near that pepper, a WIDE gap, another IDENTICAL small red wooden cube, and one single brown potato near the second cube. Make the two cubes identical with red square tops. FRONT ROW (lower third): one empty red circular ceramic plate on the left and one empty green circular ceramic plate on the right. Both plates same diameter, lots of clear table surface between them, enough for a cube. Overlay two very simple diagram annotations: a thin navy dashed square at the exact midpoint of the EMPTY GAP between the plates, and a single gently curved solid navy ARROW starting immediately below the LEFT RED CUBE (the one next to pepper), traveling diagonally down and to the right through empty space, and ending pointing exactly into that dashed square. Arrowhead must point DOWNWARD to the dashed empty destination, no arrow touches either plate. Nothing on the plates. NO extra cube. NO objects besides exactly one pepper, two cubes, one potato and two plates. NO words, numbers, labels, letters, watermarks, check marks, hands, robot, logos. The task is to move the cube next to the pepper to the empty space between plates.",
+      "encoding": "WebP quality 94, original dimensions, no crop",
+      "sha256": "9539ab238d22c265008b634c453d11cc324867dceb912b21130884f55c7528b8"
+    },
+    {
+      "asset": "assets/architecture.webp",
+      "source": "Figure 4, Appendix C. Clockwise policy loop. Perception, context and receipts simplified.",
+      "tool": "imagegen",
+      "prompt": "Create a polished robotics paper architecture diagram, landscape 3:2, white background edge to edge, ample margins. Focus: Lento 1.0 closed-loop agent. Precision vector technical editorial illustration with subtle axonometric miniatures, crisp dark navy sans serif large labels, pastel blue, lilac, pale orange, mint green thin rounded outlines. Title at upper left “Lento 1.0” in bold navy. Under it exactly FOUR equal cards in a clean 2 by 2 grid. This is a CLOCKWISE LOOP with four arrows only in the center gutters, no diagonal shortcuts. Top left pale blue card heading “1  Observation”, icon of two small RGB cameras with a small view of a red cube near a red pepper on a table, subtitle “RGB + state”. Top right pale lavender card heading “2  Policy”, icon of a small deep purple layered neural chip, subtitle “Qwen3.8-27B”. Bottom RIGHT pale peach card heading “3  Min ARI”, icon of a simple document with a code bracket symbol and three orange lines, subtitle “Python cell”. Bottom LEFT pale mint card heading “4  Execution”, a beautiful miniature accurate white articulated robot arm with black joints, parallel-jaw gripper lifting a red cube over a white table, subtitle “Robot controller”. EXACTLY four medium weight dark blue directed arrows: top left RIGHT to top right; top right DOWN to bottom right; bottom right LEFT to bottom left; bottom left UP to top left. Consistent matching card heights, spacing, one high quality illustration in each. No other words, symbols outside cards, decorative elements, page numbers, watermark or footnotes. No secondary arrows or duplicate cards.",
+      "encoding": "WebP quality 94, original dimensions, no crop",
+      "sha256": "3b93b075d90978c29622355d41673f9c2e2d397f4098a7531cd455ba6f4de099"
+    },
+    {
+      "asset": "assets/lift.webp",
+      "source": "Appendix E.2. Contrasting hypothetical lift outcomes, not recorded episodes.",
+      "tool": "imagegen",
+      "prompt": "Create a professional educational illustration for a robotics paper in two side-by-side panels. Clean white background, landscape 3:2, precise minimalist isometric 3D product illustrations with pastel blue and light mint rounded thin frames, large dark navy sans-serif. Title “Lift verification” left aligned. Two closely matched close-up views of a two-finger parallel robotic gripper suspended from above, same scale and perspective, and ONE solid red cube per view over a pale wood table. A black horizontal gripper housing on a white industrial robot wrist, two vertical black fingers. In LEFT view label “Empty grasp”: the gripper is CLOSED EMPTY with two fingertips nearly touching and clearly separated from the cube by a large visible vertical air gap; the entire red cube rests on the tabletop DIRECTLY UNDER the empty gripper, casting a contact shadow. In RIGHT view label “Object lifted”: the gripper at similar height now has two separated jaws pressing against the opposite left and right vertical faces of the red cube, securely holding it above the table; leave a substantial clearly visible gap between the cube bottom and a soft detached shadow on the tabletop. One and only one red cube per panel. Both scenes viewed from slightly above tabletop at a low angle for maximum air-gap clarity. No arrows, additional labels, numerals, outlines of other cubes, hands, lights, extra objects or background. Emphasize difference between gripper raised alone and block raised with it, match positions of the overhead wrist, table, and camera across the two panels.",
+      "encoding": "WebP quality 94, original dimensions, no crop",
+      "sha256": "15229cf9836d47752cbfd7fee32469803e15adcec84c35afa25b67eac2f5d0a7"
+    },
+    {
+      "asset": "assets/grounding.webp",
+      "source": "Appendix C.2, Eq. 5. The dotted ray is illustrative. The arrow denotes the chosen approach offset, not a measured trajectory.",
+      "tool": "imagegen",
+      "prompt": "A precise, polished diagram of spatial grounding in robotics, landscape 3:2 aspect ratio, white canvas, generous inner margins, thin pastel blue, lilac and mint rounded borders, dark navy clean sans-serif, very large printed headings. Technical book illustration, matching shaded 3D miniatures on a pale wooden table. Draw THREE equal, tall columns side by side with small right-pointing navy arrows only between the panels. No overall title. First heading “1  Select” shows a red cube next to a red bell pepper, the cube to the left, a fine white crosshair and dark thin ring on the center of the cube’s TOP FACE. Caption “RGB pixel”. Second heading “2  Locate” shows only a single small top-down RGB-D camera high above a single red cube on a wood surface, a fine blue dotted vertical line from its lens to a high-contrast dot on the center of the TOP FACE of the cube. Caption “Surface point”. Third heading “3  Offset” shows a single red cube on the same plane, a small navy dot on the center of its TOP FACE, straight green arrow from this point going vertically UP to a floating open green ring that represents a waypoint in empty air above the cube. No camera in this third panel. Caption “Approach point”. EXACTLY three columns, with inline headings at top, large illustrations centered, captions aligned on a shared baseline at bottom. All cubes same size, matching slight elevated viewing angle, easily visible top surfaces. The top face of the cube is visible in every panel. No additional text, formulas, numbers, logos, decorative features, extra objects, grippers or human hands.",
+      "editPrompt": "Edit only the middle panel's floating camera and the dotted ray immediately below the camera. The camera is currently looking toward the viewer, but its optical axis must point straight DOWN at the red cube, so rotate that camera to show its silver back and its underside with one protruding black cylindrical lens pointing down like a microscope. The flat FRONT of the lens must face the cube, parallel to the cube top, showing only a small lower rim to the viewer. Align the CENTER of the downward lens exactly over the white dot on the cube and make the blue dotted line drop vertically from the center of the underside of the lens down to the white dot. Keep the entire rest of this diagram pixel-for-pixel the same, including the three headings, labels, first and third panels and all existing arrows. No new text, no extra arrows.",
+      "encoding": "WebP quality 94, original dimensions, no crop",
+      "sha256": "793c8677e48f62c69036ad4b5abdebf44db4693d5eec537a7efb143a33c64094"
+    },
+    {
+      "asset": "layouts/_shortcodes/lento-camera.html",
+      "data": "Constructed camera example based on Appendix C.2 Eq. 5. The grid marks integer pixel indices. No camera image or empirical robot trace."
+    },
+    {
+      "asset": "assets/training.webp",
+      "source": "Section 4.2, Eq. 3. Blocks indicate loss eligibility, not token lengths.",
+      "tool": "imagegen",
+      "prompt": "Draw a single elegant scientific textbook figure for a robotics blog. White background, wide horizontal landscape 3:2, all artwork inside generous white margins. Title “Lento 1.0   /   Training” large bold navy sans serif at top left. TWO horizontal aligned rows with the exact same four columns. Row 1 is labeled “Sequence” above the row. Draw three pale blue rounded cards followed by one pale orange rounded card in a horizontal sequence: “Task” with an icon of a white task clipboard, “History” with an icon of stacked short code snippets and a check, “Live input” with icon of two camera views of a red cube, “New cell” with a code document icon using angle brackets. Each heading centered, short and very legible, no other text in the illustrations. Directly below, row 2 titled “Loss mask”. Under the first THREE cards draw ONE wide light grey rounded block covering exactly the width of those three cards, with a gray text “Context only” and a small outlined open eye. Under the fourth card “New cell” draw ONE mint-green rounded rectangle of its exact width with bold text “Token loss” and a checkmark. Keep the divider between blue and orange in the top row exactly aligned with the divider between grey and mint below. Careful layout with breathing room, matching a technical manuscript, 3D miniature icons with soft lighting, pastel panels with thin outlines, large clean navy type. Do NOT include any arrows, numbers, labels or words other than the title and the specified header and block labels. No formulas, gradients in background, logos or decorations.",
+      "encoding": "WebP quality 94, original dimensions, no crop",
+      "sha256": "05f0060497dc1d598c56d96637bc92601cf6b1481d68d0e9d951688983a9ea1b"
+    },
+    {
+      "asset": "assets/serving.webp",
+      "source": "RUAInfer H100 preset 243f48a. Role bindings for planner, observer, grounder and segmenter, not a GPU allocation diagram.",
+      "tool": "imagegen",
+      "prompt": "One polished, quite minimal scientific architecture chart, landscape 3:2, white background, very large navy bold sans serif labels, thin rounded outlines, subtle pastel blue lavender and mint panels, shaded 3D miniature icons. Top title “RUAInfer” left aligned with generous margin. This is a classification diagram, NOT a flowchart. There are only THREE separate rounded rectangular containers stacked vertically, all same width with white gaps. First container, lavender: left is a purple single microchip miniature, next to it a large label “Qwen3.8-27B”, on the right there are TWO white pill boxes stacked vertically, upper one says “Planner”, lower one says “Observer”. Both belong INSIDE this same lavender container. Second container, pale blue: a miniature red cube with a white crosshair on it on left, next to it label “MolmoPoint”, on the right ONE white pill box labeled “Grounder”. Third container, pale mint green: an icon of segmented colored silhouettes of a cube and a pepper on left, next to it label “FastSAM + SigLIP2”, on right ONE white pill labeled “Segmenter”. All four white role boxes have identical size and font, aligned to same right edge. Ensure large labels fit. Do not add any other words, numbers, arrows, flow lines, connectors, drawings or footer. Check spelling exactly, especially Qwen3.8-27B, MolmoPoint, SigLIP2, Observer.",
+      "encoding": "WebP quality 94, original dimensions, no crop",
+      "sha256": "17489533576de689bfa006bf35f3eade0fe5f68ec72f5240e3d7df2ed0727958"
+    },
+    {
+      "asset": "assets/dynamic.webp",
+      "data": "https://raw.githubusercontent.com/RLinf/RUAInfer/243f48a79ceff3caa6114636d30c708df0eb1ba3/benchmarks/results/e2e/libero_dynamic_b300_lento_vs_pear_nvfp4_3seeds_003_summary.json",
+      "render": "python3 -B scripts/render_lento_figures.py --dynamic dynamic.json",
+      "description": "Table 5, aggregate the four by_suite counts for seeds 0, 1 and 2 separately for each system.",
+      "data_sha256": "8a892101c62d85117d2e9908e760e2d8af5adf89e6af72624713be71bd90e375",
+      "sha256": "964a2fd8962674fc814fd8b39c961e4e2b27377507852461f916c344a33d583d"
+    },
+    {
+      "asset": "assets/franka.webp",
+      "data": "Table 3, successful Franka trials out of ten per suite. Cell order carries no trial identity.",
+      "render": "python3 -B scripts/render_lento_figures.py",
+      "dependencies": "Pillow, Noto Sans CJK SC",
+      "sha256": "d4527ecdb75f18f98bba1fef35da9d21bf63337300797da091dfc396bfbf67e6"
+    }
+  ]
+}

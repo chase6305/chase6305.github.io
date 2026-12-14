@@ -1,0 +1,34 @@
+{{- $id := printf "lento-camera-%d" .Ordinal -}}
+{{- $css := resources.Get "css/lento-camera.css" | minify | fingerprint -}}
+{{- $js := resources.Get "js/lento-camera.js" | minify | fingerprint -}}
+<link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+<section id="{{ $id }}" class="lento-camera" aria-labelledby="{{ $id }}-title">
+  <p id="{{ $id }}-title"><strong>动手算一算，像素偏移怎样影响落点？</strong></p>
+  <p>十字是主点，圆点是选中的像素，虚线表示横纵偏移。相机固定朝下，预备点在表面点正上方 50 毫米。</p>
+  <div class="lento-camera__grid">
+    <svg viewBox="0 0 512 512" aria-hidden="true" fill="none" stroke="currentColor">
+      <rect x="2" y="2" width="508" height="508" rx="18" stroke-width="4"/>
+      <path d="M128 2V510M384 2V510M2 128H510M2 384H510" stroke-width="2" opacity=".28"/>
+      <path d="M2 256H510M256 2V510" stroke-width="3" opacity=".65"/>
+      <path d="M241 256H271M256 241V271" stroke-width="7"/>
+      <path data-line d="M256 256H306V231" stroke-dasharray="10 6" stroke-width="5"/>
+      <circle data-point cx="306" cy="231" r="12" stroke-width="6"/>
+    </svg>
+    <div>
+      <p data-static>默认选中第 306 列、第 231 行，深度 600 毫米，使用整数像素索引。</p>
+      <div data-controls hidden>
+        {{ range slice (dict "key" "u" "label" "像素列 u" "value" 306) (dict "key" "v" "label" "像素行 v" "value" 231) (dict "key" "depth" "label" "深度（毫米）" "value" 600) }}
+        <label for="{{ $id }}-{{ .key }}">{{ .label }} <span aria-hidden="true" data-current="{{ .key }}">{{ .value }}</span></label>
+        <input id="{{ $id }}-{{ .key }}" data-name="{{ .key }}" type="range" value="{{ .value }}" min="{{ if eq .key "depth" }}300{{ else }}16{{ end }}" max="{{ if eq .key "depth" }}800{{ else }}495{{ end }}" step="1">
+        {{ end }}
+        <label><input type="checkbox" data-half> 行列各加半个像素</label>
+        <button type="button">恢复示例</button>
+      </div>
+    </div>
+  </div>
+  <div role="status" aria-atomic="true">
+    <p>表面点的世界坐标（毫米）<br><strong data-result>x = 460.0，y = 130.0，z = 200.0</strong></p>
+    <p>预备点高度 <strong data-approach>250</strong> 毫米。保持当前深度，横移 10 像素对应 <strong data-span>12.00</strong> 毫米。</p>
+  </div>
+</section>
+<script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
