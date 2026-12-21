@@ -1,0 +1,45 @@
+{{- $css := resources.Get "css/ruckig-step1.css" | minify | fingerprint -}}
+{{- $js := resources.Get "js/ruckig-step1.js" | minify | fingerprint -}}
+<link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+<section class="ruckig-step1" aria-label="静止到静止的单轴时间计算" data-ruckig-step1>
+  <p>直线轴从静止出发，到终点停下。加速度限制为 ±1 m/s²，jerk 限制为 ±2 m/s³。</p>
+  <p data-static>行程 3 m、限速 2 m/s 时，四条斜坡各用 0.5 s，两个恒加速度平台各用 1 s，没有匀速段。峰值速度为 1.5 m/s，总时长 4 s。</p>
+  <div data-interactive hidden>
+    <div class="ruckig-step1__buttons" role="group" aria-label="设置行程和限速">
+      <button type="button" data-d="8" data-v="2">8 m</button>
+      <button type="button" data-d="5" data-v="2">5 m</button>
+      <button type="button" data-d="3" data-v="2">3 m</button>
+      <button type="button" data-d="0.5" data-v="2">0.5 m</button>
+      <button type="button" data-d="0.256" data-v="2">0.256 m</button>
+      <button type="button" data-d="0.896" data-v="0.32">低限速</button>
+    </div>
+    <div class="ruckig-step1__fields">
+      <label>行程 <strong data-distance aria-hidden="true"></strong>
+        <input name="distance" type="range" min="0" max="10" step="0.001" value="3">
+      </label>
+      <label>限速 <strong data-speed aria-hidden="true"></strong>
+        <input name="speed" type="range" min="0.1" max="3" step="0.01" value="2">
+      </label>
+    </div>
+    <div class="ruckig-step1__readout" role="status" aria-atomic="true">
+      <p><strong data-duration></strong> · <span data-shape></span></p>
+      <p data-times></p>
+    </div>
+    <div class="ruckig-step1__plot">
+      <div>速度 · <strong data-peak-v></strong></div>
+      <svg viewBox="0 0 600 92" preserveAspectRatio="none" role="img" aria-label="速度随时间的变化">
+        <path class="ruckig-step1__axis" d="M0 86H600"/>
+        <path data-velocity/>
+      </svg>
+      <div>加速度 · <strong data-peak-a></strong></div>
+      <svg viewBox="0 0 600 136" preserveAspectRatio="none" role="img" aria-label="加速度随时间的变化">
+        <path class="ruckig-step1__axis" d="M0 68H600"/>
+        <path data-acceleration/>
+      </svg>
+      <div class="ruckig-step1__axis-label"><span>0 s</span><span data-end></span></div>
+    </div>
+    <p data-threshold></p>
+    <p class="ruckig-step1__note">两图共用时间轴，纵轴分别按各自峰值缩放。选 5 m 或 0.5 m，再用方向键把行程调长或调短 1 mm，观察分界点两侧。这里只计算对称静止边界的解析解。</p>
+  </div>
+</section>
+<script src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}" defer></script>

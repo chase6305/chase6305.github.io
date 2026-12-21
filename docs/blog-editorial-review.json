@@ -1081,20 +1081,20 @@
     },
     {
       "id": 59,
-      "summary": "用可运行例子理解 Ruckig 的状态可行性、时间与相位同步、非零终点速度和离散采样，区分轨迹结束与机器人停止。",
+      "summary": "从七段 jerk 积分推导 Ruckig 三阶位置 Step 1 的最短时间，用倒车算例解释不可行时间区间，再用 Python 验证多轴同步和终点状态。",
       "prerequisites": "位置、速度、加速度与离散采样",
-      "focus": "先用时间与单位理解 jerk，再验证状态到状态轨迹、同步方式和实际停止条件。",
+      "focus": "从速度曲线的面积求分段时间，再看单轴可行时长如何决定多轴同步。",
       "related": [
         60,
-        39
+        80
       ],
       "path": "content/posts/trajectory/ruckig/index.md",
       "draft": false,
       "related_posts": [
         "/posts/trajectory/toppra",
-        "/posts/planner/to_mpc_wbc"
+        "/posts/robotics/control/robot-filters"
       ],
-      "image_decision": "保留历史曲线，新增由本地脚本计算的 Time/Phase 关节路径与 TCP 路径对照。",
+      "image_decision": "用七段曲线、Newton 切线、单侧平台和倒车同步图解释 Step 1；保留原有单轴、七轴和 Time/Phase 对照图。",
       "image": null
     },
     {

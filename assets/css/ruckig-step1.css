@@ -1,0 +1,83 @@
+.ruckig-step1 {
+  --speed-line: #17579e;
+  --acc-line: #007268;
+  margin-block: 1.4rem;
+  border: 1px solid var(--chase-border);
+  border-radius: .85rem;
+  padding: clamp(.625rem, 2.5vw, 1.25rem);
+  color: var(--chase-text);
+  background: var(--chase-surface);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.dark .ruckig-step1 { --speed-line: #93c5fd; --acc-line: #5eead4; }
+.ruckig-step1 [hidden] { display: none !important; }
+.content .ruckig-step1 p { margin-block: .55rem; }
+.ruckig-step1__buttons { display: flex; gap: .45rem; flex-wrap: wrap; margin-block: 1rem; }
+.ruckig-step1 button {
+  min-height: 2.6rem;
+  max-width: 100%;
+  padding: .4rem .75rem;
+  border: 1px solid var(--chase-muted);
+  border-radius: .5rem;
+  color: inherit;
+  background: var(--chase-surface-strong);
+  font: inherit;
+  cursor: pointer;
+}
+.ruckig-step1 button[aria-pressed=true] {
+  font-weight: 700;
+  color: var(--speed-line);
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px;
+}
+.ruckig-step1 :is(button,input):focus-visible {
+  outline: 3px solid var(--chase-accent);
+  outline-offset: 3px;
+}
+.ruckig-step1__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr));
+  gap: .5rem 1.6rem;
+}
+.ruckig-step1 label { display: block; min-width: 0; }
+.ruckig-step1 input {
+  display: block;
+  accent-color: var(--speed-line);
+  width: 100%;
+  min-width: 0;
+  height: 2.5rem;
+  cursor: pointer;
+}
+.ruckig-step1__readout, .ruckig-step1__plot { margin-block: .75rem; }
+.ruckig-step1__readout { border-inline-start: .22rem solid var(--speed-line); padding-inline-start: .75rem; }
+.ruckig-step1__plot {
+  padding: .75rem;
+  background: var(--chase-surface-strong);
+  border-radius: .6rem;
+  font-size: .95em;
+}
+.ruckig-step1__plot svg { width: 100%; display: block; height: 5rem; margin-block: .35rem; }
+.ruckig-step1__plot svg:last-of-type { height: 7rem; }
+.ruckig-step1__plot path { fill: none; stroke-width: 2.6; vector-effect: non-scaling-stroke; }
+.ruckig-step1__plot [data-velocity] { stroke: var(--speed-line); }
+.ruckig-step1__plot [data-acceleration] { stroke: var(--acc-line); }
+.ruckig-step1__plot .ruckig-step1__axis {
+  stroke: var(--chase-muted);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+.ruckig-step1__axis-label { display: flex; flex-wrap: wrap; justify-content: space-between; }
+.ruckig-step1__note { color: var(--chase-muted); font-size: .93em; }
+@media (forced-colors: active) {
+  .ruckig-step1__plot path { stroke: CanvasText !important; }
+  .ruckig-step1 button[aria-pressed=true] { text-decoration: underline; }
+}
+@media print {
+  #try-ruckig, .ruckig-step1 { break-inside: avoid; }
+  .ruckig-step1 .ruckig-step1__buttons, .ruckig-step1 input { display: none; }
+  .ruckig-step1, .ruckig-step1__plot { background: white; color: black; }
+  .ruckig-step1__plot path { stroke: black !important; }
+  .ruckig-step1__plot, .ruckig-step1__readout, .ruckig-step1 label { break-inside: avoid; }
+  .ruckig-step1__note { display: none; }
+}

@@ -73,9 +73,10 @@ def moving_terminal(discrete):
             "exact_terminal_state": exact.tolist()}
 
 
-def synchronized(sync):
+def synchronized(sync, terminal_velocity=(0., 0.)):
     inp = parameters([1., .4])
     inp.synchronization = sync
+    inp.target_velocity = list(terminal_velocity)
     otg = ruckig.Ruckig(2, .01)
     trajectory = ruckig.Trajectory(2)
     assert otg.validate_input(inp, True, True)
@@ -86,6 +87,8 @@ def synchronized(sync):
     states = np.asarray([trajectory.at_time(float(ti)) for ti in t])
     q, dq, ddq = states[:, 0], states[:, 1], states[:, 2]
     np.testing.assert_allclose(q[[0, -1]], [[0., 0.], [1., .4]], atol=1e-10)
+    np.testing.assert_allclose(dq[-1], terminal_velocity, rtol=0, atol=1e-10)
+    np.testing.assert_allclose(ddq[-1], 0., atol=1e-10)
     assert np.max(abs(dq)) <= 1. + 1e-10 and np.max(abs(ddq)) <= 1. + 1e-10
     xy = np.column_stack((np.cos(q[:, 0]) + .6 * np.cos(q.sum(axis=1)),
                           np.sin(q[:, 0]) + .6 * np.sin(q.sum(axis=1))))
@@ -103,6 +106,12 @@ def main():
     args = parser.parse_args()
     time = synchronized(ruckig.Synchronization.Time)
     phase = synchronized(ruckig.Synchronization.Phase)
+    # Same destination and requested synchronization, different terminal tangents.
+    across = synchronized(ruckig.Synchronization.Phase, (.3, 0.))[3]
+    along = synchronized(ruckig.Synchronization.Phase, (.3, .12))[3]
+    np.testing.assert_allclose(across["duration_s"], along["duration_s"], rtol=0, atol=1e-10)
+    assert across["max_joint_line_error_rad"] > .06
+    assert along["max_joint_line_error_rad"] < 1e-12
     assert time[3]["max_joint_line_error_rad"] > .01  # counterexample, not all Time profiles
     assert phase[3]["max_joint_line_error_rad"] < 1e-12
     assert phase[3]["max_tcp_distance_from_endpoint_line_m"] > .05
@@ -110,6 +119,10 @@ def main():
               "moving_terminal_continuous": moving_terminal(False),
               "moving_terminal_discrete": moving_terminal(True),
               "time_synchronization": time[3], "phase_synchronization": phase[3],
+              "phase_request_moving_target": [
+                  {"target_velocity_rad_s": [.3, 0.], **across},
+                  {"target_velocity_rad_s": [.3, .12], **along},
+              ],
               "scope": "Two planar revolute joints; links 1 and 0.6 m; no collision, torque or hardware test."}
     import matplotlib
     matplotlib.use("Agg")
