@@ -31,6 +31,8 @@
       "posts/pid/index.md",
       "posts/robotics/control/robot-filters/index.md",
       "posts/robotics/dynamics/parameter-identification/index.md",
+      "posts/robotics/dynamics/differentiable-simulation/index.md",
+      "posts/robotics/dynamics/analytic-policy-gradient/index.md",
       "posts/robotics/dynamics/neural-actuator/index.md",
       "posts/robotics/control/impedance-control/index.md",
       "posts/planner/to_mpc_wbc/index.md",

@@ -1,0 +1,130 @@
+.gradient-lab {
+  padding: clamp(.7rem, 3vw, 1.25rem);
+  margin-block: 1.4rem;
+  border: 1px solid var(--chase-border);
+  border-radius: .9rem;
+  color: var(--chase-text);
+  background: var(--chase-surface);
+  overflow-wrap: anywhere;
+}
+.content .gradient-lab p { margin-block: .7rem; }
+.gradient-lab__fields, .content .gradient-lab dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .6rem;
+}
+.gradient-lab [hidden] { display: none !important; }
+.gradient-lab__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-bottom: 1rem;
+}
+.gradient-lab button {
+  min-height: 44px;
+  padding: .45rem .65rem;
+  border: 1px solid currentColor;
+  border-radius: .5rem;
+  background: var(--chase-surface);
+  color: inherit;
+  font: inherit;
+  font-size: .9rem;
+  cursor: pointer;
+}
+.gradient-lab button[aria-pressed=true] {
+  background: var(--chase-surface-strong);
+  box-shadow: inset 0 -3px var(--chase-accent);
+  font-weight: 700;
+}
+.gradient-lab button:hover { text-decoration: underline; }
+.content .gradient-lab [data-note] {
+  border-inline-start: .2rem solid var(--chase-accent);
+  padding-inline-start: .75rem;
+  font-weight: 600;
+}
+.content .gradient-lab dl {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: .8rem 0 0;
+}
+.gradient-lab { container-type: inline-size; }
+@container (max-width: 23rem) {
+  .content .gradient-lab dl { grid-template-columns: minmax(0, 1fr); }
+  .gradient-lab dl > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    column-gap: .6rem;
+    align-items: baseline;
+  }
+}
+@media (forced-colors: active) {
+  /* In Chrome an opaque touch highlight can briefly obscure the entire label.
+     Use the reader's system button palette with a distinct pressed outline. */
+  .content .gradient-lab button,
+  .content .gradient-lab button[aria-pressed=true] {
+    forced-color-adjust: none;
+    color: ButtonText;
+    background: ButtonFace;
+    box-shadow: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .content .gradient-lab button[aria-pressed=true] {
+    border-bottom: 4px solid Highlight;
+    text-decoration: underline;
+    text-underline-offset: .2em;
+  }
+  .content .gradient-lab button:active {
+    outline: 2px solid ButtonText;
+    outline-offset: -4px;
+  }
+}
+.gradient-lab label { display: flex; flex-direction: column; justify-content: end; gap: .35rem; }
+.gradient-lab select {
+  width: 100%;
+  min-width: 0;
+  padding: .55rem;
+  font: inherit;
+  background: var(--chase-surface);
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: .45rem;
+  appearance: auto;
+}
+.gradient-lab :is(button, select):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.gradient-lab dl > div {
+  background: var(--chase-surface-strong);
+  padding: .65rem;
+  border-radius: .5rem;
+  break-inside: avoid;
+}
+.content .gradient-lab dt { margin: 0; font-size: .925em; }
+.content .gradient-lab dd {
+  padding: 0;
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+@media print {
+  .gradient-lab [data-controls] { display: none; }
+  .gradient-lab { container-type: normal; }
+  .content .gradient-lab dl { display: block; }
+  .gradient-lab dl > div { display: block; padding: .2rem 0; }
+  .content .gradient-lab dt, .content .gradient-lab dd { display: inline; margin-right: .6rem; }
+}
+
+/* Numbers stay in one piece. Keep row names wide enough for Chinese labels. */
+.content table.gradient-table { font-variant-numeric: tabular-nums; }
+@media screen {
+  .content .gradient-table :is(th, td) {
+    padding-inline: clamp(.24em, 1.25vw, .95em);
+    white-space: nowrap;
+  }
+  .content .gradient-table :is(th, td):first-child {
+    min-width: 6.4em;
+    text-align: left;
+    white-space: normal;
+  }
+  .content .gradient-numbers :is(th, td):first-child { min-width: 4.65em; }
+}
+
+.blog-experiment:has(> .gradient-lab) { scroll-margin-top: 7rem; }

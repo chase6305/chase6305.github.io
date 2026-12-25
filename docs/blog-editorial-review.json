@@ -3354,6 +3354,74 @@
       ],
       "image": "assets/architecture.webp",
       "image_decision": "以观测、策略、Python 单元和控制器的闭环为分享封面。配图解释指令、空夹、反投影、监督位置与推理分工，实验计数单独绘制。"
+    },
+    {
+      "id": 121,
+      "added_on": "2026-12-24",
+      "reviewed_on": "2026-12-24",
+      "path": "content/posts/robotics/dynamics/differentiable-simulation/index.md",
+      "draft": false,
+      "summary": "从阻尼辨识和弹性碰撞出发，比较迭代程序、隐式方程与连续动力学，推导伴随法，验证接触梯度和零阶搜索。",
+      "prerequisites": "链式法则、矩阵乘法和牛顿第二定律。",
+      "focus": "先找出零梯度的原因，再对照碰撞前后的斜率。",
+      "related": [
+        122,
+        49,
+        115,
+        12,
+        20
+      ],
+      "related_posts": [
+        "/posts/robotics/dynamics/analytic-policy-gradient",
+        "/posts/robotics/dynamics/parameter-identification",
+        "/posts/robotics/dynamics/neural-actuator",
+        "/posts/casadi",
+        "/posts/cuda/warp"
+      ],
+      "acceptance_checks": [
+        "为什么增加迭代次数后，速度仍与连续解有差距？",
+        "两次迭代后直接套用隐式导数会得到什么？",
+        "撞墙算例中，中心差分为零能说明终点对起点不敏感吗？",
+        "为什么把搜索半径从 5 cm 缩到 1 cm 会丢失奖励信号？",
+        "阻尼已经调到 1，为什么再换学习率也拟合不到 0.7 m/s？",
+        "起点抬高后，固定快门和落地触发为什么会得到不同的导数？",
+        "运行脚本并确认自检通过。比较两次迭代、方程解和连续解的速度导数，再手算起点离墙一米时的左右差分。用落球算例分开核对反弹速度和剩余飞行时间的贡献。检查范围限于简化动力学和单次碰撞。"
+      ],
+      "image": "assets/bounce.webp",
+      "image_decision": "用 ImageGen 落球示意图说明碰撞前后的计时，阻尼和撞墙的数值曲线由脚本绘制。"
+    },
+    {
+      "id": 122,
+      "added_on": "2026-12-24",
+      "reviewed_on": "2026-12-24",
+      "path": "content/posts/robotics/dynamics/analytic-policy-gradient/index.md",
+      "draft": false,
+      "summary": "从两步跟踪推导解析策略梯度，在相同采样预算下比较 APG 和 PPO，再用 PyTorch 训练速度控制器，检验截断与控制周期的影响。",
+      "prerequisites": "链式法则、梯度下降和反馈控制。",
+      "focus": "看 APG 和 PPO 如何利用同一批动作，再检验截断的影响。",
+      "related": [
+        121,
+        39,
+        68,
+        91
+      ],
+      "related_posts": [
+        "/posts/robotics/dynamics/differentiable-simulation",
+        "/posts/planner/to_mpc_wbc",
+        "/posts/ai/ppo-dpo-grpo",
+        "/posts/ai/supermimic"
+      ],
+      "acceptance_checks": [
+        "截断后为什么第二步仍能更新策略？",
+        "四旋翼上约 30.6 倍的比值衡量了什么？",
+        "给策略损失加上未来回报就能恢复跨段梯度吗？",
+        "为什么里程计和逆最优状态都算出 4，却不能互换？",
+        "两个价值函数在段末都预测 0.28125，为什么会给出相反的更新？",
+        "PPO 的概率比超过 1.2，梯度一定为零吗？",
+        "运行脚本并核对完整梯度 −0.25 与截断梯度 +0.125。改变第二步目标，比较一次更新前后的完整损失，再说明固定段首状态的差分验证了什么。把候选均值分别调到 ±0.3，解释 PPO 两个梯度的差异。实验只覆盖标量系统，没有复现飞行器或驾驶基准。"
+      ],
+      "image": "assets/apg-ppo.webp",
+      "image_decision": "用 ImageGen 四旋翼航迹图说明 APG 反传和 PPO 采样，更新曲线与速度控制实验由脚本绘制。"
     }
   ]
 }
