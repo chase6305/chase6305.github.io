@@ -40,6 +40,16 @@ async function check() {
       assert.ok(page.match(new RegExp('^\\s*图\\s*' + (index+1) + '(?![0-9])', 'm')), 'The caption must stay with its chart');
     });
     assert.ok(pages.some(page => page.includes(cost)), 'The printed loss must reflect the current settings');
+    const questions = await evaluate(`[...document.querySelectorAll('details.blog-question')].map(
+      question => question.textContent.replace(/\\s/g, ''))`);
+    assert.equal(questions.length, 4);
+    assert.match(questions[0], /最短角是2°/);
+    assert.match(questions[3], /2×\(5−1\)=8.*2×\(3−1\)\+2×\(4−1\)=10/);
+    const compactPages = pages.map(page => page.replace(/\s/g, ''));
+    for (const question of questions) {
+      assert.ok(compactPages.some(page => page.includes(question)),
+        name + ': missing or split question, explanation or review link ' + question.slice(0, 28));
+    }
   }
   try {
     await viewport(320, 800);
@@ -48,6 +58,7 @@ async function check() {
     assert.equal(await text('[data-cost]'), '0.268825');
     await checkPdf('initial-a4', [8.27, 11.69], '0.268825');
     assert.equal(await evaluate(lab + '.hidden'), false);
+    assert.equal(await evaluate(labPart('fieldset') + '.hidden'), false);
     assert.equal(await labText('[data-result]'), '20 mm（不变）');
     assert.equal(await labText('[data-reference]'), '20.1 mm（增加）');
     const reading = labPart('[name=reading]');
@@ -91,18 +102,24 @@ async function check() {
     assert.ok(await evaluate('!' + labPart('fieldset') + '.getClientRects().length'));
     assert.ok(await evaluate('!'+part('fieldset')+'.getClientRects().length'));
     assert.match(await text('[data-settings]'), /预测 -179°/);
-    await cdp('Emulation.setEmulatedMedia', {media:'screen'});
+    // Clear the override so printToPDF can switch to print media itself.
+    await cdp('Emulation.setEmulatedMedia', {media:''});
     assert.ok(await evaluate(part('fieldset')+'.getClientRects().length > 0'));
 
-    await cdp('Network.setBlockedURLs', {urls:['*grasp-angle*.js']});
+    await cdp('Network.setBlockedURLs', {urls:['*grasp-angle*.js', '*loss-step*.js']});
     await navigate(url + '?script=blocked');
     assert.ok(await evaluate(part('fieldset')+'.hidden'));
     assert.equal(await text('[data-cost]'), '0.268825');
+    assert.ok(await evaluate(labPart('fieldset') + '.hidden'));
+    assert.equal(await labText('[data-result]'), '20 mm（不变）');
     await cdp('Network.setBlockedURLs', {urls:[]});
     await cdp('Emulation.setScriptExecutionDisabled', {value:true});
     await navigate(url + '?script=off');
     assert.ok(await evaluate(part('fieldset')+'.hidden'));
-    assert.ok(await evaluate(lab + '.hidden'));
+    assert.equal(await evaluate(lab + '.hidden'), false);
+    assert.ok(await evaluate(labPart('fieldset') + '.hidden'));
+    assert.equal(await labText('[data-result]'), '20 mm（不变）');
+    assert.equal(await labText('[data-reference]'), '20.1 mm（增加）');
     assert.ok(await evaluate('document.body.innerText.includes("20.000037 mm")'));
     assert.equal(await text('[data-slope]'), '+0.087266');
     await checkPdf('native-a4', [8.27, 11.69], '0.268825');

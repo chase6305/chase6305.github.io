@@ -1,8 +1,8 @@
 {{- $js := resources.Get "js/loss-step.js" | minify | fingerprint -}}
-<section class="grasp-angle" hidden data-loss-step aria-label="单次预测更新实验">
+<section class="grasp-angle" data-loss-step aria-label="单次预测更新实验">
   <p><strong>换一个读数，预测还会往上走吗？</strong></p>
   <p>每次都从 20 mm 重新出发，只走一步。先试 20.5 mm，再试 23 mm，看看 Tukey 在哪里停止更新。把读数调到 20 mm 以下，观察方向。</p>
-  <fieldset>
+  <fieldset hidden>
     <legend>与 Huber 比较</legend>
     <label>传感器读数（mm）<strong data-reading aria-hidden="true"></strong>
       <input type="range" name="reading" min="10" max="30" step="0.5" value="23">
@@ -19,10 +19,10 @@
     </label>
   </fieldset>
   <div role="status" aria-atomic="true">
-    <p data-summary></p>
+    <p data-summary>读数 23 mm，残差 3 mm。</p>
     <dl>
-      <div><dt data-choice></dt><dd data-result></dd></div>
-      <div><dt>Huber 更新后</dt><dd data-reference></dd></div>
+      <div><dt data-choice>Tukey 双权 更新后</dt><dd data-result>20 mm（不变）</dd></div>
+      <div><dt>Huber 更新后</dt><dd data-reference>20.1 mm（增加）</dd></div>
     </dl>
   </div>
 </section>

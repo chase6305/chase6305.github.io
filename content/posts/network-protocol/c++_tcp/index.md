@@ -1,7 +1,7 @@
 ---
 title: 'C++ TCP 通信：消息边界、完整读写与截止时间'
 date: 2021-08-08
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["C++", "TCP", "Network Programming"]
 categories: ["系统与工具"]
@@ -15,11 +15,15 @@ images: ["assets/tcp-framing.webp"]
 description: "实现带长度前缀的 Linux C++17 TCP 通信，区分空消息与截断连接，用整帧截止时间阻止慢速收包无限等待，并澄清机器人指令确认的含义。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "C++17 与 Linux socket"
-reading_focus: "先在回环地址编译验证，完整消息边界和超时策略必须由应用定义。"
+reading_focus: "在回环连接里分次收发，验证半条消息和多条消息怎样拆分。"
 related_posts:
   - "/posts/network-protocol/c++_udp"
   - "/posts/queue"
 ---
+
+客户端连续发了两条指令，服务器只读到一段数据。另一回，第一条指令又分成两次才读完。接收端靠什么判断一条指令到哪里结束？
+
+<!-- reading-guide -->
 
 ## TCP 是字节流，不是消息队列
 
@@ -172,7 +176,9 @@ g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic tcp_demo.cpp -o tcp_demo
 
 阻塞版本把消息读全，却没有限制等多久。假设每次等待读取都重新获得 100 ms，对方每 40 ms 发来一个字节，每次调用都可能成功，一帧仍能拖很久。给头部和正文分别启动计时，也会把一帧的总预算扩大。
 
-完整实现见 [tcp_deadline.cpp](tcp_deadline.cpp)。它保留相同的 4 字节长度协议，增加 `read_frame_until(fd, deadline)`：在调用前用 `std::chrono::steady_clock` 计算一次绝对截止时间，头部、正文、短读重试和 `EINTR` 重试都使用这个时间点。`poll` 每次只等待剩余预算；收到就绪通知后，再用 `MSG_DONTWAIT` 读取，防止就绪状态变化后重新陷入阻塞。[Linux poll 文档](https://man7.org/linux/man-pages/man2/poll.2.html)、[Linux recv 文档](https://man7.org/linux/man-pages/man2/recv.2.html)
+完整实现见 [tcp_deadline.cpp](tcp_deadline.cpp)。它保留相同的 4 字节长度协议，增加 `read_frame_until(fd, deadline)`：在调用前用 `std::chrono::steady_clock` 计算一次绝对截止时间，头部、正文、短读重试和 `EINTR` 重试都使用这个时间点。
+
+`poll` 每次只等待剩余预算；收到就绪通知后，再用 `MSG_DONTWAIT` 读取，防止就绪状态变化后重新陷入阻塞。[Linux poll 文档](https://man7.org/linux/man-pages/man2/poll.2.html)、[Linux recv 文档](https://man7.org/linux/man-pages/man2/recv.2.html)
 
 | 接收结果 | 返回或处理 | 应用含义 |
 | --- | --- | --- |
@@ -219,20 +225,30 @@ g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -pthread tcp_deadline.cpp -o tcp_dea
 参考：[POSIX recv](https://pubs.opengroup.org/onlinepubs/9799919799/functions/recv.html)、[POSIX send](https://pubs.opengroup.org/onlinepubs/9799919799/functions/send.html)。
 
 
+## 三次读取怎样拼出两条 TCP 消息？ {#worked-case}
+
+假设协议用一个字节表示紧随其后的正文长度。发送方依次发出长度 3 的 ABC 和长度 2 的 DE。接收方三次读到的内容可能是 `03 41`、`42 43 02 44`、`45`，均以十六进制表示。
+
+第一次只够保存长度和 A。第二次补齐 BC，立即交付 ABC，同时保留下一帧的长度和 D。第三次补齐 E 才交付 DE。把这三段依次送给解析器，输出条数应为 0、1、1，最后缓冲区为空。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 一帧有 4 字节头和 6 字节正文。前两次分别收到 2、5 字节，此时还缺多少才能交付？</summary>
 
-1. 让客户端分多次发送头部与正文，确认服务端仍能解析一帧；一次 recv 返回的数据量不能代表应用消息边界。
-2. 测试对端提前关闭和超长声明长度，确认不会无界分配或把不完整内容作为完整响应。
+共收到 7 字节，其中 4 字节拼成头部，正文只有 3 字节。校验声明长度后仍要读满余下 3 字节。使用通用接收缓冲区时，读到的下一帧开头也要留下，不能并进当前正文。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. TCP 是字节流。服务端应累计头部，再按已验证长度累计正文，支持一帧拆成多次 recv，也支持一次 recv 包含多帧；每帧只交付一次完整消息。
-
-2. 对端关闭时若帧未收全，应报告不完整连接结束；声明长度超限应在分配正文缓冲前拒绝。recv 返回 0 不是空业务帧，而是有序关闭。
+[回看长度前缀与字节流的关系](#tcp-是字节流不是消息队列)
 
 </details>
 
-**通过条件：** 拆包、合包、提前关闭与超长帧均有对应结果，内存分配有上限；不把单次 recv 当成消息边界。
+<details class="blog-question">
+<summary>2. 完整的零长度头、只收到半个头就关闭、声明正文为 2 MiB，这三种输入各该怎样处理？</summary>
+
+完整的零长度头表示空业务帧。读取正长度数据时 `recv` 返回 0 表示对端有序关闭，半个头必须按残帧处理。2 MiB 超过示例的 1 MiB 上限，应在分配正文缓冲前拒绝。
+
+[回看提前关闭和超长声明的测试](#在本地验证边界条件)
+
+</details>
+
+**动手验收** 在本机回环上测试拆分、连续帧、提前关闭和超长声明。记录每次累计字节数与最终交付次数，同时核对长度上限和整帧截止时间。

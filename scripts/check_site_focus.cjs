@@ -11,10 +11,20 @@ const output = process.argv[4] || '/tmp/chase-site-focus';
 const captureOnly = process.argv.includes('--capture-only');
 const modes = process.argv.includes('--forced-colors') ? ['normal', 'forced-light', 'forced-dark'] : ['normal'];
 const selectors = ['.latest-card h3 a', '.latest-card__link', '.chase-button', '.project-link',
-  '.blog-card h2 a', '.blog-card__read', '.taxonomy-card', '.archive-year__posts a',
-  '.collection-nav a', '.blog-topic-nav a', '.blog-topic-index a'];
+  '.blog-card h2 a', '.blog-card__case a', '.blog-card__read', '.taxonomy-card', '.archive-year__posts a',
+  '.collection-nav a', '.blog-topic-nav a', '.blog-related__grid a', '.blog-topic-index a', '.blog-post-path a',
+  '.blog-reading-guide a[href="#worked-case"]', '.blog-reading-guide ~ details:not(.blog-mobile-toc) > summary',
+  '.blog-preparation > summary', '.cart-stop input', '.cart-stop button',
+  '.cart-compare input', '.cart-compare button',
+  '.blog-code-tools button', '.blog-review-tools button', '.blog-card__files', '.blog-files summary',
+  '.blog-card__lab', '.experiment-index__open', '.experiment-index__meta a', '.experiment-index nav a',
+  '.experiment-index__stage', '.blog-path-stage__labs a', '.experiment-index__practice a',
+  '.path-lab button', '.path-lab input', '#article-experiments a', '.blog-card__experiment',
+  '.lab-share [data-copy-settings]', '.lab-share [data-replay]', '.lento-camera [type=range]'];
 const routes = ['/', '/zh-cn/', '/posts/', '/projects/', '/zh-cn/projects/', '/archives/',
-  '/tags/', '/categories/', '/learning-paths/', '/posts/ai/morphmimic/'];
+  '/tags/', '/categories/', '/learning-paths/', '/experiments/', '/posts/ai/morphmimic/',
+  '/posts/ai/algorithms/astar/astar-cpp/', '/posts/thesis/coacd/', '/posts/?material=lab', '/posts/ai/lento-1/',
+  '/posts/robotics/dynamics/differentiable-simulation/', '/posts/robotics/dynamics/analytic-policy-gradient/'];
 
 // An outside outline sits on its parent's painted background. Resolve alpha
 // through ancestors; gradients/images still require a separate visual review.

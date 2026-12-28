@@ -1,19 +1,19 @@
 ---
 title: "Light-Loco-Parkour 深度解析：从地形配对参考、多技能蒸馏到自主衔接与深度视觉控制"
 date: 2026-09-12
-lastmod: 2026-11-13
+lastmod: 2026-12-27
 draft: false
 tags: ["Light-Loco-Parkour", "Humanoid", "Locomotion", "Reinforcement Learning", "Distillation", "Paper Notes"]
 categories: ["人工智能"]
 authors: ["chase"]
 images: ["assets/whole-body-contacts-clean.png"]
-summary: "结合原论文与 lucidrains 实现，拆解地形配对参考增强、多专家 DAgger、阶段条件 AMP 和深度 GRU 策略，并用 CPU 实验核对奖励、PPO、蒸馏与时序接口。"
-description: "结合原论文与 lucidrains 实现，拆解地形配对参考增强、多专家 DAgger、阶段条件 AMP 和深度 GRU 策略，并用 CPU 实验核对奖励、PPO、蒸馏与时序接口。"
+summary: "跑酷策略如何从多个专家学会看地形落脚？沿配对参考、DAgger 和阶段条件 AMP 追踪训练过程，用 CPU 算例核对奖励和时序。"
+description: "跑酷策略如何从多个专家学会看地形落脚？沿配对参考、DAgger 和阶段条件 AMP 追踪训练过程，用 CPU 算例核对奖励和时序。"
 contentLanguage: "zh-CN"
 math: true
 toc: true
 reading_prerequisites: "PPO、模仿学习、PyTorch 张量与机器人观测—动作闭环基础"
-reading_focus: "沿参考数据、技能学习、衔接训练与深度部署阅读，区分论文系统和组件实现，重点核对训练条件、奖励符号、记忆及损失的数据来源。"
+reading_focus: "把技能切换阈值放回实际轨迹，检查触发顺序和可用时间窗。"
 related_posts:
   - "/posts/ai/ppo-dpo-grpo"
   - "/posts/ai/x-vla"
@@ -21,7 +21,11 @@ related_posts:
   - "/posts/ai/rynnbrain"
 ---
 
-**Light-Loco-Parkour 研究的是：一个人形机器人怎样从眼前地形判断何时继续行走，何时用手臂、膝盖和躯干越过障碍，再自然地回到行走。** 难点不只是学会一次翻越，而是让参考动作适应不同障碍，让多个技能在真实观测下衔接，并最终由一个可部署策略完成控制。
+人形机器人走到一道矮墙前，什么时候该停下迈步，改用双手撑住墙顶？翻过去以后，它还得找回平衡，继续往前走。
+
+<!-- reading-guide -->
+
+Light-Loco-Parkour 要让参考动作适应不同障碍，再让多个技能根据机器人实际看到的地形衔接起来，最后由一个策略完成控制。
 
 本文同时阅读两份材料：[Light Origins 的原论文 v1](https://arxiv.org/abs/2608.02653v1)与 [lucidrains/light-loco-parkour](https://github.com/lucidrains/light-loco-parkour)。后者是本文分析的本地目录所对应的**第三方实现**，README 标注 WIP；源码固定在提交 [`963a6ec`](https://github.com/lucidrains/light-loco-parkour/tree/963a6ec3b8b42eb29dd6b9dfed34ededd3c64c7b)，包版本为 `0.0.29`，核对日期为 2026-09-12。
 
@@ -153,7 +157,9 @@ $$
 
 新输入没有乘 $(1-\alpha)$，因此不是保持常量幅值的标准 EMA。持续超限量为 $e$ 时，令定常累积量为 $E$，递推要求 $E=\alpha E+e$；移项即得 $E=e/(1-\alpha)$。它还累加过去冲击，所以会大于本步超限量。
 
-**固定仓库的默认符号需要额外处理。** 论文 Table I 给脚部加速度项的权重是 **−0.01**；源码 `FootAccelerationPenalty` 返回非负累积量，但 `default_stateful_reward_fns()` 配置的是 **+0.01**，`RewardShapingWrapper` 随后直接加权求和。因此，上面的第一步在默认实现中贡献约 **+0.2**，而按论文惩罚方向应为 **−0.2**。[源码默认值](https://github.com/lucidrains/light-loco-parkour/blob/963a6ec3b8b42eb29dd6b9dfed34ededd3c64c7b/light_loco_parkour/light_loco_parkour.py#L1194)
+**固定仓库的默认符号需要额外处理。** 论文 Table I 给脚部加速度项的权重是 **−0.01**；源码 `FootAccelerationPenalty` 返回非负累积量，但 `default_stateful_reward_fns()` 配置的是 **+0.01**，`RewardShapingWrapper` 随后直接加权求和。
+
+因此，上面的第一步在默认实现中贡献约 **+0.2**，而按论文惩罚方向应为 **−0.2**。[源码默认值](https://github.com/lucidrains/light-loco-parkour/blob/963a6ec3b8b42eb29dd6b9dfed34ededd3c64c7b/light_loco_parkour/light_loco_parkour.py#L1194)
 
 若自己的实验希望采用论文方向，可以显式配置，而不是只根据类名中的 `Penalty` 判断符号：
 
@@ -286,7 +292,9 @@ r_{AMP}(z)&=-\log(1-D_\phi(z))\\
 \end{aligned}
 $$
 
-这里 $z$ 是运动状态转移，$\phi$ 为判别器参数，$\sigma$ 是 sigmoid。代入 $1-\sigma(\ell)=1/(1+e^\ell)$，奖励便成为 $\log(1+e^\ell)$，即 softplus。训练按障碍触发位置选择行走或技能先验，改变奖励；部署 actor 仍直接从观测出动作，未将 `PhaseConditionalMotionPrior` 用作线上技能调度器。[论文 Eq. (12)、Figure 6](https://arxiv.org/pdf/2608.02653v1)
+这里 $z$ 是运动状态转移，$\phi$ 为判别器参数，$\sigma$ 是 sigmoid。代入 $1-\sigma(\ell)=1/(1+e^\ell)$，奖励便成为 $\log(1+e^\ell)$，即 softplus。
+
+训练按障碍触发位置选择行走或技能先验，改变奖励；部署 actor 仍直接从观测出动作，未将 `PhaseConditionalMotionPrior` 用作线上技能调度器。[论文 Eq. (12)、Figure 6](https://arxiv.org/pdf/2608.02653v1)
 
 固定源码提供两种先验权重。硬选择以**严格大于**触发位置计数；恰好位于触发位置时仍属于前一阶段。平滑模式使用累计 sigmoid：
 
@@ -582,7 +590,9 @@ $$
 [0,40\alpha]\approx[0,28.6613].
 $$
 
-不重置时，环境 0 与环境 1 的分数分别约为 14.3306 和 28.6613，让新 episode 继承旧冲击；调用当前 `reset_()` 则得到 $[0,0]$，同时丢掉仍在运行的环境 1 的历史。固定源码的 `FootAccelerationPenalty.reset_()` 将整份缓存设为 `None`，wrapper 再对全部有状态奖励调用它，没有 `done_mask` 参数。[奖励缓存与全局重置](https://github.com/lucidrains/light-loco-parkour/blob/963a6ec3b8b42eb29dd6b9dfed34ededd3c64c7b/light_loco_parkour/light_loco_parkour.py#L1194)
+不重置时，环境 0 与环境 1 的分数分别约为 14.3306 和 28.6613，让新 episode 继承旧冲击；调用当前 `reset_()` 则得到 $[0,0]$，同时丢掉仍在运行的环境 1 的历史。
+
+固定源码的 `FootAccelerationPenalty.reset_()` 将整份缓存设为 `None`，wrapper 再对全部有状态奖励调用它，没有 `done_mask` 参数。[奖励缓存与全局重置](https://github.com/lucidrains/light-loco-parkour/blob/963a6ec3b8b42eb29dd6b9dfed34ededd3c64c7b/light_loco_parkour/light_loco_parkour.py#L1194)
 
 随文 [source_probe.py](source_probe.py) 已在两个环境的真实组件上验证这三组数值；其中按行重置的值是期望行为对照，**不是声称上游已经实现该接口**。扩展训练器时，可以为有状态组件设计逐环境重置接口，或按环境隔离状态；还要明确 batch 维的位置及设备、形状变化时的处理方式。
 
@@ -744,33 +754,69 @@ python validate_pendulum.py \
 
 沿训练链定位失败：参考与地形不匹配先回到增强阶段，进入技能时失稳先查衔接分布，深度部署下降再查遮挡、时延与记忆。后一步训练不能替代前一步缺失的条件。
 
+## 同一条衔接阈值，为什么有时完全触发不了？ {#worked-case}
+
+把归一化相位的触发点设在 0.60。两帧读数依次为 0.58 和 0.63。若只在相位等于 0.60 时切换，这段回放一次都不会触发。若每帧只检查相位大于阈值，又可能连续触发多次。
+
+对单调前进的一段，检测“上一帧低于阈值，本帧达到或超过阈值”即可捕捉首次跨越。再加一组从 0.98 回绕到 0.03 的输入，单独检查周期重置。相位事件判断正确后，还需验证切换时姿态和速度是否相容。
+
 ## 阅读自测与验收 {#reading-checks}
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 固定仓库有 33 项组件测试通过，为什么还会在收集完整测试时失败？</summary>
 
-1. 区分原论文完整系统与固定第三方仓库的组件范围，解释全量测试为何无法直接通过。
-2. 说明参考增强、单技能 DAgger、多专家合并、衔接 RL 与深度蒸馏分别改变什么训练条件。
-3. 运行 CPU 练习，核对脚部加速度的符号、GAE 目标、阶段权重与蒸馏 reduction。
-4. 用源码探针解释堆帧缓存、GRU 隐藏状态、逐环境重置及潜变量默认开关为什么影响结果。
-5. 按论文各自评测口径解释 75 cm 攀爬的师生差距和 98% 衔接成功率。
+该版本缺少`validate_transition`，全量测试在收集阶段便会中断。通过的组件只覆盖部分网络和训练逻辑。论文系统还涉及仿真、专家训练、技能衔接和深度视觉部署。
 
-<details>
-<summary>参考答案与解析（5 项，顺序对应上文）</summary>
-
-1. 论文含机器人仿真、专家训练、衔接与深度部署，第三方仓库只实现部分网络和训练组件。固定版本全量收集因缺少 validate_transition 失败，33 项组件测试通过不等于全量或机器人跑酷复现。
-
-2. 参考增强扩大示范运动条件；单技能 DAgger 让学生看到自身状态分布；合并专家训练多技能；衔接 RL 学技能切换；深度蒸馏把特权地形输入转成可部署视觉与记忆输入。各阶段数据分布与监督不同。
-
-3. 脚加速度累积量非负，首步超限 20 时，源码 +0.01 贡献 +0.2，论文 −0.01 则为 −0.2。GAE 需区分终止与截断；阶段权重按触发边界检查，蒸馏按动作维平均和平方范数的尺度不同。
-
-4. 堆帧提供原始时间窗，GRU 提供递归状态，二者不能互相冒充；向量环境只重置结束行，保留其他行记忆。额外潜变量目标还要核对默认开关及是否真正进入损失。
-
-5. 75 cm 攀爬中教师 98.6%、深度学生 33.4%，表明感知与控制条件的差距；98% 是指定完整衔接实验，不能推广为任意障碍或真机成功率。
+[回看完整复现需要的组件](#reproduction-scope)
 
 </details>
 
-**通过条件：** CPU 练习及所用源码探针分别记录结果；能指出默认符号、逐环境重置及全量收集缺失，不把组件测试包装成论文完整系统。
+<details class="blog-question">
+<summary>2. 把多位专家合成一个网络后，为什么还要单独训练技能衔接？</summary>
 
+参考增强改变示范运动和地形条件，单技能 DAgger 补充学生自己走到的状态。多专家合并提供多种动作，切换时的状态分布仍可能缺失。衔接强化学习专门处理切换，深度蒸馏再把特权地形输入换成视觉和记忆。
+
+[回看分阶段的训练路线](#pipeline)
+
+</details>
+
+<details class="blog-question">
+<summary>3. 脚部加速度超限量第一次积累到 20，源码与论文的系数分别会贡献多少？</summary>
+
+按本文固定版本，源码系数 +0.01 给出 +0.2，论文系数 −0.01 给出 −0.2。先保存未加权的非负量，再沿总奖励的累加路径核对符号。
+
+[回看脚部加速度项的符号](#locomotion-rewards)
+
+</details>
+
+<details class="blog-question">
+<summary>4. 12 个动作维度的误差都为 1，平方范数和逐维均方误差各是多少？</summary>
+
+平方范数是 12，逐维平均后是 1。对照蒸馏权重时要同时记录动作维数、有效掩码和归约方式。另用终止和截断两条轨迹检查 GAE，在每个切换点前后各取一帧核对阶段权重。
+
+[回看蒸馏损失的归约](#distillation-code)
+
+</details>
+
+<details class="blog-question">
+<summary>5. 并行仿真里只有第 3 个环境结束，为什么不能清空整个 GRU 状态？</summary>
+
+清空全部会抹去其他环境的有效历史。用结束掩码只清理对应行，同时重置该行的堆帧缓冲。堆帧保存原始窗口，GRU 保存递归状态。额外潜变量目标还要检查默认开关和实际损失路径。
+
+[回看堆帧与递归记忆](#temporal-contract)
+
+</details>
+
+<details class="blog-question">
+<summary>6. 75 cm 攀爬中教师和深度学生相差多少个百分点？能用 98% 概括学生的表现吗？</summary>
+
+教师为 98.6%，深度学生为 33.4%，相差 65.2 个百分点。98% 来自另一项完整衔接训练的评测。两项任务的场景和成功定义不同，需分开引用。
+
+[回看高障碍与衔接评测](#evaluation)
+
+</details>
+
+**动手验收** 运行 CPU 练习，保存奖励符号、GAE 边界、阶段权重与蒸馏归约的结果。对照源码记录逐环境重置和测试收集状态，分别给攀爬与衔接成绩附上任务条件。
 
 ## 参考资料 {#references}
 

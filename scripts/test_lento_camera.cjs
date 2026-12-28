@@ -23,9 +23,14 @@ json.dump(points, sys.stdout)
 const meters = JSON.parse(python);
 assert.equal(meters.length, inputs.length);
 for (const [index, args] of inputs.entries()) {
-  const {surface: result, approachZ, span} = measure(...args);
+  const {surface: result, approachZ, span, halfStep} = measure(...args);
   assert.equal(result.length, 3);
   const [u, v, depth, half] = args;
+  const other = meters[index + (half ? -1 : 1)];
+  const sign = half ? 1 : -1;
+  assert.ok(Math.abs((meters[index][0] - other[0]) * 1000 - sign * halfStep) < 1e-9);
+  assert.ok(Math.abs((meters[index][1] - other[1]) * 1000 + sign * halfStep) < 1e-9);
+  assert.equal(meters[index][2], other[2]);
   assert.ok(Math.abs(approachZ - 1000 * (meters[index][2] + 0.05)) < 1e-9);
   const nearby = world(u + 10, v, depth, half);
   assert.ok(Math.abs(span - (nearby[0] - result[0])) < 1e-9);

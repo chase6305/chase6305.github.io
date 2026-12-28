@@ -1,0 +1,31 @@
+{{- with partialCached "blog/article-files.html" . .RelPermalink -}}
+  {{- if eq (len .) 1 -}}
+    <div class="blog-files" id="article-files">
+      <span>随文下载</span>
+      {{ template "article-file" (index . 0) }}
+    </div>
+  {{- else -}}
+    <details class="blog-files">
+      <summary>随文下载 <span>{{ len . }} 个文件</span></summary>
+      {{- /* Linking to the contents reveals the native disclosure even without scripts. */ -}}
+      <ul id="article-files">
+        {{- range . }}
+          <li>{{ template "article-file" . }}</li>
+        {{- end }}
+      </ul>
+    </details>
+  {{- end -}}
+{{- end -}}
+
+{{- define "article-file" -}}
+  <div class="blog-file">
+    <a id="article-file-{{ .name }}" href="{{ .url }}" download="{{ .name }}" aria-label="下载 {{ .name }}，{{ .size }}">
+      {{- $ext := path.Ext .name -}}
+      <span>{{ range findRE `[^_]+_?|_` (strings.TrimSuffix $ext .name) }}{{ . }}<wbr>{{ end }}{{ $ext }}</span>
+      <small>{{ .size }}</small>
+    </a>
+    {{- if .chapter }}
+      <a href="#{{ .chapter }}" aria-label="查看 {{ .name }} 的正文说明">正文</a>
+    {{- end }}
+  </div>
+{{- end -}}

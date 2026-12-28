@@ -1,7 +1,7 @@
 ---
-title: '【CUDA编程】CUDA Warp 与 Warp-Python 学习文档'
+title: "CUDA 的硬件 warp 与 NVIDIA Warp 编程库有什么区别"
 date: 2025-04-11
-lastmod: 2026-11-09
+lastmod: 2026-12-15
 draft: false
 tags: ["CUDA", "GPU Programming", "NVIDIA Warp"]
 categories: ["编程开发"]
@@ -15,19 +15,18 @@ comments: false
 description: "区分 CUDA 硬件 warp 与 NVIDIA Warp 库，说明 SIMT、分支、shuffle、核函数和自动微分的正确使用边界。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "GPU 线程模型与 Python"
-reading_focus: "先分清硬件 warp 与 Warp 库；用线程线性索引理解分组，再检查参与线程、数组边界和计时。"
+reading_focus: "用线性线程编号确定 warp 分组，检查哪些线程参与数据交换。"
 related_posts:
   - "/posts/ai/distributed-training-memory"
   - "/posts/cuda/gcc"
 math: true
 ---
 
+一个用 NVIDIA Warp 编写的 kernel 在 GPU 上运行时，可能用到许多个 CUDA warp。前者是 Python 数值计算库，后者是 GPU 执行模型里的线程组。
 
+<!-- reading-guide -->
 
-相关文档: [Nvidia-Warp](https://nvidia.github.io/warp/)
-GitHub：[nvidia/warp](https://github.com/NVIDIA/warp)
-
-CUDA warp 是 GPU 执行模型中的线程组；NVIDIA Warp 是 Python 数值计算库，两者处在不同层次。
+库的用法见 [NVIDIA Warp 文档](https://nvidia.github.io/warp/)和[源码仓库](https://github.com/NVIDIA/warp)。
 
 ![CUDA 中的 32 线程组与 NVIDIA Warp 的 Python 到 CPU 或 GPU 编译执行流程对比](assets/cuda-warp-vs-library.webp "左侧说明 GPU 线程如何分组，右侧说明库如何把 kernel 编译并启动。一个库 kernel 的执行可以涉及许多 CUDA warp。")
 
@@ -158,7 +157,9 @@ Occupancy 描述一个 SM 上活跃 warp 数量相对硬件上限的比例，不
 
 ### **1.6 示例代码（CUDA C++）**
 
-#### **(1) 向量加法（无分支发散）**
+#### **(1) 向量加法与尾部边界** {#1-向量加法无分支发散}
+
+若 n = 35，每个块启动 32 个线程，第二个块只有 3 个线程需要写回。边界判断必须保留。整块都参与、只有部分值有效、物理线程数不足 32，这三种情况要分开考虑。
 
 ```c
 __global__ void add_vectors(float *a, float *b, float *c, int n) {
@@ -183,45 +184,38 @@ __device__ float warp_reduce_sum(float val) {
 
 ### **2.1 定义与核心概念**
 
-- **定义**：
-  Warp-Python 是 NVIDIA 推出的 **Python 库**，允许用户通过 Python 语法编写 GPU 加速代码，并自动编译为 CUDA 内核。
-- **特点**：
-  - 类似 NumPy 的数组操作，支持 GPU 并行计算。
-  - 支持自定义内核（Kernels）和梯度计算（自动微分）。
-  - 与 PyTorch、TensorFlow 等框架兼容。
-  - 自动内存管理（无需手动分配 GPU 内存）。
-- **核心特性**：
-  - **类 Python 语法**：无需直接编写 CUDA C++ 代码。
-  - **自动内存管理**：无需手动分配 GPU 内存。
-  - **内置自动微分**：支持机器学习中的梯度计算。
-  - **与 CUDA 兼容**：底层生成优化的 CUDA 代码。
-- **目标**：
-  - 简化 GPU 编程，快速实现高性能计算任务。
+NVIDIA Warp 把带有 `@wp.kernel` 的 Python 函数编译到目标后端。在下面的 CPU 例子里，`wp.launch` 指定计算范围，`wp.tid()` 给出当前计算元素的索引。即使没有使用 GPU，这套逻辑索引也能正常工作。
+
+例如，向量相加用一维索引 i，矩阵乘法用二维索引 (i, j)。先把每个输出元素归给一个执行实例，再检查多个实例会不会同时写入同一地址。若都要更新同一个计数器，就需要处理写入冲突。
 
 ### **2.2 使用场景**
 
-- **快速原型开发**：如物理模拟、数值计算。
-- **机器学习**：自定义损失函数和梯度计算。
-- **科学计算**：替代 NumPy 实现 GPU 加速。
+| 任务 | 每个执行实例处理什么 | 最方便的对照 |
+| --- | --- | --- |
+| 向量相加 | 一个元素 | NumPy 逐项相加 |
+| 矩阵乘法 | 输出矩阵的一个元素 | NumPy 矩阵乘法 |
+| 共享计数 | 对同一地址原子加一 | 已知的调用次数 |
+| 粒子积分 | 一个粒子的位置和速度 | 离散求和公式 |
+| 平方误差求导 | 一个分量的误差贡献 | 解析梯度与中心差分 |
 
 ### **2.3 安装 Warp**
 
-通过 `pip` 直接安装：
+在独立环境中安装。以下五组数值例子用 Python 3.10.12 和 CPU 后端验证过。
 
 ```bash
-python -m pip install warp-lang
+python -m pip install warp-lang==1.17.0 numpy==2.2.6
 ```
 
 验证安装：
 
 ```python
 import warp as wp
-print(wp.__version__)  # 输出版本号（如 1.7.0）
+print(wp.__version__)
 ```
 
 ### **2.4 示例代码（Warp-Python）**
 
-将本节与 2.5 节的片段依次放入同一个 `warp_examples.py`；后续片段复用首例的导入与初始化。先使用 CPU 后端检验数值，改用 CUDA 时显式更改 device，先预热并同步后再计时。只复制中间一个片段时，需要补上导入和初始化。
+下载 [warp_examples.py](warp_examples.py)，运行 `python warp_examples.py`。它按顺序组合了本节和 2.5 节的五个片段，后续片段复用首例的导入与初始化。先用 CPU 后端核对数值。若后来迁移到 CUDA，需要明确设备，单独记录初次编译，再预热并在计时边界同步。
 
 Warp 的装饰器编译通常需要能读取 Python 源文件，因此应保存为文件执行，而不是依赖任意字符串 exec 环境。参见 [NVIDIA Warp 官方文档](https://nvidia.github.io/warp/)。
 
@@ -290,7 +284,8 @@ def atomic_add_example(counter: wp.array(dtype=wp.int32)):
 
 counter = wp.zeros(1, dtype=wp.int32)
 wp.launch(atomic_add_example, dim=100, inputs=[counter])
-print(counter.numpy())  # 输出 [100]
+np.testing.assert_array_equal(counter.numpy(), [100])
+print(counter.numpy())
 ```
 
 ### **2.5 高级功能案例**
@@ -310,11 +305,19 @@ def update_particles(positions: wp.array(dtype=wp.vec3),
 num_particles = 1000
 positions = wp.array(rng.random((num_particles, 3)), dtype=wp.vec3)
 velocities = wp.zeros(num_particles, dtype=wp.vec3)
+initial = positions.numpy().copy()
 
 # 模拟多步
 for _ in range(100):
     wp.launch(update_particles, dim=num_particles, inputs=[positions, velocities, 0.01])
+
+delta_y = -9.8 * 0.01**2 * (100 * 101 / 2)
+np.testing.assert_allclose(positions.numpy()[:, 1] - initial[:, 1], delta_y, atol=1e-5)
+np.testing.assert_allclose(velocities.numpy()[:, 1], -9.8, atol=1e-5)
+np.testing.assert_array_equal(positions.numpy()[:, [0, 2]], initial[:, [0, 2]])
 ```
+
+**为什么一秒后下降了 4.949 m？** 这里先更新速度，再用新速度更新位置。第 k 步的竖直速度是 −9.8 × k × 0.01 m/s。把第 1 步到第 100 步的位移相加，得到 −4.949 m。连续匀加速模型给出 −4.9 m，差的 4.9 cm 来自积分顺序。若改成先用旧速度更新位置，求和范围就变为 0 到 99，位移为 −4.851 m。
 
 #### **(2) 自动微分（Autograd）**
 
@@ -337,9 +340,12 @@ with wp.Tape() as tape:
               device=x.device)
 
 tape.backward(loss=loss)
+np.testing.assert_allclose(loss.numpy()[0], np.sum(x.numpy() ** 2), rtol=1e-5)
 np.testing.assert_allclose(x.grad.numpy(), 2.0 * x.numpy(), rtol=1e-5)
 print(x.grad.numpy())
 ```
+
+这里 `y` 全为零，所以把解析梯度简写成两倍输入。换成非零目标时，先逐项减去 `y` 再乘 2。手算差分时只改一个输入分量，用两侧损失之差除以两倍扰动量。若重复运行这个核，别忘了在每次求和前清零损失数组。
 
 ### **2.6 关键 API 和功能**
 
@@ -357,74 +363,74 @@ print(x.grad.numpy())
 
 ### **2.7 测试案例**
 
-```python
-import warp as wp
-from warp import float32 as f32
-import numpy as np
-import cv2
+下载 [mandelbrot.py](mandelbrot.py)，先运行 `python mandelbrot.py`。程序在 CPU 上算一帧 256 × 256 的灰度值，打印范围后退出。
 
-# 设置画布大小
-n = 800
-pixel = wp.zeros((n, n), dtype=f32, device='cuda:0')
+有桌面时可以另装 `opencv-python==4.11.0.86`，运行 `python mandelbrot.py --preview` 查看 120 帧的短动画，按 q 提前关闭。两种模式都在 CPU 上运行，预览还用到了虚拟 X11 窗口。这是独立程序，无需先运行前五个片段。
+
+每个线程负责一个像素。令复数 z 从 0 出发，重复计算 z² + c，直到模长超过 2 或迭代满 200 次。取 c = −2 时，z 依次为 −2、2、2、…，刚好停在边界上。取 c = 2 时，第一步也是模长 2，下一步却变成 6。因而不能把“等于 2”当成已逃逸，也不能刚遇到等号就结束循环并判成内部点。
+
+```python
+import argparse
+import numpy as np
+import warp as wp
+
 
 @wp.func
-def mandelbrot_func(z: wp.vec2, c: wp.vec2) -> wp.vec2:
-    return wp.vec2(z[0] * z[0] - z[1] * z[1] + c[0],
-                   2.0 * z[0] * z[1] + c[1])
+def shade(c: wp.vec2):
+    z = wp.vec2(0.0, 0.0)
+    steps = int(0)
+    while wp.length(z) <= 2.0 and steps < 200:
+        z = wp.vec2(z[0] * z[0] - z[1] * z[1] + c[0],
+                    2.0 * z[0] * z[1] + c[1])
+        steps += 1
+    if wp.length(z) > 2.0:
+        smooth = float(steps) + 1.0 - wp.log2(wp.log2(wp.length(z)))
+        return wp.clamp(smooth / 200.0, 0.0, 1.0)
+    return 1.0
+
 
 @wp.kernel
-def paint(p: wp.array2d(dtype=f32), t: f32):
+def paint(p: wp.array2d(dtype=wp.float32), t: float):
     i, j = wp.tid()
-
-    # 动态缩放和平移
     zoom = 2.8 + wp.sin(t * 0.2) * 0.5
     center_x = -0.5 + wp.cos(t * 0.1) * 0.1
     center_y = wp.sin(t * 0.15) * 0.1
+    x = ((float(j) + 0.5) / float(p.shape[1]) - 0.5) * zoom + center_x
+    y = ((float(i) + 0.5) / float(p.shape[0]) - 0.5) * zoom + center_y
+    p[i, j] = shade(wp.vec2(x, y))
 
-    x = (f32(j) / f32(n) - 0.5) * zoom + center_x
-    y = (f32(i) / f32(n) - 0.5) * zoom + center_y
-
-    c = wp.vec2(x, y)
-    z = wp.vec2(0.0, 0.0)
-
-    iteration = f32(0.0)
-    max_iter = f32(200.0)
-
-    # 迭代计算
-    while wp.length(z) < 2.0 and iteration < max_iter:
-        z = mandelbrot_func(z, c)
-        iteration += 1.0
-
-    # 平滑着色
-    smooth_iter = max_iter
-    if wp.length(z) > 2.0:
-        smooth_iter = iteration + 1.0 - wp.log2(wp.log2(wp.length(z)))
-    p[i, j] = smooth_iter / max_iter
 
 def main():
-    t = 0.0
-    while True:
-        wp.launch(paint, dim=(n, n), inputs=[pixel, t], device='cuda:0')
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--preview", action="store_true")
+    args = parser.parse_args()
+    if args.preview:
+        import cv2
+    pixels = wp.zeros((256, 256), dtype=wp.float32, device="cpu")
+    try:
+        for frame in range(120 if args.preview else 1):
+            wp.launch(paint, dim=pixels.shape, inputs=[pixels, frame * 0.05],
+                      device=pixels.device)
+            values = pixels.numpy()
+            if not np.isfinite(values).all() or not 0 <= values.min() < values.max() <= 1:
+                raise ValueError("Check kernel output before converting to bytes")
+            if frame == 0:
+                print(values.shape, float(values.min()), float(values.max()))
+            if args.preview:
+                image = np.rint(values * 255).astype(np.uint8)
+                cv2.imshow("Mandelbrot", cv2.applyColorMap(image, cv2.COLORMAP_MAGMA))
+                if cv2.waitKey(10) & 0xFF == ord("q"):
+                    break
+    finally:
+        if args.preview:
+            cv2.destroyAllWindows()
 
-        # 创建彩色效果
-        np_pixel = pixel.numpy()
-        # 使用更丰富的颜色映射
-        colored = cv2.applyColorMap(
-            (np_pixel * 255).astype(np.uint8),
-            cv2.COLORMAP_MAGMA
-        )
-
-        cv2.imshow("Mandelbrot Set", colored)
-
-        t += 0.01
-        if cv2.waitKey(1) & 0xFF == ord('q'):
-            break
 
 if __name__ == "__main__":
     main()
 ```
 
-
+颜色 1 只表示在本次预算和平滑规则下达到了色阶上限。有限次迭代不能证明一个点永远不会逃逸。缩放到边界附近时，相邻像素的循环次数可能相差很大。若在 CUDA 上执行，同组线程可能先后离开循环，具体耗时还要结合实际运行测量。
 
 ## **3. 核心区别与联系**
 
@@ -444,7 +450,7 @@ if __name__ == "__main__":
 ### **4.1 在 Warp-Python 中利用 CUDA Warp 知识**
 
 - **优化 Warp-Python 内核**：
-  通过重组线程索引减少分支发散（例如将相邻线程分配到同一 Warp）。
+  这个片段把逻辑索引拆成组号与组内偏移，仍然给每个元素加一。没有改变数据次序和分支条件，所以不能据此声称速度提升。
 
   ```python
   @wp.kernel
@@ -471,7 +477,7 @@ def particle_update(
     tid = wp.tid()
     # Warp 级优化：同一 Warp 内的线程处理连续数据
     # 线程索引分组本身不构成同步；每个线程独立更新自己的粒子。
-    velocities[tid] += wp.vec3(0, -9.8, 0) * dt
+    velocities[tid] += wp.vec3(0.0, -9.8, 0.0) * dt
     positions[tid] += velocities[tid] * dt
 ```
 
@@ -504,20 +510,30 @@ def particle_update(
 通过理解 CUDA Warp 的底层机制和 Warp-Python 的高层抽象，开发者可以灵活选择工具，兼顾开发效率与性能优化。
 
 
+## 二维线程块里，哪些线程在同一个 warp？ {#worked-case}
+
+取二维线程块，x 方向 20 个线程，y 方向 3 个线程。按 x 最快的顺序线性化，第一行编号 0 到 19，第二行 20 到 39，第三行 40 到 59。
+
+第一个 warp 包含第一行全部线程和第二行前 12 个线程。第二个 warp 包含剩下的 8 个线程以及第三行的 20 个线程，只有 28 个实际线程。若按整行设计归约，要检查行边界和参与掩码，不能假设每行恰好落入一个 warp。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 用 NVIDIA Warp 写的矩阵乘法，第一次调用远慢于后续调用。怎样比较两份实现的速度？</summary>
 
-1. 把向量加法和矩阵乘法与相同 float32 输入的 NumPy 结果比较；计时前后同步，首次编译时间单独记录。
-2. 自动微分用能手算的损失检查梯度，并显式记录 device；Python 库名 Warp 与 CUDA 的 32 线程执行组不是同一个抽象层。
+先记录使用的 CPU 或 CUDA 设备，用相同的 `float32` 输入和 NumPy 对照向量加法与矩阵乘法。再单列首次编译，预热后在计时区间两端同步设备并重复测量。这里的 Warp 是编程库，CUDA 的 warp 才指 32 个线程的执行组。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 向量和矩阵结果应与同一输入、同一 float32 语义的独立结果在容差内一致。计时前后同步设备，将首次编译与稳态执行分开，避免把异步提交时间当作运行耗时。
-
-2. 选用可手算的标量损失，例如平方和，核对每个输入的解析梯度并与有限差分比较。记录 CPU/CUDA 设备及 dtype；Warp 库的数组与 kernel 接口不等于硬件线程组本身。
+[回看硬件执行组与编程库的区别](#3-核心区别与联系)
 
 </details>
 
-**通过条件：** 前向结果和梯度均有独立对照，误差与容差明确；耗时说明同步、预热、重复次数和设备。
+<details class="blog-question">
+<summary>2. 取输入 (1, −2)、目标 (0, 1)，对两个平方误差求和。输入梯度为什么不能直接照抄示例的两倍输入？</summary>
+
+示例的目标为零。这里误差为 (1, −3)，损失为 10，对输入的梯度是误差的两倍，即 (2, −6)。可逐个分量做中心差分，改变扰动步长，检查误差是否与数值精度相称。
+
+[回看平方误差的自动微分实验](#2-自动微分autograd)
+
+</details>
+
+**动手验收** 保留前向结果、解析梯度和差分梯度的最大误差与容差。计时记录中写清设备、精度、预热、同步位置和重复次数。

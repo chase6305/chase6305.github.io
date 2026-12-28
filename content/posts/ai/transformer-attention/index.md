@@ -1,7 +1,7 @@
 ---
 title: "Transformer Attention 学习指南：从 Q/K/V 到现代大模型架构"
 date: 2026-08-27
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["Transformer", "Attention", "PyTorch"]
 categories: ["人工智能"]
@@ -13,13 +13,15 @@ images: ["assets/transformer-block-overview.webp"]
 description: "从 Q/K/V、张量形状与掩码理解注意力和 Transformer，进一步讨论多头、位置编码、KV Cache 与实现验证。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "矩阵乘法、概率与 PyTorch"
-reading_focus: "对照形状和掩码逐层阅读，先跑最小实现，再看缓存和性能优化。"
+reading_focus: "从缓存长度推算注意力掩码，逐行检查每个词能看到哪些位置。"
 related_posts:
   - "/posts/ai/diffusion-models"
   - "/posts/ai/distributed-training-memory"
 ---
 
-本文从 Transformer 层的全局结构出发，逐步拆解单头自注意力、多头自注意力及其配套模块。全文包含公式、形状分析和可直接运行的 PyTorch 示例，不依赖外部源码。
+读到“它”时，我们往往要回头找这个字指代什么。在 Transformer 里，一个位置怎样取得其他位置的信息？把一个注意力头换成多个头，计算又会怎样变化？
+
+<!-- reading-guide -->
 
 > **学习目标**：读完后，你应该能解释 `X → Q/K/V → scores → attn → output` 的全过程，并能独立写出单头和多头自注意力的张量形状。
 
@@ -292,7 +294,9 @@ $$
 
 `Q @ K.transpose(-2, -1)` 得到 `[B, T, T]`。其中第 `i` 行、第 `j` 列表示第 `i` 个 Query 与第 `j` 个 Key 的匹配分数。除以 `sqrt(C)` 可避免维度增大时点积过大、softmax 饱和。
 
-更具体地说，若 $q$ 和 $k$ 的各维近似独立、均值为 0、方差为 1，则点积 $\sum_{\ell=1}^{C}q_\ell k_\ell$ 是 $C$ 项乘积之和，其方差约为 $C$、标准差约为 $\sqrt C$。除以 $\sqrt C$ 后，分数的典型尺度回到常数量级，Softmax 不容易在初始化阶段过早进入接近 one-hot 的饱和区域。多头中实际点积维度是 $D_h$，因此改除以 $\sqrt{D_h}$。
+更具体地说，若 $q$ 和 $k$ 的各维近似独立、均值为 0、方差为 1，则点积 $\sum_{\ell=1}^{C}q_\ell k_\ell$ 是 $C$ 项乘积之和，其方差约为 $C$、标准差约为 $\sqrt C$。
+
+除以 $\sqrt C$ 后，分数的典型尺度回到常数量级，Softmax 不容易在初始化阶段过早进入接近 one-hot 的饱和区域。多头中实际点积维度是 $D_h$，因此改除以 $\sqrt{D_h}$。
 
 | 数学步骤 | 对应代码 | 输出形状 |
 |---|---|---|
@@ -322,6 +326,7 @@ $$
 | 2. 求指数 | `[e⁰,e⁻¹,e⁻²]` | `[1,0.368,0.135]` |
 | 3. 求总和 | `1 + 0.368 + 0.135` | `1.503` |
 | 4. 分别除以总和 | `exp(z-2) / 1.503` | `[0.665,0.245,0.090]` |
+{.table-readable}
 
 最后三个权重之和为 1，较大的原始分数获得较大的概率。
 
@@ -955,7 +960,9 @@ class SinusoidalPositionEncoding(nn.Module):
 
 图中的 Padding Mask 只屏蔽 PAD 对应的 **Key 列**，保证有效 Query 不读取补齐内容；PAD 对应的 Query 行仍可能产生数值。训练时通常再通过 loss mask 忽略这些位置，或在后续显式清零其输出。
 
-左侧 padding 与因果遮蔽叠加后，前几行可能没有任何可读 Key。手写实现必须单独处理全遮蔽行，否则 `softmax` 会生成 NaN，忽略对应 target 也不能保证反向传播不被污染。上面的多头实现把此类权重行置零，并在输出投影后清除 PAD Query；有效行的权重和才应为 1。下面的 `apply_attention_masks` 只构造 logits，调用者仍须使用同样的安全 softmax 处理。
+左侧 padding 与因果遮蔽叠加后，前几行可能没有任何可读 Key。手写实现必须单独处理全遮蔽行，否则 `softmax` 会生成 NaN，忽略对应 target 也不能保证反向传播不被污染。
+
+上面的多头实现把此类权重行置零，并在输出投影后清除 PAD Query；有效行的权重和才应为 1。下面的 `apply_attention_masks` 只构造 logits，调用者仍须使用同样的安全 softmax 处理。
 
 | Mask | 屏蔽对象 | 常见形状 | 典型用途 |
 |---|---|---|---|
@@ -1330,7 +1337,9 @@ out = nn.functional.scaled_dot_product_attention(
 python -B cache_mask_check.py --output cache-mask-results.json
 ```
 
-固定种子、CPU FP64 下，三种分块方式与独立完整序列参考一致；2×5 场景正确遮罩的最大输出差约 $2.22\times10^{-16}$，错用左上对齐后的差约 **2.103**。脚本还覆盖单 token、左 padding、预分配空槽，以及修改被屏蔽的 K/V 后输出不变。[结果与版本](assets/cache-mask-results.json)保留了完整布尔矩阵；安装 Matplotlib 后追加 `--figure cache-mask-alignment.png` 可复绘。
+固定种子、CPU FP64 下，三种分块方式与独立完整序列参考一致；2×5 场景正确遮罩的最大输出差约 $2.22\times10^{-16}$，错用左上对齐后的差约 **2.103**。
+
+脚本还覆盖单 token、左 padding、预分配空槽，以及修改被屏蔽的 K/V 后输出不变。[结果与版本](assets/cache-mask-results.json)保留了完整布尔矩阵；安装 Matplotlib 后追加 `--figure cache-mask-alignment.png` 可复绘。
 
 这个实验只验证 attention 算子的缓存索引。完整语言模型还要保证 RoPE/位置编码、各层缓存、输出投影与生成状态一致；算子对齐不等于已经验证完整模型的逐 token logits 或 GPU 性能。
 
@@ -1753,7 +1762,9 @@ logits, loss = model(
 )
 ```
 
-`valid_tokens` 作为 Key Padding Mask 逐层传入 Attention；target 中的 `-100` 是 PyTorch Cross-Entropy 默认忽略值。二者相关但不能互相替代：一个控制 Attention 可见性，另一个控制哪些位置计入 Loss。本文实现采用右侧 Padding，并保证每条序列至少有一个有效输入 token，因此不会产生整行 Key 都被屏蔽的情况。
+`valid_tokens` 作为 Key Padding Mask 逐层传入 Attention；target 中的 `-100` 是 PyTorch Cross-Entropy 默认忽略值。
+
+二者相关但不能互相替代：一个控制 Attention 可见性，另一个控制哪些位置计入 Loss。本文实现采用右侧 Padding，并保证每条序列至少有一个有效输入 token，因此不会产生整行 Key 都被屏蔽的情况。
 
 #### 为什么批量生成常用左侧 Padding
 
@@ -2256,20 +2267,30 @@ Post-Norm 计算 `LN(x + Sublayer(x))`，归一化发生在残差相加之后；
 掌握本文内容后，可以按目标选择路线：偏算法可继续研究长上下文、稀疏/线性 Attention 与 MoE；偏训练可学习分布式并行、指令微调和偏好对齐；偏应用可研究 RAG 与多模态；偏部署可研究连续批处理、量化和分页 KV Cache。无需按顺序全部学习。
 
 
+## 缓存里已有四个词，新来的两个词能看见谁？ {#worked-case}
+
+设缓存保存位置 0 到 3，本轮一次追加位置 4 和 5。两行新查询共享六列键。第一行可以读位置 0 到 4，第二行可以读位置 0 到 5，因此可见键数应为 5 和 6。
+
+若直接把一个 2 × 6 矩阵从左上角做普通下三角截取，两行只剩 1 和 2 个可见键。调试时先打印每行可见列的下标，再比较分块与整段前向的输出。这样能把位置偏移问题和浮点舍入误差分开。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 第 2 个查询对三个键的缩放分数为 0、0、8。第 3 个键来自未来，第 1 个是补齐位，三个权重是多少？</summary>
 
-1. 在极小序列上手算 QKᵀ、mask 与 softmax，再比较实现输出；特别检查未来位置屏蔽和 padding 屏蔽的方向。
-2. 分别测完整前向和带 KV cache 的逐 token 解码，在相同位置编码、权重及数值容差下比较输出，避免把缓存长度误当成有效上下文位置。
+在 Softmax 前屏蔽第 1、3 个键，唯一有效的是第 2 个键，权重依次为 0、1、0。只施加因果掩码会得到 0.5、0.5、0。整行均被屏蔽时要明确实现怎样处理，避免把无效行产生的 NaN 带到下一层。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 对极小序列先算 QKᵀ/√d，再在 softmax 前屏蔽未来与无效 key。被屏蔽项概率应为零，有效行概率和为 1；整行均被屏蔽需按实现明确处理，不能忽略 NaN。
-
-2. 固定权重并关闭随机训练行为，对相同 token、位置和 mask 比较完整前向与 KV cache 增量结果。cache 长度、padding 与位置偏移应分开处理，误差在预设 dtype 容差内一致才通过。
+[回看因果掩码的方向](#43-因果掩码)
 
 </details>
 
-**通过条件：** 至少一个因果/padding 反例与手算一致；完整前向与缓存解码输出匹配，并记录位置、mask 与数值容差。
+<details class="blog-question">
+<summary>2. 缓存已存 4 个有效键，一次再解码 2 个位置。第一行和第二行分别能看到几个键？</summary>
+
+在没有补齐和滑动窗口的自回归场景，查询对应全局位置 5、6，分别能看到 5 个和 6 个键。如果把局部行号当全局位置，就只会留下 1 个和 2 个。加入补齐后还要区分缓存槽位与有效位置编号。
+
+[回看缓存解码时的非方形掩码](#cached-causal-alignment)
+
+</details>
+
+**动手验收** 固定权重并关闭随机训练行为，手算一行缩放点积、掩码和 Softmax。再比较完整前向与缓存解码的输出，记录位置编号、数据类型和容差。

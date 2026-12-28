@@ -9,6 +9,15 @@ const output=process.argv[4]||'/tmp/chase-print-position',edgesOnly=process.argv
   fs.mkdirSync(output,{recursive:true});const b=await connect(port),report={native:[],edges:[],exceptions:b.exceptions};let savedTheme;
   const load=async(route,width,theme)=>{
     await b.viewport(width);await b.navigate(base+route);
+    // The filter form appears after a separate fetch. Scroll anchoring keeps
+    // the heading visible but changes scrollY even without a print operation.
+    if(route==='/posts/robotics/control/robot-filters/'){
+      const deadline=Date.now()+15000;
+      while(!await b.evaluate("document.querySelector('[data-filter-interactive]')?.hidden===false")){
+        assert(Date.now()<deadline,'Filter lab did not finish loading before print');
+        await b.pause(50);
+      }
+    }
     if(savedTheme===undefined)savedTheme=await b.evaluate("localStorage.getItem('color-theme')");
     await b.evaluate(`document.querySelector('[data-item=${theme}]').click();document.fonts.ready`);
     return b.evaluate(`(()=>{window.__readingHeading=[...document.querySelectorAll('.content h2')].at(-1);

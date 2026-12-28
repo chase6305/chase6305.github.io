@@ -11,11 +11,14 @@ import ast
 import contextlib
 import io
 import json
+import os
 import selectors
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 from validate_blog import ROOT, code_blocks
@@ -60,13 +63,43 @@ def test_cpp(directory):
         results[name] = run([binary])
         if name == "astar":
             extra = source.replace("int main()", "int article_main()")
-            # A renamed main needs an explicit return to avoid undefined behavior.
-            extra = extra.replace('<< path_length(guided) << \'\\n\';',
-                                  '<< path_length(guided) << \'\\n\'; return 0;')
+            # The published main has an explicit return so it can be called under another name.
+            assert "return 0;" in extra.split("int article_main()", 1)[1]
             extra += """
 #include <random>
+// In a 2x2x2 cube, a diagonal between two centers touches all cells in
+// their bounding box at the midpoint. Use that fact and Floyd-Warshall
+// instead of sharing the demo's clear_step, heap or heuristic.
+void compare_cube() {
+    const Cell cells[8] = {{0,0,0},{1,0,0},{0,1,0},{1,1,0},
+                           {0,0,1},{1,0,1},{0,1,1},{1,1,1}};
+    for (int mask=0; mask<256; ++mask) for (bool diagonal : {false,true}) {
+        Grid grid({2,2,2});
+        for (int i=0; i<8; ++i)
+            if (mask & (1<<i)) grid.block(cells[i]);
+        double cost[8][8];
+        for (int i=0; i<8; ++i) for (int j=0; j<8; ++j) {
+            const int changed = i ^ j;
+            const int axes = (changed&1) + ((changed>>1)&1) + ((changed>>2)&1);
+            bool allowed = diagonal || axes <= 1;
+            for (int k=0; k<8; ++k)
+                if ((mask & (1<<k)) && ((k^i) & ~changed) == 0) allowed = false;
+            cost[i][j] = allowed ? std::sqrt(axes) : std::numeric_limits<double>::infinity();
+        }
+        for (int k=0; k<8; ++k) for (auto& row : cost) for (int j=0; j<8; ++j)
+            row[j] = std::min(row[j], row[k] + cost[k][j]);
+        for (int i=0; i<8; ++i) for (int j=0; j<8; ++j) {
+            const auto path = astar(grid, cells[i], cells[j], diagonal);
+            assert(path.empty() == !std::isfinite(cost[i][j]));
+            if (path.empty()) continue;
+            assert(path.front() == cells[i] && path.back() == cells[j]);
+            assert(std::abs(path_length(path)-cost[i][j]) < 1e-10);
+        }
+    }
+}
 int main() {
     article_main();
+    compare_cube();
     std::mt19937 rng(42);
     for (int trial=0; trial<200; ++trial) {
         Grid grid({6,6,3});
@@ -89,6 +122,7 @@ int main() {
 """
             run([compile_cpp(directory, "astar_random", extra)])
             results["astar_random_cases"] = 400
+            results["astar_cube_cases"] = 256 * 2 * 8 * 8
     source = blocks("queue/index.md", "cpp")[0].split("int main()", 1)[0]
     source += r"""
 template <std::size_t Slots>
@@ -140,7 +174,36 @@ int main() {
     return results
 
 
+def unpack(directory, path):
+    bundle = ROOT / "content/posts" / path
+    with zipfile.ZipFile(bundle) as archive:
+        archive.extractall(directory)
+    return Path(directory) / bundle.stem
+
+
+def check_compiler_pair(directory):
+    # A second installed GCC version is optional. After a real configure, give
+    # the existing build directory unusable environment defaults as a control.
+    root = unpack(directory, "cpp/gccs/compiler-pair.zip")
+    build = root / "build"
+    command = ["cmake", "-S", str(root), "-B", str(build)]
+    run(command, env=dict(os.environ, CC="gcc", CXX="g++"))
+    cache = build / "CMakeCache.txt"
+
+    def compilers():
+        return [line for line in cache.read_text().splitlines()
+                if line.startswith(("CMAKE_C_COMPILER:", "CMAKE_CXX_COMPILER:"))]
+
+    selected = compilers()
+    run(command, env=dict(os.environ, CC="missing-cc", CXX="missing-cxx"))
+    assert len(selected) == 2 and compilers() == selected
+    run(["cmake", "--build", str(build), "--parallel", "2"])
+    c, cpp = (run([name, "-dumpfullversion"]).split(".")[0] for name in ("gcc", "g++"))
+    assert run([str(build / "probe")]) == f"C={c} C++={cpp} total=140"
+
+
 def test_cmake(directory):
+    check_compiler_pair(directory)
     root = directory / "cmake_example"
     external = root / "external/hello"
     external.mkdir(parents=True)
@@ -168,7 +231,7 @@ def test_cmake(directory):
     library.unlink()
     run(["cmake", "--build", str(build), "--parallel", "2"])
     assert run([str(build / "app")]) == "43", "Missing byproduct was not restored"
-    return "fresh/no-op/source-edit/deleted-library rebuilds passed"
+    return "cached C/C++ compilers, fresh/no-op/source-edit/deleted-library rebuilds passed"
 
 
 def test_markov():
@@ -311,6 +374,11 @@ def test_python():
 
 
 def test_modbus():
+    with tempfile.TemporaryDirectory(prefix="modbus-replay-") as directory:
+        root = unpack(directory, "dialout/dh/modbus-replay.zip")
+        assert run([sys.executable, "-B", "crc_check.py"], cwd=root) == "CRC test passed"
+        events = run([sys.executable, "-B", "serial_replay.py"], cwd=root)
+        assert "B waiting for lock" in events and "last byte at 10 ms, faulted=True" in events
     ns = namespace(blocks("dialout/dh/index.md", "python")[0])
     crc, with_crc, bus_type = ns["crc16"], ns["with_crc"], ns["ModbusRegisterBus"]
     assert crc(bytes.fromhex("01 03 00 00 00 0a")) == 0xCDC5
@@ -351,7 +419,7 @@ def test_modbus():
             assert failed_bus.failed
         else:
             raise AssertionError("Invalid response accepted")
-    return "CRC, byte-wise reads, write echo, concurrency, faults and timeout passed"
+    return "CRC, byte-wise reads, write echo, concurrency, stale frames, deadlines and cancellation passed"
 
 
 def free_port(kind):

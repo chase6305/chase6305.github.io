@@ -1,7 +1,7 @@
 ---
 title: "MolmoMotion 详解：从三维点轨迹预测到机器人运动先验"
 date: 2026-09-25T03:14:26+08:00
-lastmod: 2026-11-13
+lastmod: 2026-12-27
 draft: false
 tags: ["MolmoMotion", "Motion Forecasting", "World Model", "Robotics", "Flow Matching", "Paper Notes"]
 categories: ["人工智能"]
@@ -13,14 +13,18 @@ math: true
 toc: true
 images: ["assets/motion-contract.png"]
 imageZoom: true
-reading_prerequisites: "相机坐标系、Transformer 与监督学习的基本概念；不要求运行过机器人基础模型"
-reading_focus: "先确定模型预测什么，再连接数据、目标函数、评估协议和下游控制；区分论文设计与公开代码。"
+reading_prerequisites: "相机坐标系、Transformer 和监督学习基础。"
+reading_focus: "把像素轨迹放回相机坐标系，区分相机运动与物体运动。"
 related_posts:
   - "/posts/ai/vla-evolution"
   - "/posts/ai/vla-world-model-data"
   - "/posts/ai/diffusion-models"
   - "/posts/robotics/control/robot-filters"
 ---
+
+“把杯子移到盘子旁边。”假设在杯口和杯底各做一个记号，能不能根据眼前这张图，预测两个记号接下来在空间里的轨迹？
+
+<!-- reading-guide -->
 
 **MolmoMotion 学习的是：给定现在的场景和一句动作描述，物体表面的若干点接下来会怎样在三维空间中移动。** 例如，把“将杯子放到盘子旁边”变成杯子上几个点的未来 XYZ 轨迹。它提供了一种介于视觉理解与机器人控制之间的运动表示。
 
@@ -113,7 +117,7 @@ $\bar p$ 表示在三维坐标后补上 1。第一行先用 $K_t^{-1}$ 得到 Z 
 
 论文将这种不随未来相机移动的参考系称为 world frame，并不意味着它自动等于机器人基座坐标系。要接入机械臂，还需要相机到机器人基座的标定变换。公开 processor 的可选 `c2w_at_t0` 接收的是**相机到世界**变换，并在内部求逆，将世界系输入转回 $C_0$；矩阵方向不能反过来传。
 
-### 2.2 减去一个共同锚点，再按毫米编码
+### 2.2 减去一个共同锚点，再按毫米编码 {data-short-id="section-2-2"}
 
 模型并非给每个点各减去自己的初始位置。共同锚点是**第一个查询点在 $t_0$ 的位置**：
 
@@ -367,11 +371,15 @@ $$
 
 论文附录说明视觉语言主干端到端参与训练。因此，这里的运动预训练会改变主干表征；不能把它理解成冻结 VLM 后仅训练一个小输出层。公开 `sft.py` 将语言主干的峰值学习率设为 `1e-5`，视觉编码器和连接器设为 `5e-6`，采用 AdamW，最大梯度范数为 1。它还保留了训练框架的辅助 logits 正则项；前文交叉熵公式用于说明主要监督目标，并没有展开所有优化细节。[训练脚本](https://github.com/allenai/molmo-motion/blob/61f5b21b694ad8f854ec7ecd2400005acc73f685/launch_scripts/sft.py)、[论文训练设置](https://arxiv.org/html/2606.18558v1#A4.SS3)
 
-README 的示例启动八个进程，发布配方表另写过两节点共 16 张 GPU。若采用脚本默认全局 batch 128、每设备 microbatch 2，并且八个进程都参与数据并行，则一次优化更新需要八个累积 microbatch；16 个同类进程时则为四个。改变卡数不必然改变全局 batch，却会影响并行方式、速度和每卡内存。还应区分“从上阶段权重初始化”与“恢复包括优化器在内的训练状态”：该入口通过 `initial_model_checkpoint` 设置阶段初始权重，不能仅因传入 checkpoint 路径就断言完整恢复了上一阶段优化器。
+README 的示例启动八个进程，发布配方表另写过两节点共 16 张 GPU。若采用脚本默认全局 batch 128、每设备 microbatch 2，并且八个进程都参与数据并行，则一次优化更新需要八个累积 microbatch；16 个同类进程时则为四个。
 
-### 5.3 训练中的 test loss 是否来自独立数据
+改变卡数不必然改变全局 batch，却会影响并行方式、速度和每卡内存。还应区分“从上阶段权重初始化”与“恢复包括优化器在内的训练状态”：该入口通过 `initial_model_checkpoint` 设置阶段初始权重，不能仅因传入 checkpoint 路径就断言完整恢复了上一阶段优化器。
 
-这个发布版本在训练模式下，将各来源 split JSON 中的 `train` 与 `test` 条目合并使用；而 `trajectory_3d_test_human...` 仍读取原 `test` 条目。`sft.py` 的内部评估名称由当前训练来源派生，因此默认 human 配方中的这条监控路径**不能当成独立留出集成绩**。这一点与单独运行的 PointMotionBench 评估需要分开。[条目装载逻辑](https://github.com/allenai/molmo-motion/blob/61f5b21b694ad8f854ec7ecd2400005acc73f685/src/molmo_motion/data/trajectory_3d_dataset.py)
+### 5.3 训练中的 test loss 是否来自独立数据 {data-short-id="section-5-3"}
+
+这个发布版本在训练模式下，将各来源 split JSON 中的 `train` 与 `test` 条目合并使用；而 `trajectory_3d_test_human...` 仍读取原 `test` 条目。
+
+`sft.py` 的内部评估名称由当前训练来源派生，因此默认 human 配方中的这条监控路径**不能当成独立留出集成绩**。这一点与单独运行的 PointMotionBench 评估需要分开。[条目装载逻辑](https://github.com/allenai/molmo-motion/blob/61f5b21b694ad8f854ec7ecd2400005acc73f685/src/molmo_motion/data/trajectory_3d_dataset.py)
 
 本文用只含一条 train、一条 test 的合成清单执行原构造函数，验证了训练清单包含两条、评估清单仍包含原 test 的行为；轨迹文件过滤与窗口展开使用桩函数，没有加载完整数据集。若要做自己的泛化消融，应先按原始视频、场景或采集任务明确划分，再检查实际训练条目与验证条目是否重叠。文件夹叫 `test`，并不能替代这项检查。
 
@@ -713,20 +721,78 @@ PointWorld 尤其适合帮助理解“运动先验”与“动作条件动力学
 
 把这些工作连起来看，问题会更具体：上游几何误差怎样传给轨迹预测，运动预训练究竟帮助了动作学习的哪一部分，以及在线执行是否能够修正预测失误。每一个问题，都比单纯比较模型名字或参数量更接近系统实际表现。
 
+## 图像上的轨迹向右移了 20 像素，物体动了吗？ {#worked-case}
+
+在两帧图像中同时追踪杯沿和桌面固定标记。杯沿向右移动 20 px，标记也向右移动 20 px。若两者深度相近，且局部相机运动近似为共同平移，相减后的相对位移接近零。
+
+换成杯沿右移 20 px、标记右移 5 px，局部残差约为 15 px。这个差值适合做初筛。遇到相机旋转、明显视差或遮挡，还要恢复几何和可见性，不能直接把像素残差送给末端控制器。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对本节答案；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. MolmoMotion 的主要输出是关节动作吗？</summary>
 
-- **MolmoMotion 的主要输出是关节动作吗？** 不是，是固定参考系中的物体点三维轨迹；机器人执行还需要适配。
-- **共同锚点是每个点自己的起点吗？** 不是，所有点共享第一个查询点在参考时刻的位置。
-- **毫米量化是否意味着毫米级预测精度？** 不意味着；编码分辨率与模型误差是不同概念。
-- **10 次 Flow Matching 更新是否表示 10 个未来动作？** 不是，每次生成更新作用于整个未来轨迹张量。
-- **论文 best-of-5 与当前默认评估可直接比较吗？** 不可；采样、起点、有效点与聚合方式必须一致。
-- **训练日志里的 test loss 是否必然来自独立留出集？** 不是；当前默认 human 训练已合并原 train／test 条目，需要核对实际清单。
-- **机器人迁移成功率是否证明真实机械臂已经闭环验证？** 不证明；模拟闭环与 DROID 视频轨迹评估需要分开阅读。
+不是，是固定参考系中的物体点三维轨迹。机器人执行还需要适配。
 
-**通过条件：** 用固定锚点和单位恢复点轨迹，核对时间与有效点 mask；数据清单按来源分组，生成步数、量化分辨率和 best-of-N 选择协议分别说明。
+[回看物体点轨迹的作用](#representation)
 
+</details>
+
+<details class="blog-question">
+<summary>2. 共同锚点是每个点自己的起点吗？</summary>
+
+所有点共享第一个查询点在参考时刻的位置。例如参考点在 1.0 m、第二个点在 1.3 m，减去共同锚点后，第二个点仍有 0.3 m 的偏移。若分别减去各自起点，就丢掉了这一相对位置。
+
+[回看共同锚点与毫米量化](#section-2-2)
+
+</details>
+
+<details class="blog-question">
+<summary>3. 毫米量化是否意味着毫米级预测精度？</summary>
+
+毫米是表示的量化间隔。若真实位置是 120 mm，预测是 160 mm，两者都可精确编码为整数，实际误差仍有 40 mm。还应对齐参考坐标、单位和有效点掩码。
+
+[回看共同锚点与毫米量化](#section-2-2)
+
+</details>
+
+<details class="blog-question">
+<summary>4. 10 次 Flow Matching 更新是否表示 10 个未来动作？</summary>
+
+每轮更新修改整张未来轨迹张量。未来包含多少时刻由输出形状决定，覆盖多长时间还取决于采样间隔。迭代次数只记录生成过程做了多少轮更新。
+
+[回看生成和预测的时间轴](#23-三个时间概念要分开)
+
+</details>
+
+<details class="blog-question">
+<summary>5. 论文 best-of-5 与当前默认评估可直接比较吗？</summary>
+
+先查两边是否都生成五个候选、用同一指标选优，并在相同起点和有效点上聚合。若选择时用了未来真值，还要区分离线择优结果和部署时能自行选出的轨迹。
+
+[回看轨迹评估的采样条件](#evaluation)
+
+</details>
+
+<details class="blog-question">
+<summary>6. 训练日志里的 test loss 是否必然来自独立留出集？</summary>
+
+不是。当前默认 human 训练已合并原 train／test 条目，需要核对实际清单。
+
+[回看测试损失的数据来源](#section-5-3)
+
+</details>
+
+<details class="blog-question">
+<summary>7. 机器人迁移成功率是否证明真实机械臂已经闭环验证？</summary>
+
+不证明。模拟闭环与 DROID 视频轨迹评估需要分开阅读。
+
+[回看机器人迁移的实验设置](#robotics)
+
+</details>
+
+**动手验收** 选两个参考点，保留共同锚点、长度单位、有效掩码和未来时刻，往返恢复原轨迹。核对训练与留出集的来源，把生成步数、量化间隔和候选选择规则分开报告。
 
 ## 参考资料
 

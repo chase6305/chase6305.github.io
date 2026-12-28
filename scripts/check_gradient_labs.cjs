@@ -44,7 +44,10 @@ async function main() {
         assert.equal(initial.controls,scripts?3:0);
         if (!scripts) reference = initial.summary;
         else assert.equal(initial.summary, reference);
-        const optional = kind === 'policy' ? ['score-example','period-replay','ppo-clip','paired-settings','segment-comparison','segment-identity','inverse-limits'] : ['adjoint-identity','continuous-equations','bounce-time','step-sweep'];
+        const optional = kind === 'policy'
+          ? ['same-two-frames','brake-equations','brake-engine','force-equations','tracking-results','period-equations','noise-terms','critic-values',
+             'score-example','period-replay','ppo-clip','paired-settings','segment-comparison','segment-identity','inverse-limits']
+          : ['arrival-equations','arrival-engine','damping-equations','damping-run','adjoint-identity','continuous-equations','bounce-time','step-sweep'];
         const toggle = async (id, open) => {
           const panel = "document.getElementById("+JSON.stringify(id)+")";
           assert.equal(await evaluate(panel+'.open'), !open);

@@ -10,6 +10,7 @@ Examples:
 import argparse
 import importlib.util
 import json
+import math
 import tempfile
 from pathlib import Path
 
@@ -60,6 +61,7 @@ def check_torch():
 
 
 def check_warp():
+    import numpy as np
     import warp as wp
     blocks = python_blocks("cuda/warp/index.md")
     start = next(i for i, c in enumerate(blocks) if "def add_vectors" in c)
@@ -69,14 +71,54 @@ def check_warp():
         path = Path(directory) / "warp_examples.py"
         path.write_text("import warp as wp\nwp.config.kernel_cache_dir = " +
                         repr(str(Path(directory) / "cache")) + "\n" +
-                        "\n".join(blocks[start:end+1]))
+                        "\n".join(blocks[start:end+1]) + "\n\n" +
+                        next(block for block in blocks if "def shade(" in block) + """
+
+@wp.kernel
+def test_points(coords: wp.array(dtype=wp.vec2), out: wp.array(dtype=wp.float32)):
+    i = wp.tid()
+    out[i] = shade(coords[i])
+""")
         spec = importlib.util.spec_from_file_location("blog_warp_examples", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         assert str(module.x.device) == "cpu"
+        x = wp.array([1., -2.], dtype=wp.float32, requires_grad=True)
+        y = wp.array([0., 1.], dtype=wp.float32)
+        loss = wp.zeros(1, dtype=wp.float32, requires_grad=True)
+        with wp.Tape() as tape:
+            wp.launch(module.loss_function, dim=2, inputs=[x, y], outputs=[loss], device="cpu")
+        tape.backward(loss=loss)
+        np.testing.assert_allclose(loss.numpy(), [10.])
+
+        def evaluate(v):
+            return np.sum((v - y.numpy()) ** 2)
+
+        h = 1e-4
+        gradient = [(evaluate(x.numpy() + h*d) - evaluate(x.numpy() - h*d)) / (2*h)
+                    for d in np.eye(2)]
+        np.testing.assert_allclose(x.grad.numpy(), gradient, atol=1e-6)
+
+        def reference(c):
+            z = 0j
+            for step in range(1, 201):
+                z = z*z + c
+                if abs(z) > 2:
+                    return min(1., max(0., (step + 1 - math.log2(math.log2(abs(z))))/200))
+            return 1.
+
+        points = [-2, 2, 0, 1, -1, 1j, -1j, -1+1j, .5+.5j, -.5-.5j, .25, .5]
+        coords = wp.array([[c.real, c.imag] for c in points], dtype=wp.vec2)
+        shades = wp.zeros(len(points), dtype=wp.float32)
+        wp.launch(module.test_points, dim=len(points), inputs=[coords], outputs=[shades], device="cpu")
+        np.testing.assert_allclose(shades.numpy(), [reference(c) for c in points], atol=1e-6)
+        pixels = wp.zeros((32, 32), dtype=wp.float32, device="cpu")
+        wp.launch(module.paint, dim=pixels.shape, inputs=[pixels, 0.0], device="cpu")
+        assert np.isfinite(pixels.numpy()).all() and 0 <= pixels.numpy().min() < pixels.numpy().max() <= 1
     return {"warp": wp.__version__, "device": "cpu",
             "tests": ["vector addition", "matrix multiplication",
-                      "atomic increment", "particle integration", "autodiff"]}
+                      "atomic increment", "particle integration", "autodiff",
+                      "nonzero target gradient", "Mandelbrot escape and boundary"]}
 
 
 def check_open3d():
@@ -88,10 +130,25 @@ def check_open3d():
     kd = kd.split("# 提取最近邻点")[0]
     ns = execute(kd)
     assert ns["k"] == 10
+    assert len(ns["pcd"].points) == 5000
+    # The radius is a length. All three search methods return squared lengths.
+    cloud = o3d.geometry.PointCloud()
+    cloud.points = o3d.utility.Vector3dVector([[0, 8, 0], [3, 4, 0]])
+    tree = o3d.geometry.KDTreeFlann(cloud)
+    origin = np.zeros(3)
+    for count, indices, squared in (
+        tree.search_knn_vector_3d(origin, 1),
+        tree.search_radius_vector_3d(origin, 6),
+        tree.search_hybrid_vector_3d(origin, 6, 2),
+    ):
+        assert count == 1
+        np.testing.assert_array_equal(indices, [1])
+        np.testing.assert_allclose(squared, [25])
     octree = next(c for c in blocks if "locate_leaf_node" in c)
     octree = octree.split("o3d.visualization.draw_geometries")[0]
     execute(octree)
-    return {"open3d": o3d.__version__, "tests": ["KDTree vs brute force", "octree lookup"]}
+    return {"open3d": o3d.__version__, "tests": [
+        "KDTree vs brute force", "KNN/radius/hybrid squared distances", "octree lookup"]}
 
 
 def main():

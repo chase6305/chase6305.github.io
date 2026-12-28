@@ -1,0 +1,35 @@
+{{- $id := printf "slot-lab-%d" .Ordinal -}}
+<section class="path-lab slot-lab" data-path-lab="slot" aria-labelledby="{{ $id }}-title">
+  <p class="path-lab__title" id="{{ $id }}-title"><strong>填充体积不变，量规还能穿过槽口吗？</strong></p>
+  <p class="path-lab__note">正视图中，带叉的虚线框是宽 10 mm、高 4 mm 的量规。上方标槽宽，右边标槽深，单位都是毫米。量规沿垂直于图面的方向穿过槽口。</p>
+  <div class="path-lab__stage">
+    <div class="path-lab__diagram">
+      <svg viewBox="0 0 328 232" aria-hidden="true" focusable="false">
+        <polyline data-route points="32,42 92,42 92,114 188,114 188,42 248,42 248,222 32,222 32,42"/>
+        <rect class="path-lab__gauge" x="110" y="54" width="60" height="24"/>
+        <path class="path-lab__gauge-mark" d="M111 55l58 22m-58 0 58-22"/>
+        <path data-span class="path-lab__scale" d="M92 22v12m0 -6H188m0 -6v12"/>
+        <path data-height class="path-lab__scale" d="M254 42h12m-6 0V114m-6 0h12"/>
+        <text data-width-label x="140" y="17">16</text>
+        <text data-depth-label x="297" y="84">12.00</text>
+      </svg>
+    </div>
+    <div class="path-lab__controls" hidden>
+      <label class="path-lab__radius">槽口宽度 <strong data-width aria-hidden="true">16 mm</strong>
+        <input type="range" data-name="width" min="8" max="24" step="1" value="16" aria-valuetext="16 毫米">
+      </label>
+      <div class="path-lab__actions" role="group" aria-label="选择槽宽">
+        {{- range slice 8 10 12 16 }}
+          <button type="button" data-preset="{{ . }}">{{ . }} mm</button>
+        {{- end }}
+      </div>
+      <p class="path-lab__note">依次试 8、10、12 mm。组合指标没变，量规与两侧的关系怎样变？</p>
+    </div>
+  </div>
+  <div class="path-lab__result" role="status" aria-atomic="true">
+    <p data-settings>槽宽 16 mm，深度 12.00 mm。</p>
+    <p><strong data-conclusion>量规可通过，每侧横向余量 3.0 mm。</strong></p>
+    <p data-detail>边界距离 8.00 mm，组合指标 8.00 mm。</p>
+  </div>
+  {{ if not .offline }}{{ partial "blog/lab-share.html" . }}{{ end }}
+</section>

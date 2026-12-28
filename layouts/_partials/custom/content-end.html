@@ -1,20 +1,30 @@
-{{- if eq .Section "posts" }}{{ partial "blog/topic-nav.html" . }}{{ end -}}
-{{- if and (eq .Section "posts") .Params.related_posts -}}
-  <nav class="blog-related" aria-labelledby="blog-related-title" lang="zh-CN">
-    <h2 id="blog-related-title">继续阅读</h2>
-    <div class="blog-related__grid">
-      {{- range .Params.related_posts -}}
-        {{- with site.GetPage . -}}
-          {{- if not .Draft -}}
-            <a class="blog-related__card" href="{{ .RelPermalink }}">
-              <span class="blog-related__title">{{ .Title }} <span aria-hidden="true">→</span></span>
-              <span class="blog-related__description">{{ .Description | default .Summary | plainify }}</span>
-            </a>
-          {{- end -}}
-        {{- else -}}
-          {{- errorf "Unresolved related post: %s" . -}}
-        {{- end -}}
+{{- if eq .Section "posts" -}}
+  {{- $topic := partial "blog/topic-data.html" . -}}
+  {{- $used := slice .RelPermalink -}}
+  {{- with $topic.previous }}{{ $used = $used | append .RelPermalink }}{{ end -}}
+  {{- with $topic.next }}{{ $used = $used | append .RelPermalink }}{{ end -}}
+  {{- $extra := slice -}}
+  {{- range .Params.related_posts -}}
+    {{- with site.GetPage . -}}
+      {{- if and (not .Draft) (not (in $used .RelPermalink)) -}}
+        {{- $extra = $extra | append . -}}
+        {{- $used = $used | append .RelPermalink -}}
       {{- end -}}
-    </div>
-  </nav>
+    {{- else -}}
+      {{- errorf "Unresolved related post: %s" . -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if or $topic $extra -}}
+    <section class="blog-related" aria-labelledby="blog-related-title" lang="zh-CN">
+      <h2 id="blog-related-title">继续阅读</h2>
+      {{- with $topic }}{{ partial "blog/topic-nav.html" . }}{{ end -}}
+      {{- with $extra }}
+        <nav class="blog-related__grid" aria-label="相关文章">
+          {{- range . }}
+            {{ partial "blog/next-card.html" (dict "page" .) }}
+          {{- end }}
+        </nav>
+      {{- end }}
+    </section>
+  {{- end -}}
 {{- end -}}

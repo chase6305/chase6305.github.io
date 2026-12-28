@@ -1,0 +1,45 @@
+{{- $closed := eq (.Get 0) "feedback" -}}
+{{- $style := resources.Get "css/cart-lab.css" | minify | fingerprint -}}
+{{- $script := resources.Get "js/cart-lab.js" | minify | fingerprint -}}
+{{- $initial := cond $closed "0.5" "1" -}}
+<link rel="stylesheet" href="{{ $style.RelPermalink }}" integrity="{{ $style.Data.Integrity }}">
+<section class="cart-lab" data-cart="{{ .Get 0 }}" aria-labelledby="cart-title">
+  <strong id="cart-title">两秒到站 · {{ if $closed }}每秒重新选速度{{ else }}全程匀速{{ end }}</strong>
+  <p>从 0 米出发，旗标在 3 米处。</p>
+  <div hidden data-cart-controls>
+    <label for="cart-input">{{ if $closed }}每秒走完剩余距离的比例 k{{ else }}速度 v（米每秒）{{ end }}</label>
+    <input id="cart-input" type="range" min="0" max="{{ cond $closed "1.3" "2" }}" step="{{ cond $closed "0.005" "0.01" }}" value="{{ $initial }}">
+    <div class="cart-lab__choices">
+      <button type="button" data-value="{{ $initial }}">还原</button>
+      <button type="button" data-value="{{ cond $closed "0.725" "1.2" }}">看第一次更新</button>
+      <button type="button" data-value="{{ cond $closed "1.2" "1.8" }}">试试越过目标</button>
+      <button type="button" data-value="{{ cond $closed "0.51" "1.01" }}">初值加 0.01</button>
+    </div>
+  </div>
+  <div role="status" aria-atomic="true">
+    <p><b data-cart-value>{{ if $closed }}k = 0.5{{ else }}v = 1 米每秒{{ end }}</b></p>
+    <div class="cart-lab__row">第 1 秒末　<b data-position>{{ cond $closed "1.5" "1" }}</b> 米
+      <div aria-hidden="true" class="cart-lab__road"><span style="left:{{ cond $closed "37.5%" "25%" | safeCSS }}"></span></div>
+    </div>
+    <div class="cart-lab__row">第 2 秒末　<b data-position>{{ cond $closed "2.25" "2" }}</b> 米
+      <div aria-hidden="true" class="cart-lab__road"><span style="left:{{ cond $closed "56.25%" "50%" | safeCSS }}"></span></div>
+    </div>
+    {{ if $closed }}<p data-cart-travel>第二秒向右走了 0.75 米。</p>{{ end }}
+    <p data-cart-end>终点还差 {{ cond $closed "0.75" "1" }} 米。</p>
+    <p data-cart-advice>想减小误差，可以稍微{{ if $closed }}调大增益{{ else }}加速{{ end }}。</p>
+    <p>损失 <b data-loss>{{ cond $closed "0.28125" "0.5" }}</b></p>
+    <p>损失对{{ cond $closed "增益" "速度" }}的导数 <b data-slope>{{ cond $closed "−2.25" "−2" }}</b></p>
+  </div>
+  <details>
+    <summary>{{ if $closed }}第二秒还用上次的距离读数呢？{{ else }}第二秒改回每秒 1 米呢？{{ end }}</summary>
+    <p>对照车第一秒和原车一起走。{{ if $closed }}第二秒仍用当前增益，却把剩余距离读成了上次的 1.5 米。{{ else }}第二秒由定时器把速度设为每秒 1 米。{{ end }}</p>
+    <div role="status" aria-atomic="true">
+      <p>原车终点 <b data-live-end>{{ cond $closed "2.25" "2" }}</b> 米，<br>对照车终点 <b data-replay-end>{{ cond $closed "2.25" "2" }}</b> 米。</p>
+      <p data-replay-gap>两车终点重合。</p>
+      {{- if not $closed }}
+        <p>第三辆车起步相同，第二秒改走剩余距离的一半。它再走 <b data-sensor-travel>1</b> 米，终点在 <b data-sensor-end>2</b> 米处。</p>
+      {{- end }}
+    </div>
+  </details>
+</section>
+<script src="{{ $script.RelPermalink }}" integrity="{{ $script.Data.Integrity }}" defer></script>

@@ -1,0 +1,27 @@
+{{- /* Paired with cart-lab, which loads the shared styles and script once. */ -}}
+{{- $closed := eq (.Get 0) "feedback" -}}
+<section class="cart-step" data-step-mode="{{ .Get 0 }}" aria-labelledby="step-title">
+  <strong id="step-title">只学一次 · {{ cond $closed "调整增益" "调整车速" }}</strong>
+  <p>每次都从{{ cond $closed "增益 0.5" "每秒 1 米" }}重新算，与上面滑块的当前位置无关。目标仍在 3 米处。</p>
+  <div hidden data-step-controls>
+    <label for="step-size" data-controls-label>学习率 <b aria-hidden="true" data-current-rate>0.10</b></label>
+    <input id="step-size" type="range" min="0" max="0.6" step="0.01" value="0.1">
+    <div class="cart-lab__choices">
+      {{ range slice "0.10" "0.25" "0.50" "0.60" }}
+        <button type="button" data-rate="{{ . }}" aria-label="学习率 {{ . }}">{{ . }}</button>
+      {{ end }}
+    </div>
+  </div>
+  <div role="status" aria-atomic="true">
+    <p>学习率 <b data-rate-label>0.10</b>，{{ cond $closed "新增益" "新速度" }} <b data-next>{{ cond $closed "0.725" "1.2" }}</b>{{ if not $closed }} 米每秒{{ end }}</p>
+    <p data-calc>{{ cond $closed "0.5 + 0.10 × 2.25 = 0.725" "1 + 0.10 × 2 = 1.2" }}</p>
+    <div class="cart-lab__row">原终点　{{ cond $closed "2.25" "2" }} 米
+      <div aria-hidden="true" class="cart-lab__road"><span style="left:{{ cond $closed "45%" "40%" | safeCSS }}"></span></div>
+    </div>
+    <div class="cart-lab__row">新终点　<b data-arrival>{{ cond $closed "2.773125" "2.4" }}</b> 米
+      <div aria-hidden="true" class="cart-lab__road"><span data-point style="left:{{ cond $closed "55.4625%" "48%" | safeCSS }}"></span></div>
+    </div>
+    <p>损失从 {{ cond $closed "0.28125" "0.5" }} 变为 <b data-new-loss>{{ cond $closed "0.02573613" "0.18" }}</b>。</p>
+    <p data-conclusion>{{ cond $closed "还差 0.226875 米，比原来更近。" "还差 0.6 米，比原来更近。" }}</p>
+  </div>
+</section>

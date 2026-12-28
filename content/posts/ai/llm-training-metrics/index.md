@@ -1,7 +1,7 @@
 ---
 title: "大语言模型训练与指标详解：参数、权重、预训练、后训练与消融实验"
 date: 2026-09-17
-lastmod: 2026-11-13
+lastmod: 2026-12-27
 draft: false
 tags: ["LLM", "Pretraining", "Post-training", "Evaluation", "Ablation"]
 categories: ["人工智能"]
@@ -13,15 +13,17 @@ math: true
 toc: true
 images: ["assets/llm-training-map.png"]
 imageZoom: true
-reading_prerequisites: "基础概率、张量形状与 Transformer 数据流；交叉熵和统计口径会在文中解释，不要求运行过大模型训练"
-reading_focus: "把模型规模、资源成本、训练目标和实际能力分开，逐项检查指标的分母、评估协议与实验对照。"
+reading_prerequisites: "基础概率、张量形状和 Transformer 数据流。文中会解释交叉熵。"
+reading_focus: "从两个批次复算总损失，核对有效词元数和评估分母。"
 related_posts:
   - "/posts/ai/transformer-attention"
   - "/posts/ai/distributed-training-memory"
   - "/posts/ai/ppo-dpo-grpo"
 ---
 
-**读懂一份大语言模型训练报告，需要同时回答四个问题：模型有多大、训练用了多少资源、优化目标是否改善、独立评估中的能力是否提升。** 参数量、loss、奖励和榜单分数分别回答其中一部分，不能互相替代。
+一份训练报告说模型参数翻倍，训练损失也降了。新模型答题就一定更好吗？先把训练花了多少资源、训练目标变了多少和独立测试的结果分开看。
+
+<!-- reading-guide -->
 
 例如，“7B 模型，4-bit 权重，SFT loss 下降，DPO 偏好准确率达到 80%”仍不足以说明模型更好：7B 是参数数量，4-bit 是存储方式，SFT loss 取决于监督哪些 token，而 DPO 的偏好准确率衡量给定回答对的相对分数，不是新问题的回答正确率。
 
@@ -112,7 +114,9 @@ $$
 
 以基础模型 `Qwen/Qwen2.5-7B` 为例，固定模型仓库提交为 [`d14972939875`](https://huggingface.co/Qwen/Qwen2.5-7B/tree/d149729398750b98c0af14eb82c78cfe92750796)。其 $L=28,d=3584,d_{\mathrm{ff}}=18944,V=152064$，Q 头数为 28、KV 头数为 4，头维度为 128；输入 embedding 与输出头**不共享**。结构还包含 Q/K/V bias、每层两个 RMSNorm，以及末尾一个 RMSNorm。[配置文件](https://huggingface.co/Qwen/Qwen2.5-7B/blob/d149729398750b98c0af14eb82c78cfe92750796/config.json)、[对应结构实现](https://github.com/huggingface/transformers/blob/v4.45.2/src/transformers/models/qwen2/modeling_qwen2.py)
 
-令 KV 投影宽度 $d_{\mathrm{KV}}=4\times128=512$。按“输出维 × 输入维”看一层：Q 与 O 都是 $d\times d$，K、V 各是 $d_{\mathrm{KV}}\times d$，所以四个矩阵共 $2d^2+2dd_{\mathrm{KV}}$ 个参数；Q/K/V 的 bias 则共 $d+2d_{\mathrm{KV}}$ 个。门控 MLP 的两个扩展矩阵与一个收缩矩阵各含 $dd_{\mathrm{ff}}$ 个参数。先算一层，再乘 $L$，得到：
+令 KV 投影宽度 $d_{\mathrm{KV}}=4\times128=512$。按“输出维 × 输入维”看一层：Q 与 O 都是 $d\times d$，K、V 各是 $d_{\mathrm{KV}}\times d$，所以四个矩阵共 $2d^2+2dd_{\mathrm{KV}}$ 个参数；Q/K/V 的 bias 则共 $d+2d_{\mathrm{KV}}$ 个。
+
+门控 MLP 的两个扩展矩阵与一个收缩矩阵各含 $dd_{\mathrm{ff}}$ 个参数。先算一层，再乘 $L$，得到：
 
 | 部分 | 参数计算 | 参数数目 |
 | --- | --- | ---: |
@@ -136,7 +140,7 @@ BF16 载荷为 **15,231,233,024 字节，即 15.23 GB / 14.19 GiB**，与该提�
   <figcaption><span class="article-figure__number">图 1</span><span class="article-figure__text">同一模型在不同阶段需要保存不同状态。各框表示组成，不表示体积比例；恢复训练还需保存对应优化器与运行状态。</span></figcaption>
 </figure>
 
-### 2.1 训练显存没有通用的“参数量乘几”
+### 2.1 训练显存没有通用的“参数量乘几” {data-short-id="section-2-1"}
 
 训练的主要账目为：
 
@@ -170,7 +174,11 @@ $$
 
 滑动窗口、压缩潜变量缓存、量化缓存、共享前缀、分页分配、预留容量和设备分片需要另建账本；不能不加说明地套用上式。
 
+<div class="blog-experiment" id="try-cache" tabindex="-1">
+
 {{< llm-budget >}}
+
+</div>
 
 可以先保持默认配置，把权重从 16-bit 改成 4-bit：蓝色权重载荷会缩小，橙色 KV 不会随之缩小。再把并发从 1 改成 8，观察 KV 如何线性增长。点击 Qwen 预设可复算上一节的固定结构；预设重置所有字段，不代表自动选择实际可运行的硬件配置。
 
@@ -346,7 +354,9 @@ A 与 B 命中相同数量的目标，但 B 在最后一个位置强烈偏向错
 
 设一条对话为“用户：解释二分查找。助手：……”。一种常见设置是保留系统、用户和助手文本作为输入，仍按因果 attention mask 限制可见前文，而 loss 只监督指定的助手目标；padding 另行屏蔽。多轮对话还要约定监督所有助手轮次，还是仅最后一轮，以及 EOS、工具返回、系统消息是否计入 loss。
 
-这会直接改变指标。假设移位后有 100 个有效 prompt 目标 token，平均 NLL 为 0.2；另有 20 个有效 response 目标 token，平均 NLL 为 2.0。沿用第 4.1 节的汇总方法，全序列为 $(100\times0.2+20\times2.0)/120=0.5$；只保留回答目标时，分子与分母同时移除 prompt 部分，得到 $40/20=2.0$。两者监督的位置不同，不能据此判断前者训练更好。
+这会直接改变指标。假设移位后有 100 个有效 prompt 目标 token，平均 NLL 为 0.2；另有 20 个有效 response 目标 token，平均 NLL 为 2.0。
+
+沿用第 4.1 节的汇总方法，全序列为 $(100\times0.2+20\times2.0)/120=0.5$；只保留回答目标时，分子与分母同时移除 prompt 部分，得到 $40/20=2.0$。两者监督的位置不同，不能据此判断前者训练更好。
 
 训练采用 teacher forcing：每一步看到的是数据中的前文。自由生成时，后续 token 的上下文包含模型自己的输出。因此 token accuracy 高也可能在一次早期错误后偏离任务；还可能只是准确预测了大量模板词。
 
@@ -355,7 +365,9 @@ A 与 B 命中相同数量的目标，但 B 在最后一个位置强烈偏向错
   <figcaption><span class="article-figure__number">图 5</span><span class="article-figure__text">P1、P2 表示 prompt，A1、A2 表示回答。图展示六个预测位置的移位对齐，省略最后一个 padding 输入位置的无用预测；真实 EOS 在本例中参与监督，PAD 不参与。</span></figcaption>
 </figure>
 
-P2 位置的输出预测第一个回答 token A1，因此它的预测要计入 response loss；这不表示把 P2 当成回答标签。实现时可先构造与输入同长度的 `labels`，把非目标标签设为 `-100`，再由模型内部执行 causal shift；若训练器已经移位，外部不要再移一次。真实 EOS 与 padding 恰好使用同一 token ID 时，应依据位置与 mask 区分，不能按 ID 一刀切地删除。
+P2 位置的输出预测第一个回答 token A1，因此它的预测要计入 response loss；这不表示把 P2 当成回答标签。
+
+实现时可先构造与输入同长度的 `labels`，把非目标标签设为 `-100`，再由模型内部执行 causal shift；若训练器已经移位，外部不要再移一次。真实 EOS 与 padding 恰好使用同一 token ID 时，应依据位置与 mask 区分，不能按 ID 一刀切地删除。
 
 当日志同时给出 `num_tokens`、`mean_token_accuracy` 和 `loss`，也不意味着三者共用一个分母。以 TRL v0.24.0 为例，accuracy 和 entropy 针对未屏蔽的目标，`num_tokens` 描述处理量；跨配置比较应显式记录实际监督 token 数。[SFT 日志与 masking](https://huggingface.co/docs/trl/v0.24.0/en/sft_trainer)
 
@@ -403,15 +415,24 @@ r_\theta(x,y)&=\beta\log\frac{\pi_\theta(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)},
 \end{aligned}
 $$
 
-这里 $x$ 是 prompt，$\pi_\theta$ 是待更新策略，$\pi_{\mathrm{ref}}$ 是固定参考策略，$\beta>0$ 控制相对分数的尺度，$\sigma$ 是 sigmoid 函数。回答的序列 log-probability 是各目标 token 条件 log-probability 之和；因此第一行可直接按“策略 log-probability 减参考 log-probability，再乘 $\beta$”计算。不同长度归一化、mask 或 loss 变体会改变目标。$r_\theta$ 是相对参考的隐式分数，不是直接观测到的人类满意度。
+这里 $x$ 是 prompt，$\pi_\theta$ 是待更新策略，$\pi_{\mathrm{ref}}$ 是固定参考策略，$\beta>0$ 控制相对分数的尺度，$\sigma$ 是 sigmoid 函数。
+
+回答的序列 log-probability 是各目标 token 条件 log-probability 之和；因此第一行可直接按“策略 log-probability 减参考 log-probability，再乘 $\beta$”计算。不同长度归一化、mask 或 loss 变体会改变目标。$r_\theta$ 是相对参考的隐式分数，不是直接观测到的人类满意度。
 
 标准口径下，`rewards/margins` 是平均 $\Delta r$；`rewards/accuracies` 是 $\Delta r>0$ 的回答对比例。比如四对 margin 为 0.2、−0.1、0.4、0，严格大于零的准确率是 50%，平均 margin 为 0.125。更换 $\beta$ 会改变 margin 数值尺度；严格为零如何计数也应遵守实现定义。[TRL v0.19.0 指标说明](https://huggingface.co/docs/trl/v0.19.0/en/dpo_trainer)
 
 当策略与参考策略完全相同、计算模式也一致时，所有隐式 margin 为零；按严格大于零的口径，初始 pair accuracy 甚至可能是 0%。这不表示模型不会回答任何问题。不同 $\beta$ 还会改变训练目标，不能仅凭更大的 margin 判断哪种配置更好。
 
-chosen 与 rejected 的分数可以同时下降，只要差值改善，DPO loss 仍可能下降。训练对的偏好准确率上升，只能说明该目标更符合给定偏好标签；是否让新回答更好，需要 held-out 生成评估。还要检查偏好标签是否把“更长”“更多套话”误当作“更正确”。
+**偏好回答变得更难生成，DPO 的损失还会下降吗？** 假设对同一个问题，人更喜欢回答 A（chosen），不喜欢回答 B（rejected）。下表记录模型给整段回答的对数概率。取 $\beta=0.1$，初始模型和参考模型相同。
 
-例如 $\beta=0.1$，参考策略对 chosen/rejected 的序列 log-probability 分别为 −10、−12。初始策略等于参考策略时，两个差值均为零，单对 DPO loss 为 $\log2\approx0.6931$。更新后两项变为 −11、−15：chosen 的分数为 $0.1[-11-(-10)]=-0.1$，rejected 为 $0.1[-15-(-12)]=-0.3$，故 margin 为 $-0.1-(-0.3)=0.2$。代入 $-\log\sigma(0.2)=\log(1+e^{-0.2})$，loss 降到约 0.5981。**chosen 的绝对概率在下降，但 rejected 的 log-probability 降幅更大，偏好间隔仍在改善。**
+| 回答 | 参考模型 | 更新后 | 变化量乘以 0.1 |
+| --- | ---: | ---: | ---: |
+| A | −10 | −11 | −0.1 |
+| B | −12 | −15 | −0.3 |
+
+A 的对数概率降低了 1，B 却降低了 3。看最后一列，用 A 减去 B，得到的偏好间隔从 0 增大到 $-0.1-(-0.3)=0.2$。单对损失从 $\log 2\approx 0.6931$ 降到 $\log(1+e^{-0.2})\approx 0.5981$。
+
+于是两件事同时发生了。模型相对更偏向 A，单独生成 A 的概率却降低了。要知道新回答有没有变好，还得让模型回答没见过的问题，再独立评价内容。还可以检查偏好标签有没有把“更长”“更多套话”误当作“更正确”。
 
 ### 6.2 RL 后训练的监控面板
 
@@ -428,7 +449,9 @@ chosen 与 rejected 的分数可以同时下降，只要差值改善，DPO loss 
 | Rollout tokens/s 与训练 tokens/s | 采样及更新各自的瓶颈 | 奖励器、reference、通信与总墙钟时间 |
 {.table-readable}
 
-KL 惩罚可能从 reward 中扣除，也可能作为独立项加入 loss，不能假定所有日志里的 `reward` 都已经包含它。例如 TRL v0.24.0 的 PPO 区分原始 score、非 score 奖励项和 RLHF reward；同版 GRPO 将 KL 项写入目标，且默认 `beta=0` 时不启用该项。比较日志前，应先确认算法、配置和字段公式。[PPO 指标口径](https://huggingface.co/docs/trl/v0.24.0/ppo_trainer)、[GRPO 目标与默认配置](https://huggingface.co/docs/trl/v0.24.0/grpo_trainer)
+KL 惩罚可能从 reward 中扣除，也可能作为独立项加入 loss，不能假定所有日志里的 `reward` 都已经包含它。
+
+例如 TRL v0.24.0 的 PPO 区分原始 score、非 score 奖励项和 RLHF reward；同版 GRPO 将 KL 项写入目标，且默认 `beta=0` 时不启用该项。比较日志前，应先确认算法、配置和字段公式。[PPO 指标口径](https://huggingface.co/docs/trl/v0.24.0/ppo_trainer)、[GRPO 目标与默认配置](https://huggingface.co/docs/trl/v0.24.0/grpo_trainer)
 
 GRPO 的组内奖励全相同时，基于组内差异的任务优势通常为零；但这可能是全对，也可能是全错，或奖励器过于粗糙，并不证明输出文本没有多样性。KL 等其他项仍可能带来梯度。TRL 不同版本对 reward 标准差、裁剪和长度有具体定义，本文字段例子参考 [TRL v0.24.0 GRPO 文档](https://huggingface.co/docs/trl/v0.24.0/grpo_trainer)，实际记录应绑定所用版本。
 
@@ -480,7 +503,9 @@ $$
 
 分母数出从这 $n$ 个候选中抽取 $k$ 个的所有子集；分子只数从 $n-c$ 个失败候选中抽取的子集。两者相除是候选池中“全部失败”的比例，取补集便得到“至少一个通过”。当 $n-c<k$ 时已凑不出全失败子集，分子按零处理。先逐题计算，再对题目求平均。[HumanEval 论文](https://arxiv.org/abs/2107.03374)、[估计器源码](https://github.com/openai/human-eval/blob/master/human_eval/evaluation.py)
 
-例如 $n=10,c=2$，pass@1 为 20%；选 3 个候选共有 $\binom{10}{3}=120$ 个子集，其中 $\binom{8}{3}=56$ 个全失败，所以 pass@3 为 $1-56/120=53.33\%$。提升来自允许尝试更多次，不能写成单次回答正确率达到 53.33%。若实际系统没有可靠验证器，还需要评估候选选择器；多数投票、best-of-N 与 pass@k 是不同协议。
+例如 $n=10,c=2$，pass@1 为 20%；选 3 个候选共有 $\binom{10}{3}=120$ 个子集，其中 $\binom{8}{3}=56$ 个全失败，所以 pass@3 为 $1-56/120=53.33\%$。
+
+提升来自允许尝试更多次，不能写成单次回答正确率达到 53.33%。若实际系统没有可靠验证器，还需要评估候选选择器；多数投票、best-of-N 与 pass@k 是不同协议。
 
 若真实单次成功概率 $p$ 已知，独立尝试 $k$ 次的成功概率是 $1-(1-p)^k$。但把有限样本的 $c/n$ 直接代入，并不等于上面的组合数估计器；本例直接代入会得到 48.8%，与 53.33% 不同。论文报告应注明使用的估计方法，不能把两种计算混写。
 
@@ -547,7 +572,9 @@ $B_b$ 为第 $b$ 桶题目，桶内平均正确率与平均置信度越接近，
 
 对于明确定义的二元事件，也可用 Brier score：$\frac1n\sum_i(p_i-y_i)^2$，其中 $y_i$ 为 0 或 1，$p_i$ 是该事件的预测概率。它同时受校准和预测区分能力影响，多分类版本还需说明求和／归一化约定。自由生成回答若没有清楚定义事件概率，不应直接把平均 token 概率当作“整段内容为真的概率”。
 
-一个独立的二元事件算例：10 次预测都给事件发生概率 0.8，实际发生 8 次。按事件概率分桶的 ECE 为 0，Brier 为 0.16；若全都改报概率 1，阈值 0.5 下的分类准确率仍为 80%，但 ECE 变为 0.2、Brier 变为 0.2。前者只是在这份小样本中恰好匹配频率，不能说明所有概率区间或新样本都校准良好。脚本使用的是这种**事件概率校准**；上面的选择题 ECE 则使用预测类别的置信度，两种口径需要区分。
+一个独立的二元事件算例：10 次预测都给事件发生概率 0.8，实际发生 8 次。按事件概率分桶的 ECE 为 0，Brier 为 0.16；若全都改报概率 1，阈值 0.5 下的分类准确率仍为 80%，但 ECE 变为 0.2、Brier 变为 0.2。
+
+前者只是在这份小样本中恰好匹配频率，不能说明所有概率区间或新样本都校准良好。脚本使用的是这种**事件概率校准**；上面的选择题 ECE 则使用预测类别的置信度，两种口径需要区分。
 
 ### 7.7 Benchmark 名称与指标名称不要混用
 
@@ -653,7 +680,9 @@ B 的答案正确率更高，但在这组时延门槛下，合格交付量更少
 
 在固定两份模型上做题目 bootstrap，不能测量重新训练带来的波动；把三次训练当作仅三道题，也不合理。若关注同一模型重复生成是否稳定，需要实际重跑生成。对已经保存的逐题输出做重采样，不会产生新回答，也不能单独识别生成随机性；同一 prompt 的多次输出仍属于同一个题目组。
 
-**训练 seed、生成 seed 与 bootstrap seed 是不同控制项。** 本文工具的 `--seed 17` 只固定重采样索引；把 bootstrap 次数从 1,000 增加到 10,000，有助于减小区间计算自身的 Monte Carlo 波动，但不会增加独立测试题或训练次数。Few-shot 示例的抽取也应单独记录；例如评估工具会区分不同随机数来源与 few-shot seed。[评估种子与逐题输出配置](https://github.com/EleutherAI/lm-evaluation-harness/blob/main/docs/interface.md)
+**训练 seed、生成 seed 与 bootstrap seed 是不同控制项。** 本文工具的 `--seed 17` 只固定重采样索引；把 bootstrap 次数从 1,000 增加到 10,000，有助于减小区间计算自身的 Monte Carlo 波动，但不会增加独立测试题或训练次数。
+
+Few-shot 示例的抽取也应单独记录；例如评估工具会区分不同随机数来源与 few-shot seed。[评估种子与逐题输出配置](https://github.com/EleutherAI/lm-evaluation-harness/blob/main/docs/interface.md)
 
 同一测试题上比较两个模型时，应保留逐题结果并对题目做配对重采样：每次取同一组题目索引，计算两模型均值之差。若多个问题来自同一文档或用户，应考虑按组抽样；独立样本假设不满足时，普通逐题区间可能过窄。
 
@@ -765,7 +794,9 @@ $$
 
 下载 [cluster_eval_demo.py](cluster_eval_demo.py) 与[结果文件](assets/cluster-evaluation.json)。运行 `python cluster_eval_demo.py` 只需 NumPy；加上 `--figure cluster-evaluation.png` 并安装 Matplotlib 可复画曲线。它是单独的构造算例，原有 `paired_eval.py` 仍只处理独立题目的二元评分。
 
-真实评估应预先保存 `question_id` 与 `group_id` 的对应关系，按文档、用户、会话或采集场景中真正共享随机因素的单位分组，同时保留两模型的配对关系。时间相关、层级抽样和分层抽样各有额外假设，不能一律用相同的抽组方式替代实验设计。语音评估中对相关样本进行分块处理的讨论可见 [Modeling Dependent Structure for Utterances in ASR Evaluation](https://arxiv.org/abs/2209.05281)。
+真实评估应预先保存 `question_id` 与 `group_id` 的对应关系，按文档、用户、会话或采集场景中真正共享随机因素的单位分组，同时保留两模型的配对关系。时间相关、层级抽样和分层抽样各有额外假设，不能一律用相同的抽组方式替代实验设计。
+
+语音评估中对相关样本进行分块处理的讨论可见 [Modeling Dependent Structure for Utterances in ASR Evaluation](https://arxiv.org/abs/2209.05281)。
 
 ## 10. 一份能读懂、能复查的实验报告 {#report}
 
@@ -840,7 +871,9 @@ results:
 
 ## 11. 可运行的指标算例 {#lab}
 
-可以一次下载 [完整算例包](llm-metrics-lab.zip)，解压后进入 `llm-metrics-lab` 目录。核心的 `metrics_lab.py` 与 `paired_eval.py` 需要 Python 3.8 或更新版本，只使用标准库。新增题组重采样算例 `cluster_eval_demo.py` 使用 Python 3.10 与 NumPy，绘图另需 Matplotlib。所有实验运行时均不联网、不加载模型权重；下面也提供独立下载链接。
+可以一次下载 [完整算例包](llm-metrics-lab.zip)，解压后进入 `llm-metrics-lab` 目录。核心的 `metrics_lab.py` 与 `paired_eval.py` 需要 Python 3.8 或更新版本，只使用标准库。
+
+新增题组重采样算例 `cluster_eval_demo.py` 使用 Python 3.10 与 NumPy，绘图另需 Matplotlib。所有实验运行时均不联网、不加载模型权重；下面也提供独立下载链接。
 
 ### 11.1 复算公式与模型配置
 
@@ -905,21 +938,112 @@ python -B paired_eval.py \
 
 工具会拒绝重复 ID、两份结果中的缺题／多题、非布尔评分和矛盾状态；按 ID 排序使文件行顺序不影响固定种子的重采样。`--seed` 和 `--repeats` 只控制 bootstrap，不控制模型训练或回答生成。它输出逐模型准确率、单比例 Wilson 区间、配对差值区间、四格表与错误数。**只支持独立题目的二元评分比较**，不覆盖相关题组、多种子联合不确定性、自由文本判分或奖励模型评估。
 
+## 两个批次的平均损失应该怎样合并？ {#worked-case}
+
+设第一批有 100 个有效预测位置，平均损失为 1。第二批有 900 个，平均损失为 3。直接平均两条日志得到 2，但把所有有效位置放在一起计算，结果是 (100 × 1 + 900 × 3) / 1000 = 2.8。
+
+若日志使用自然对数，整体困惑度约为 exp(2.8) = 16.44。跨设备汇总时可以分别累加损失总和与有效位置数，最后再相除、取指数。补齐位置和被屏蔽的提示词是否计入，要与训练目标一致。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对本节答案。也可以把练习分成三次完成：先复算权重／缓存，再复算 NLL／mask，最后复算 pass@k／配对差值；每次都留下单位、分母和假设。
+把显存、语言建模损失和采样评估分三次计算。每次都写下单位、分母和假设。
 
-1. **为什么 7B BF16 权重约 14 GB，却不能据此判断训练显存？** 训练还包含梯度、优化器状态、激活与临时缓冲。
-2. **PPL 从 10 降到 8 前，必须核对哪些条件？** 数据、tokenizer、上下文、mask、窗口策略和归约分母。
-3. **为什么不能仅凭 SFT loss 0.5 小于 2.0 就判断模型更好？** 两者可能监督不同位置，必须先统一口径。
-4. **DPO 偏好准确率是否等于回答正确率？** 前者比较给定回答对的相对分数，后者评估新生成回答的任务结果。
-5. **pass@8 可以直接与 pass@1 排名吗？** 不能据此比较相同预算下的能力，还需统一采样、验证和选择协议。
-6. **如何证明数据去重的收益？** 固定划分和评估协议，明确预算，构造对照，报告多种子与配对结果。
-7. **为什么 Qwen2.5-7B 的 BF16 载荷不是恰好 14 GB？** 具体配置有 7,615,616,512 个参数，7B 是规模标签。
-8. **0/100 次失败能证明没有风险吗？** 不能；还要考虑抽样区间、分布覆盖与评估误差。
-9. **脚本计算正确意味着大模型训练已经复现吗？** 不意味着；它只验证文中算例和指标计算。
-10. **pass@k 的三个边界如何核对？** `c=0` 时为 0，`k=1` 时为 `c/n`，`n-c<k` 时为 1；数值实现应避免巨大组合数和接近 1 的概率相减。
+### 权重、显存与训练目标 {#review-1}
+
+<details class="blog-question">
+<summary>1. 为什么 7B BF16 权重约 14 GB，却不能据此判断训练显存？</summary>
+
+14 GB 只计每参数 2 字节的权重。按文中那组混合精度 Adam 假设，每参数再加 2 字节梯度、4 字节主权重和 8 字节矩估计，合计 112 GB。激活和临时缓冲还要另算。
+
+[回看训练显存的组成](#section-2-1)
+
+</details>
+
+<details class="blog-question">
+<summary>2. PPL 从 10 降到 8，哪些条件要相同才能解释这次变化？</summary>
+
+数据、tokenizer、上下文、mask、窗口策略和归约分母。
+
+[回看交叉熵与困惑度](#pretraining)
+
+</details>
+
+<details class="blog-question">
+<summary>3. 为什么不能仅凭 SFT loss 0.5 小于 2.0 就判断模型更好？</summary>
+
+先检查分母。只给回答计分和把提示词也算进去，参与平均的位置不同。要在同一批数据上对齐分词器、监督掩码和归约方式，再比较任务结果。
+
+[回看监督掩码](#51-prompt-mask-与-response-mask)
+
+</details>
+
+<details class="blog-question">
+<summary>4. DPO 偏好准确率是否等于回答正确率？</summary>
+
+前者比较给定回答对的相对分数，后者评估新生成回答的任务结果。
+
+[回看偏好准确率](#61-dpo-lossreward-margin-与偏好准确率)
+
+</details>
+
+### 评测预算与不确定性 {#review-5}
+
+<details class="blog-question">
+<summary>5. pass@8 可以直接与 pass@1 排名吗？</summary>
+
+不能据此比较相同预算下的能力，还需统一采样、验证和选择协议。
+
+[回看采样次数和通过率](#72-pass1-与-passk)
+
+</details>
+
+<details class="blog-question">
+<summary>6. 只想测数据去重的收益，应该固定哪些条件？</summary>
+
+固定划分和评估协议，明确预算，构造对照，报告多种子与配对结果。
+
+[回看数据消融的对照设计](#92-一套具体实验矩阵)
+
+</details>
+
+<details class="blog-question">
+<summary>7. 为什么 Qwen2.5-7B 的 BF16 载荷不是恰好 14 GB？</summary>
+
+具体配置有 7,615,616,512 个参数，7B 是规模标签。
+
+[回看真实配置中的参数量](#qwen-budget)
+
+</details>
+
+<details class="blog-question">
+<summary>8. 0/100 次失败能证明没有风险吗？</summary>
+
+不能。若 100 次试验独立、条件相同，单侧 95% 的失败概率上界为 `1 − 0.05^(1/100)`，约为 2.95%。同一来源的强相关样本会削弱这个计算的依据。
+
+[回看零失败样本的上界](#96-0100-不代表真实失败概率为零)
+
+</details>
+
+### 从离线计算到逐题复核 {#review-9}
+
+<details class="blog-question">
+<summary>9. 脚本计算正确意味着大模型训练已经复现吗？</summary>
+
+脚本能检查显存公式、分母和统计计算。要验证训练结论，还得提供数据划分、检查点、训练记录及独立评估样本。
+
+[回看指标脚本的验证范围](#111-复算公式与模型配置)
+
+</details>
+
+<details class="blog-question">
+<summary>10. pass@k 的三个边界如何核对？</summary>
+
+从 n 个候选中无放回抽 k 个，其中 c 个正确。若 c 为零，通过率为零。若 k 为 1，通过率为 `c/n`。若错误候选数小于 k，则一定能抽中正确答案。数值实现还应避免直接构造巨大的组合数。
+
+[回看组合计数的三个边界](#72-pass1-与-passk)
+
+</details>
 
 进一步阅读可按问题选择：[Transformer 与注意力](../transformer-attention/)补充模型结构，[分布式训练与显存](../distributed-training-memory/)展开资源管理，[PPO、DPO 与 GRPO](../ppo-dpo-grpo/)推导后训练优化目标。正文链接中的版本用于界定指标口径；实际实验应记录自己使用的实现版本。
 
-**通过条件：** 同一 mask/tokenizer/分母下复算 NLL、PPL 与 pass@k 边界；显存分项计数，评估记录预算、划分和抽样单位，零失败仍报告统计上界。
+**动手验收** 固定分词器、监督掩码和分母，复算 NLL、PPL 与 pass@k。把显存和采样预算分项记账，为零失败的记录补上抽样单位及概率上界。

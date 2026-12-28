@@ -2,7 +2,7 @@
 title: "Open3D 点云与网格指南：空间索引、滤波、配准与重建"
 math: true
 date: 2025-03-04
-lastmod: 2026-11-09
+lastmod: 2026-12-15
 draft: false
 tags: ["Open3D", "Point Cloud", "3D Vision"]
 categories: ["三维视觉"]
@@ -16,16 +16,18 @@ comments: false
 description: "串联点云 I/O、滤波、坐标变换、配准与重建，用完整预处理流程、退化平面和纹理对照实验解释几何信息与验证方法。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "NumPy、点云与三维坐标变换"
-reading_focus: "先跑通无窗口的完整流程，再分章核对 legacy/Tensor API、长度单位和配准的可观测性。"
+reading_focus: "让两片平面沿面内滑动，检查配准误差能否揭示这段位移。"
 related_posts:
   - "/posts/ai/multiview-geometry"
   - "/posts/coacd"
   - "/posts/meshcat"
 ---
 
+点云读进来是空的、滤波后细节丢了、配准结果对不上，这三个问题要查的中间结果各不相同。下面按 I/O、空间索引、滤波与变换、配准、重建组织示例。
 
+<!-- reading-guide -->
 
-本文按 I/O → 空间索引 → 滤波与变换 → 配准 → 重建组织，是 legacy `open3d.geometry` API 的学习笔记，不是一个从头连续执行的脚本。完整示例与依赖前文变量的接口片段分别使用；Tensor API `open3d.t.geometry` 的设备与数据类型不能直接混用。
+示例使用传统的 `open3d.geometry` 接口。有些代码片段依赖前文变量，需要独立运行时请选完整示例。切换到 `open3d.t.geometry` 时，还要核对设备与数据类型。
 
 第一次使用时，可以按下面的问题选择入口；不必先记住所有函数参数。
 
@@ -132,9 +134,7 @@ target_link_libraries(point_cloud_app PRIVATE Open3D::Open3D)
 
 ## 3. 点云写入、读取、可视化
 
-`open3d.io.write_point_cloud` 是一个用于将点云数据写入文件的函数。
-`open3d.io.read_point_cloud` 是一个用于从文件中读取点云数据的函数。
-`open3d.visualization.draw_geometries` 是一个用于可视化几何对象列表的函数。
+想把点云保存下来，第二天换台电脑继续看，怎样确认文件里真的有点？先用 `write_point_cloud` 写文件，再用 `read_point_cloud` 读回，比较点数和坐标。最后用 `draw_geometries` 看形状。这样可以把“文件没写好”和“相机没对准”分开排查。
 
 ### 3.1 点云写入文件
 
@@ -149,13 +149,11 @@ open3d.io.write_point_cloud(
 ) -> bool
 ```
 
-参数说明
-`filename (os.PathLike)`：文件路径。
-`pointcloud (open3d.geometry.PointCloud)`：要写入的 PointCloud 对象。
-`format (str, optional, default='auto')`：输出文件的格式。当未指定或设置为 auto 时，格式将从文件扩展名推断。
-`write_ascii (bool, optional, default=False)`：如果为 True，则以 ASCII 格式输出，否则使用二进制格式。
-`compressed (bool, optional, default=False)`：如果为 True，则以压缩格式写入。
-`print_progress (bool, optional, default=False)`：如果为 True，在控制台中显示进度条。
+先传文件路径 `filename` 和待保存的 `pointcloud`。默认的 `format='auto'` 根据文件扩展名选择格式。写完后先检查返回的布尔值，再继续读文件。
+
+- 想用文本编辑器抽查坐标，可以在支持 ASCII 的格式中设置 `write_ascii=True`。
+- 需要压缩时可设置 `compressed=True`。所选格式和写入器必须支持压缩。
+- 处理大文件时，可用 `print_progress=True` 查看进度。
 
 ### 3.2 读取点云文件
 
@@ -169,12 +167,12 @@ open3d.io.read_point_cloud(
 ) -> open3d.geometry.PointCloud
 ```
 
-参数说明
-`filename (os.PathLike)`：文件路径。
-`format (str, optional, default='auto')`：输入文件的格式。当未指定或设置为 auto 时，格式将从文件扩展名推断。
-`remove_nan_points (bool, optional, default=False)`：如果为 True，则移除包含 NaN 值的点。
-`remove_infinite_points (bool, optional, default=False)`：如果为 True，则移除包含无限值的点。
-`print_progress (bool, optional, default=False)`：如果为 True，在控制台中显示进度条。
+用同一路径 `filename` 读回点云。默认根据扩展名识别格式，也可以用 `format` 显式指定。`print_progress` 控制是否显示进度。
+
+读回的点数变少时，先检查下面两个开关。它们默认都关闭。
+
+- `remove_nan_points=True` 移除含 NaN 坐标的点。
+- `remove_infinite_points=True` 移除含无穷大坐标的点。
 
 ### 3.3 可视化点云
 
@@ -196,20 +194,16 @@ open3d.visualization.draw_geometries(
 ) -> None
 ```
 
-参数说明
-`geometry_list (list[open3d.geometry.Geometry])`：要可视化的几何对象列表。
-`window_name (str, optional, default='Open3D')`：可视化窗口的标题。
-`width (int, optional, default=1920)`：可视化窗口的宽度。
-`height (int, optional, default=1080)`：可视化窗口的高度。
-`left (int, optional, default=50)`：可视化窗口的左边距。
-`top (int, optional, default=50)`：可视化窗口的上边距。
-`point_show_normal (bool, optional, default=False)`：如果为 True，则显示点的法线。
-`mesh_show_wireframe (bool, optional, default=False)`：如果为 True，则显示网格的线框。
-`mesh_show_back_face (bool, optional, default=False)`：如果为 True，则显示网格三角形的背面。
-`lookat (Optional[numpy.ndarray[numpy.float64[3, 1]]], optional, default=None)`：相机的 lookat 向量。
-`up (Optional[numpy.ndarray[numpy.float64[3, 1]]], optional, default=None)`：相机的 up 向量。
-`front (Optional[numpy.ndarray[numpy.float64[3, 1]]], optional, default=None)`：相机的 front 向量。
-`zoom (Optional[float], optional, default=None)`：相机的缩放。
+**只想看点云**，给 `draw_geometries` 传一个列表就够了。例如 `draw_geometries([pcd])` 只显示一个点云。把其他几何对象也放进 `geometry_list`，就能在同一窗口比较它们。
+
+| 想调整什么 | 对应参数 |
+| --- | --- |
+| 窗口标题、大小 | `window_name`、`width`、`height` |
+| 窗口左边距、上边距 | `left`、`top` |
+| 点云的法线 | `point_show_normal` |
+| 网格线框和三角形背面 | `mesh_show_wireframe`、`mesh_show_back_face` |
+
+**想从同一视角比较两次处理结果**，还要保持相机设置一致。用 `lookat` 指定观察中心，`front` 和 `up` 决定观察方向与画面的朝向，`zoom` 控制缩放。
 
 ### 3.4 使用案例
 
@@ -326,11 +320,7 @@ print_progress: bool = False
 ) → open3d.geometry.TriangleMesh
 ```
 
-参数说明
-`filename`：文件路径，类型为 os.PathLike。
-`enable_post_processing`：是否启用后处理，类型为 bool，默认值为 False。
-`print_progress`：是否在控制台显示进度条，类型为 bool，默认值为 False。
-
+读取网格时把路径传给 `filename`。默认关闭额外后处理，若要启用可设置 `enable_post_processing=True`。大文件可以打开 `print_progress` 查看读取进度。
 
 ![带材质颜色的原始玩偶网格](triangle_mesh.jpeg)
 
@@ -646,19 +636,22 @@ int main() {
 
 ### 5.2 KDTreeFlann接口
 
-Open3D 提供了 `KDTreeFlann` 类，用于高效的空间查询。主要的接口包括：
+给定一个查询点，先想清楚需要固定什么。只关心最近的 10 个点就用 K 近邻，关心某个范围内的所有点就用半径搜索。既想限制范围又怕邻居太多，可以用混合搜索。
 
-- **search_knn_vector_3d**：最近邻搜索
+三种接口都按顺序返回邻居数量 `k`、点的索引 `idx` 和**距离的平方** `dist`。其中 `idx[i]` 与 `dist[i]` 指向同一个邻居。传入的半径仍是长度，只有返回的距离需要开方。[Open3D 0.19 的查询实现](https://github.com/isl-org/Open3D/blob/v0.19.0/cpp/open3d/geometry/KDTreeFlann.cpp#L85-L152)
+
+例如，查询点在原点，邻居在 $(3,4,0)$。实际距离是 5，返回值是 $3^2+4^2=25$。用半径 6 查询时，这个点在范围内。若要自行判断，应把 25 与 36 比较，或先开方再把 5 与 6 比较。
+
+- **search_knn_vector_3d** 最近邻搜索
 
   ```python
   [k, idx, dist] = kdtree.search_knn_vector_3d(query_point, k)
   ```
 
   - `query_point`：查询点
-  - `k`：返回最近邻的数量
-  - 返回值：`k` 为找到的邻居数量，`idx` 为邻居的索引，`dist` 为邻居的距离
+  - 调用前的 `k` 是希望找到的邻居数。上面的写法会用实际找到的数量覆盖它。
 
-- **search_radius_vector_3d**：半径搜索
+- **search_radius_vector_3d** 半径搜索
 
   ```python
   [k, idx, dist] = kdtree.search_radius_vector_3d(query_point, radius)
@@ -666,9 +659,8 @@ Open3D 提供了 `KDTreeFlann` 类，用于高效的空间查询。主要的接�
 
   - `query_point`：查询点
   - `radius`：搜索半径
-  - 返回值：`k` 为找到的邻居数量，`idx` 为邻居的索引，`dist` 为邻居的距离
 
-- **search_hybrid_vector_3d**：固定距离搜索
+- **search_hybrid_vector_3d** 混合搜索
 
   ```python
   [k, idx, dist] = kdtree.search_hybrid_vector_3d(query_point, radius, max_nn)
@@ -677,7 +669,6 @@ Open3D 提供了 `KDTreeFlann` 类，用于高效的空间查询。主要的接�
   - `query_point`：查询点
   - `radius`：搜索半径
   - `max_nn`：返回的最大邻居数量
-  - 返回值：`k` 为找到的邻居数量，`idx` 为邻居的索引，`dist` 为邻居的距离
 
 
 ### 5.3 Open3D 中 k-d 树的接口案例
@@ -749,12 +740,11 @@ vis.destroy_window()
 
 ![随机点云中的选定点以较大的绿色球标出](sphere_1.webp)
 
-- **创建点云**：生成一个包含 1000 个随机点的点云。
-- **构建 k-d 树**：使用 o3d.geometry.KDTreeFlann 构建 k-d 树。
-- **查询最近邻**：使用 search_knn_vector_3d 方法查询给定点的 5 个最近邻。
-- **提取最近邻点**：从点云中提取最近邻点。
-- **设置颜色**：将原始点云设置为灰色，查询点设置为红色，最近邻点设置为绿色。
-- **可视化**：将点云、查询点和最近邻点一起可视化。
+**怎样核对这幅图？** 原始点云包含 5,000 个随机点，每个点单独随机着色。灰色是窗口背景。红点是查询位置，10 个最近邻用绿色球体标出。
+
+绿色球体是为了让人看清选中了哪些点。球半径 0.02 只改变标记大小，查询用的是固定数量 10，没有用球的半径筛选邻居。
+
+**怎样核对数字？** 代码先算查询点到全部 5,000 个点的距离平方，再排序取前 10 个，与树返回的结果逐项比较。对 `squared_distances` 开方，就能得到与坐标同单位的距离。
 
 
 ## 6. Octree 八叉树
@@ -1215,7 +1205,9 @@ np.testing.assert_allclose(np.asarray(aligned.points), np.asarray(target.points)
 
 #### 高 fitness、低 RMSE，为什么还可能错位 {#icp-observability}
 
-先把返回指标与优化目标分开。在本文使用的 **Open3D 0.19.0 legacy 接口**中，`fitness` 是接受对应的数量除以**源点数量**；`inlier_rmse` 根据对应点的欧氏距离计算。即使选择 point-to-plane 优化器，返回的 `inlier_rmse` 也不能直接当作点到平面目标的 RMSE。实现可核对 [Registration.cpp 中的结果统计与信息矩阵函数](https://github.com/isl-org/Open3D/blob/v0.19.0/cpp/open3d/pipelines/registration/Registration.cpp)。
+先把返回指标与优化目标分开。在本文使用的 **Open3D 0.19.0 legacy 接口**中，`fitness` 是接受对应的数量除以**源点数量**；`inlier_rmse` 根据对应点的欧氏距离计算。
+
+即使选择 point-to-plane 优化器，返回的 `inlier_rmse` 也不能直接当作点到平面目标的 RMSE。实现可核对 [Registration.cpp 中的结果统计与信息矩阵函数](https://github.com/isl-org/Open3D/blob/v0.19.0/cpp/open3d/pipelines/registration/Registration.cpp)。
 
 因此交换 source 和 target，`fitness` 不必相同。下方实验用 625 个源点组成较小平面块，目标是覆盖它的 1681 个点；在 1 mm 对应距离阈值下，正向覆盖是 100%，反向只有 $625/1681\approx37.18\%$。它是具有方向和距离阈值的统计量，不是唯一的“几何重叠百分比”。
 
@@ -1252,6 +1244,7 @@ $$
 | 平面网格，初始平移 0 | 保持 0，fitness 为 1，RMSE 为 0 | 3 |
 | 同一平面网格，初始沿 x 偏移 0.1 m | 保持 0.1 m，fitness 仍为 1，欧氏 RMSE 约 $3.94\times10^{-17}$ m | 3 |
 | 三个相互垂直、充分展开的平面块，小位姿扰动 | 恢复单位变换，矩阵元素最大差约 $2.22\times10^{-16}$ | 6 |
+{.table-readable}
 
 第二行使用重复网格，偏移两个网格间距后，小平面块仍能逐点匹配到大平面块的另一部分，所以**连欧氏最近邻 RMSE 都可以接近零**。对于一般非规则采样，欧氏 RMSE 未必为零；单平面的点到平面约束缺失则依然存在。平面边界、独特纹理、额外几何、运动先验等可能提供不同的信息，需明确它们是否真的进入了求解目标。
 
@@ -1835,20 +1828,30 @@ print("downsampled points:", len(down.points))  # 2
 这样看，降采样主要控制测量点数量，体素化建立空间离散表示；它们都需要按后续任务验收，而不是只看显示窗口是否出现一个模型。
 
 
+## 平面已经贴合，为什么水平方向仍会漂移？ {#worked-case}
+
+设目标点全落在水平面 z = 0 上，法向都为 (0, 0, 1)。把源点整体平移 (0.20, 0, 0.01) m。只要对应点仍在这张平面上，点到面的有符号距离就只有 0.01 m。
+
+去掉竖直偏移后，这项残差已经归零，水平方向的 20 cm 偏差却可以完整保留。加入法向朝 x 的侧面，再看残差是否变化。两张平面仍可能允许沿交线滑动，验收时应另查未受约束的方向。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 滤波后把点云换了颜色，噪点看起来少了。能用哪些数字排除显示变化造成的错觉？</summary>
 
-1. 对滤波前后点数、法线、包围盒和坐标单位做数值检查；可视化颜色或视角变化不等于几何处理成功。
-2. 在已知刚体变换的点云上检验配准，同时报告 fitness、RMSE 与变换误差；对称物体尤其不能仅凭视觉重合判断唯一解。
+在同一单位下比较处理前后的点数、坐标范围和包围盒。若还重算法线，检查长度分布与方向一致性。再固定相机视角和颜色查看被移除的点，判断它们是不是希望剔除的部分。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 比较滤波前后点数、坐标范围、包围盒及法线长度/方向，确认单位和算法参数匹配。颜色与相机视角改变不会证明数据本身完成了滤波或几何变换。
-
-2. 用已知刚体变换构造配准问题，同时报告重叠 fitness、对应点 RMSE 及相对真值的位姿误差。对称几何可能有多个重合解，低 RMSE 不代表唯一正确姿态。
+[回看法线估计与方向检查](#9-点云法线估计)
 
 </details>
 
-**通过条件：** 数值变化与操作目标一致，合成配准能恢复预期变换或明确对称歧义；实际数据同时报告覆盖率与残差。
+<details class="blog-question">
+<summary>2. 两个对称零件看起来完全重合，fitness 很高、RMSE 很小，怎样检查旋转方向是否恢复正确？</summary>
+
+用已知刚体变换生成一份点云，与配准结果比较平移和相对旋转误差。对称表面可能允许多个几何上等价的姿态。给出允许的对称变换，或另加可辨认的标记，再判断解能否唯一确定。
+
+[回看高重叠率仍会配错的例子](#icp-observability)
+
+</details>
+
+**动手验收** 保存点数、单位、包围盒和法线统计。对同一组合成数据报告匹配阈值、fitness、RMSE 和相对真值的位姿误差，说明对称性怎样影响结论。

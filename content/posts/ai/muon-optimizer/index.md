@@ -1,27 +1,31 @@
 ---
 title: "Muon 优化器详解：原理、实现与关键细节"
 date: 2026-11-03
-lastmod: 2026-11-13
+lastmod: 2026-12-15
 draft: false
 tags: ["Muon", "Machine Learning", "Deep Learning", "Regularization", "Paper Notes"]
 categories: ["人工智能"]
 authors: ["chase"]
-summary: "从谱范数约束推导 Muon，讲清极分解、Newton–Schulz、尺寸缩放、Moonlight 与 QK-Clip；通过矩阵单步复算和可恢复的 PyTorch 训练例子，把参数分组、梯度累积和状态管理连起来。"
-description: "从谱范数约束推导 Muon，讲清极分解、Newton–Schulz、尺寸缩放、Moonlight 与 QK-Clip；通过矩阵单步复算和可恢复的 PyTorch 训练例子，把参数分组、梯度累积和状态管理连起来。"
+summary: "从谱范数约束推导 Muon 的矩阵更新，手算一步 Newton–Schulz 迭代，再用 PyTorch 示例检查参数分组、梯度累积和断点恢复。"
+description: "从谱范数约束推导 Muon 的矩阵更新，手算一步 Newton–Schulz 迭代，再用 PyTorch 示例检查参数分组、梯度累积和断点恢复。"
 contentLanguage: "zh-CN"
 math: true
 toc: true
 imageZoom: true
 images: ["assets/muon-update-flow.png"]
-reading_prerequisites: "梯度下降、矩阵乘法与奇异值分解；标量复算用 Python 标准库，矩阵例子用 NumPy，完整训练例子另需 PyTorch"
-reading_focus: "先分清方向、幅度与权重，再理解有限步谱变换和尺寸缩放；用单步矩阵与完整训练两个例子核对更新、分组和恢复，最后理解 QK-Clip。"
+reading_prerequisites: "梯度下降与奇异值分解。矩阵示例用 NumPy，训练用 PyTorch。"
+reading_focus: "固定梯度矩阵，逐步核对动量、极分解方向和实际参数变化量。"
 related_posts:
   - "/posts/ai/muon-learning-rate-batch-size"
   - "/posts/ai/transformer-attention"
   - "/posts/ai/foundations-modern-ai"
 ---
 
-**Muon 把矩阵梯度的更新问题变成了矩阵几何问题：先平滑梯度，再改变更新矩阵的奇异值，最后决定步长与权重衰减。** 理解它时，应分开三个对象：梯度与动量、最终更新量、被优化的权重。正交化作用在更新方向上，权重本身仍是自由矩阵。矩阵视角还保留了行、列之间的联动：同一个输入方向可能同时影响多个输出，不能把谱变换理解为分别缩放每个参数。
+**Muon 正交化的是更新方向，权重本身仍是自由矩阵。** 要看清这一区别，可以跟踪三个量。梯度先进入动量，谱变换再改变更新矩阵的奇异值，最后由步长和权重衰减共同决定权重怎样变化。
+
+<!-- reading-guide -->
+
+为什么要保留矩阵的形状？同一个输入方向可能同时影响多个输出。谱变换利用了这种行列之间的联系，逐个查看参数的缩放倍数很难看出它的作用。
 
 本文围绕 Keller Jordan 的[原始博客][jordan]、苏剑林的[上手指南][guide]与[Muon 续集][su-moonlight]、[Moonlight 技术报告][moonlight]及 [QK-Clip 文章][qk-blog]展开。重点是推导、数值实现和超参数含义；学习率与 Batch Size 的关系另见[第二篇](../muon-learning-rate-batch-size/)。
 
@@ -278,7 +282,7 @@ $$
 
 ## 4. 四种缩放约定决定学习率的数值 {#scaling}
 
-### 4.1 相同名字可以对应不同更新幅度
+### 4.1 相同名字可以对应不同更新幅度 {data-short-id="section-4-1"}
 
 沿用 $W\in\mathbb R^{d_{\rm out}\times d_{\rm in}}$，把更新写成 $-\eta s(W)O$。苏剑林的指南整理了四种常见约定：[四种版本][guide]
 
@@ -316,7 +320,7 @@ $$
 
 </details>
 
-### 4.2 形状不能脱离线性层的存储方式
+### 4.2 形状不能脱离线性层的存储方式 {data-short-id="section-4-2"}
 
 PyTorch Linear 执行 $xW^\top$，所以 `W.shape == (d_out, d_in)`；若手写 `x @ W`，则通常存储为 `(d_in, d_out)`。同一个 `shape[0] / shape[1]` 在两种写法中代表相反比例。
 
@@ -622,67 +626,220 @@ python3.12 -m venv .venv
 .venv/bin/python -B checks/test_muon_training.py
 ```
 
-本文用 CPython 3.12、NumPy 2.2.6 与 PyTorch 2.14.1+cpu 检查了这些命令。在 Windows 下，将 `.venv/bin/python` 换成 `.venv\Scripts\python.exe`。数学脚本本身不要求这套 PyTorch 环境；只用标准库时，可以先运行 `checks/test_muon_articles.py`，需要 NumPy 的组会明确跳过。
+本文用 CPython 3.12、NumPy 2.2.6 与 PyTorch 2.14.1+cpu 检查了这些命令。在 Windows 下，将 `.venv/bin/python` 换成 `.venv\Scripts\python.exe`。
+
+数学脚本本身不要求这套 PyTorch 环境；只用标准库时，可以先运行 `checks/test_muon_articles.py`，需要 NumPy 的组会明确跳过。
 
 可选的[绘图脚本](make_figures.py)需要 NumPy 与 Matplotlib；完整包提供 `requirements-plots.txt`。原始图表以可复算的公式与构造数据生成，不能替代模型训练对照。
 
 核对实现时，最有用的记录包括：参数分组及共享关系、原始矩阵布局、动量递推、NS 系数和步数、归一化与 $\varepsilon$、尺寸缩放约定、衰减应用位置、全局梯度聚合方式，以及 QK-Clip 的测量时刻。
 
+## 更新方向相同，参数真的走了一样远吗？ {#worked-case}
+
+设两个矩阵更新在展平后分别是 (3, 4) 和 (0.3, 0.4)，方向余弦为 1，范数却分别是 5 和 0.5。若学习率都为 0.02，且暂不考虑权重衰减，实际步长分别是 0.1 和 0.01。
+
+再假设原参数范数都是 2，相对改变量就是 5% 和 0.5%。对照优化器时，先保存缩放前的方向，再测实际参数差。这样既能检查谱方向，也能识别尺寸缩放和学习率带来的幅度差别。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对本节答案；实践结果以实际记录为准。
+### 矩阵方向和有限步近似 {#review-1}
 
-1. Muon 正交化的是权重还是更新方向？
-2. 谱范数约束与 Frobenius 范数约束为什么产生不同方向？
-3. 严格零奇异值是否应被补成单位更新？
-4. 矩形满列秩极因子满足哪一个正交关系？
-5. 为什么五步快速 NS 不等于精确极分解？
-6. 临时转置能否改变输入、输出维度的定义？
-7. 四种缩放约定为何对应不同学习率数值？
-8. 从 Moonlight 约定换成朴素约定时，为什么衰减也要换算？
-9. 0.2 是 AdamW 更新 RMS 的普遍恒等式吗？
-10. 严格秩亏与有限步 NS 怎样影响形状 RMS 对齐？
-11. 为什么不能仅按二维形状选择全部 Muon 参数？
-12. 梯度先聚合再正交化，与先正交化再平均是否相同？
-13. QK-Clip 与梯度裁剪、QK-Norm 分别作用在哪里？
-14. 为什么 MLA 的 rotary query 使用完整裁剪比例？
-15. 用旧分数裁剪新权重，能否保证任何新输入都满足阈值？
-16. Moonlight 报告的约两倍计算效率能否写成每步快两倍？
-17. 范数恰好等于 ε 时，加 ε 与 clamp 两种归一化是否相同？
-18. 固定五步 NS 是否改变了稠密矩阵相对于 SVD 的渐近计算阶数？
-19. 动量非零时，全零梯度与缺失梯度是否会产生相同的参数变化？
-20. 为什么训练恢复还需要另一套优化器状态与采样位置？
-21. 双侧四次方根预条件化在什么条件下等于当前梯度的极因子？
+<details class="blog-question">
+<summary>1. Muon 正交化的是权重还是更新方向？</summary>
 
-<details>
-<summary>展开核对答案</summary>
+Muon 对准备施加的更新矩阵做谱变换。把这个方向乘学习率、再结合衰减去更新权重。检查实现时，分别保存更新前权重、变换方向与更新后权重，避免把三者混为一项。
 
-1. 作用在梯度或动量形成的更新方向上，权重不被约束成正交矩阵。
-2. 两个约束使用不同的单位球；谱预算让每个非零奇异方向都能达到同一幅度。
-3. 不应。本文采用零空间为零的规范极因子；完整 SVD 任意补出的方向可能造成额外更新。
-4. 满列秩时是 $O^\top O=I$；满行秩时相应换成 $OO^\top=I$。
-5. 快速多项式改变奇异值，但五步后一般没有把它们精确变成 1。
-6. 不能。临时转置只改变计算路径，尺寸因子仍对应原始权重布局。
-7. 实际位移取决于 $\eta s(W)$；相同数字不保证相同更新。
-8. 既要保持 $\eta s(W)$，也要保持每步乘法收缩中的 $\eta\lambda$。
-9. 不是。它是特定统计与配置下的对齐尺度；有均值信号时，Adam 的更新 RMS 也会改变。
-10. 秩决定理想极因子的 Frobenius 范数，有限步响应还会改变非零奇异值的幅度。
-11. 参数角色与共享关系也重要；输入、输出和 hidden weight 不能仅靠二维形状区分。
-12. 一般不同，极分解是非线性变换。
-13. QK-Clip 在更新后缩放权重；梯度裁剪改变优化器输入，QK-Norm 改变前向中的 Q/K。
-14. 因为共享 rotary key 保持不变，完整比例必须由 query 一侧承担。
-15. 不能；同比例恒等式需要相同输入与相同权重快照。
-16. 不能。计算预算下达到目标的效率与单步耗时是两个量。
-17. 不同。初始归一化范数分别为 $1/2$ 和 1，后续有限步谱响应也可不同。
-18. 不改变固定步数下的稠密渐近阶数；实际优势来自矩阵乘法、精度与硬件执行等因素。
-19. 本文例子里不同：零梯度仍可通过历史动量移动参数并触发衰减；缺失梯度跳过该矩阵。
-20. 下一步还依赖 AdamW 的历史和将读到的数据；只恢复模型与 Muon 动量无法重现这条训练路径。
-21. 只取当前梯度构造左右矩阵、移除阻尼，并在非零谱上取逆幂时，奇异值恰好抵消；跨步累积的 Shampoo 仍保留历史。
+[回看从原始梯度到更新方向](#update)
 
 </details>
 
-**通过条件：** 逐题说明矩阵分组、方向变换、归一化与其他参数的优化路径；标准库练习通过，涉及训练或噪声的结论只按相应独立环境的实际实验报告。
+<details class="blog-question">
+<summary>2. 谱范数约束与 Frobenius 范数约束为什么产生不同方向？</summary>
 
+两个约束使用不同的单位球。谱预算让每个非零奇异方向都能达到同一幅度。
+
+[回看两种范数的可行集合](#21-先说清楚用什么约束变化)
+
+</details>
+
+<details class="blog-question">
+<summary>3. 严格零奇异值是否应被补成单位更新？</summary>
+
+不应。本文采用零空间为零的规范极因子。完整 SVD 任意补出的方向可能造成额外更新。
+
+[回看零奇异值和矩形矩阵](#22-零奇异值和矩形矩阵)
+
+</details>
+
+<details class="blog-question">
+<summary>4. 矩形满列秩极因子满足哪一个正交关系？</summary>
+
+设极因子 Q 有 m 行、n 列，m 不小于 n，且列满秩。此时 `QᵀQ = Iₙ`。若 m 大于 n，反过来的 `QQᵀ` 是投影到列空间的矩阵，不能要求它等于整个 m 维空间的单位阵。
+
+[回看零奇异值和矩形矩阵](#22-零奇异值和矩形矩阵)
+
+</details>
+
+<details class="blog-question">
+<summary>5. 为什么五步快速 NS 不等于精确极分解？</summary>
+
+快速多项式改变奇异值，但五步后一般没有把它们精确变成 1。
+
+[回看有限步标量响应](#31-从矩阵多项式变成标量谱映射)
+
+</details>
+
+<details class="blog-question">
+<summary>6. 临时转置能否改变输入、输出维度的定义？</summary>
+
+不能。临时转置只改变计算路径，尺寸因子仍对应原始权重布局。
+
+[回看临时转置的目的](#32-为什么会先转置再转回来)
+
+</details>
+
+### 学习率、衰减与均方根 {#review-7}
+
+<details class="blog-question">
+<summary>7. 四种缩放约定为何对应不同学习率数值？</summary>
+
+实际位移取决于 $\eta s(W)$。相同数字不保证相同更新。
+
+[回看四种形状缩放](#section-4-1)
+
+</details>
+
+<details class="blog-question">
+<summary>8. 从 Moonlight 约定换成朴素约定时，为什么衰减也要换算？</summary>
+
+解耦衰减每步用到 `1 − 学习率 × 衰减系数`。若新约定需要把学习率放大两倍来保持同一更新方向的实际步幅，要保持每步收缩就应把衰减系数减半。对照前还需固定原始梯度和动量。
+
+[回看学习率和衰减的配套换算](#43-学习率和衰减要一起换算)
+
+</details>
+
+<details class="blog-question">
+<summary>9. 0.2 是 AdamW 更新 RMS 的普遍恒等式吗？</summary>
+
+不是。它是特定统计与配置下的对齐尺度。有均值信号时，Adam 的更新 RMS 也会改变。
+
+[回看系数 0.2 的来历](#52-为什么出现-02)
+
+</details>
+
+<details class="blog-question">
+<summary>10. 严格秩亏与有限步 NS 怎样影响形状 RMS 对齐？</summary>
+
+秩决定理想极因子的 Frobenius 范数，有限步响应还会改变非零奇异值的幅度。
+
+[回看存储形状和更新幅度](#section-4-2)
+
+</details>
+
+### 参数分组、梯度聚合与注意力 {#review-11}
+
+<details class="blog-question">
+<summary>11. 为什么不能仅按二维形状选择全部 Muon 参数？</summary>
+
+词嵌入、隐藏线性层和输出投影都可能是二维参数。按模块角色选择目标，额外检查输入与输出是否共享同一份权重，确保每个可训练参数只归入一个优化器。
+
+[回看参数角色与权重共享](#61-不能只写-pndim--2)
+
+</details>
+
+<details class="blog-question">
+<summary>12. 梯度先聚合再正交化，与先正交化再平均是否相同？</summary>
+
+一般不同。一维非零矩阵的正交因子就是符号。取梯度 3 和 −1，先平均得到 1，正交因子为 1。先取两个符号再平均，结果为 0。
+
+[回看全局聚合后的非线性变换](#63-聚合完成后才做非线性变换)
+
+</details>
+
+<details class="blog-question">
+<summary>13. QK-Clip 与梯度裁剪、QK-Norm 分别作用在哪里？</summary>
+
+QK-Clip 在更新后缩放权重。梯度裁剪改变优化器输入，QK-Norm 改变前向中的 Q/K。
+
+[回看 QK-Clip 的作用位置](#qk-clip)
+
+</details>
+
+<details class="blog-question">
+<summary>14. 为什么 MLA 的 rotary query 使用完整裁剪比例？</summary>
+
+因为共享 rotary key 保持不变，完整比例必须由 query 一侧承担。
+
+[回看逐头裁剪的比例](#72-为什么要逐头处理)
+
+</details>
+
+<details class="blog-question">
+<summary>15. 用旧分数裁剪新权重，能否保证任何新输入都满足阈值？</summary>
+
+假设旧最大分数为 200、阈值为 100，按旧分数算出的缩放比例是 0.5。若更新后最大分数已经变成 400，乘完仍有 200。同比例保证依赖相同的输入和权重快照。
+
+[回看使用历史分数的反馈时序](#73-数学恒等式与真实反馈时序)
+
+</details>
+
+### 计算成本与训练恢复 {#review-16}
+
+<details class="blog-question">
+<summary>16. Moonlight 报告的约两倍计算效率能否写成每步快两倍？</summary>
+
+计算效率描述达到目标表现花掉了多少计算量。即使每一步时间相同，所需训练步数减少也能提高这项效率。每步快多少要用固定硬件和相同工作量单独计时。
+
+[回看 Moonlight 的计算预算](#53-报告证明了什么)
+
+</details>
+
+<details class="blog-question">
+<summary>17. 范数恰好等于 ε 时，加 ε 与 clamp 两种归一化是否相同？</summary>
+
+输入范数正好为 ε 时，加 ε 的分母等于 2ε，归一化后的范数是 1/2。将分母下限设为 ε 时，归一化后的范数为 1。后续有限步迭代接收到的输入已经不同。
+
+[回看归一化的尺度条件](#33-正比例不变性有条件)
+
+</details>
+
+<details class="blog-question">
+<summary>18. 固定五步 NS 是否改变了稠密矩阵相对于 SVD 的渐近计算阶数？</summary>
+
+不改变固定步数下的稠密渐近阶数。实际优势来自矩阵乘法、精度与硬件执行等因素。
+
+[回看矩阵乘法和额外代价](#cost)
+
+</details>
+
+<details class="blog-question">
+<summary>19. 动量非零时，全零梯度与缺失梯度是否会产生相同的参数变化？</summary>
+
+零梯度是一次有效调用，已有动量可以继续衰减并推动更新。缺失梯度常走跳过分支。用相同的非零初始动量做对照，同时记录参数、动量缓冲和权重衰减是否被应用。
+
+[回看单矩阵的动量历史](#matrix-update-example)
+
+</details>
+
+<details class="blog-question">
+<summary>20. 为什么训练恢复还需要另一套优化器状态与采样位置？</summary>
+
+若只有模型权重，下一步仍缺 Muon 的矩阵动量以及 AdamW 的一阶和二阶状态。还要从同一采样位置恢复数据序列。用新进程加载后，把下一批样本和一次更新结果都与连续训练比较。
+
+[回看两套优化器的断点恢复](#toy-training)
+
+</details>
+
+<details class="blog-question">
+<summary>21. 双侧四次方根预条件化在什么条件下等于当前梯度的极因子？</summary>
+
+只取当前梯度构造左右矩阵、移除阻尼，并在非零谱上取逆幂时，奇异值恰好抵消。跨步累积的 Shampoo 仍保留历史。
+
+[回看双侧预条件化的对照](#23-与-sgdadamwshampoo-的关系)
+
+</details>
+
+**动手验收** 给一组实际参数按角色分组，检查无遗漏、无重复。用同一矩阵复算方向、归一化和衰减，恢复训练时对照下一批样本、两套优化器状态与更新后的权重。
 
 ## 资料与继续阅读
 

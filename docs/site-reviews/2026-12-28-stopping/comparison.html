@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>越过目标，还要往右调吗？ · APG 和 PPO 单次动作对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#162c47;background:#f4f7fb;font:1.05rem/1.75 system-ui,sans-serif;overflow-wrap:anywhere}
+main{width:min(100%,48rem);margin:auto;padding:clamp(14px,4vw,38px)}
+h1,h2,p{margin:0 0 .6em}
+h1{font-size:1.9em;line-height:1.3}
+h2{font-size:1.2em}
+header,section{margin-bottom:1.45em}
+header p:first-child{font-size:.9em;color:#205394;font-weight:bold}
+.controls,.results{display:flex;flex-wrap:wrap;gap:.55em}
+[hidden]{display:none}
+label{font-weight:bold}
+input{width:100%;margin:0;min-height:44px;accent-color:#18539a}
+button{min-height:44px;padding:.3em .7em;background:white;color:#11467e;border:1px solid #53779f;border-radius:.5em;font:inherit;cursor:pointer}
+button[aria-pressed=true]{background:#11467e;color:white;text-decoration:underline;text-underline-offset:.2em}
+:focus-visible{outline:3px solid #973613;outline-offset:3px}
+section,article{background:white;padding:1em;border:1px solid #b8cbe1;border-radius:.8em}
+.results{margin-block:.8em}
+article{flex:1 1 15em;min-width:0;border-top:5px solid #19599c}
+article+article{border-top-color:#007664}
+strong{font-variant-numeric:tabular-nums}
+article strong{display:block;font-size:1.3em;line-height:1.4;margin-bottom:.4em}
+aside{border-left:4px solid #007664;padding-left:.8em}
+p:last-child{margin:0}
+details{margin-block:.8em}
+summary{font-weight:bold;cursor:pointer;padding:.55em 0;min-height:44px}
+@media print{
+ body{font-size:11pt;background:white;color:black}main{width:auto;padding:0}
+ .controls{display:none}section,article,details{break-inside:avoid}
+}
+@media (forced-colors:active){:focus-visible{outline-color:Highlight}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<p>解析策略梯度 APG　/　近端策略优化 PPO</p>
+<h1>越过目标，还要往右调吗？</h1>
+<p>把动作想成一次投球的落点，目标在 +1。瞄准中心设在 0，球却落在 +2。下次瞄准时，准星该往左移，还是往右移？</p>
+<p>先只看这一次。落点离目标越远，扣分越多。旧策略平均得 −1 分。一次得分比平均分高多少，就把这个差叫作<strong>优势</strong>。</p>
+</header>
+<section aria-labelledby="choice">
+<h2 id="choice">换一个落点，比较两种建议</h2>
+<div class="controls" hidden>
+<label for="move">这次落点</label>
+<input id="move" type="range" min="-2" max="3" step="0.1" value="2">
+<button type="button" value="-1">−1</button>
+<button type="button" value="0">0</button>
+<button type="button" value="1">+1</button>
+<button type="button" value="2">+2</button>
+<button type="button" value="3">+3</button>
+</div>
+<div role="status" aria-atomic="true">
+<p>落点 <strong id="action">+2</strong>，得分 <strong id="reward">−0.5</strong>，优势 <strong id="advantage">+0.5</strong>。</p>
+<div class="results">
+<article>
+<h2>APG</h2>
+<strong id="path">−1　向左</strong>
+<p id="path-note">让这次落点稍微左移，就能更接近目标。</p>
+</article>
+<article>
+<h2>PPO</h2>
+<strong id="ratio">+1　向右</strong>
+<p id="ratio-note">高于平均分。向右移准星，这个落点附近的球就会更常见。</p>
+</article>
+</div>
+<aside id="verdict">方向相反。这次落点虽然偏右，得分却高于平均分。</aside>
+</div>
+</section>
+<h2>两个数字各在算什么？</h2>
+<p>这里的准星就是动作分布的均值。正数表示往右，负数表示往左，零表示这条记录在当前位置没有一阶贡献。实际训练会合并一批记录，再决定移动多少。</p>
+<details>
+<summary>把落点 +2 代入算式</summary>
+<p>用正态分布描述投球误差，标准差固定为 1。落点记为 u，得分为 −½ × (u − 1)²。落在 +2 得 −0.5 分，优势是 −0.5 − (−1) = +0.5。</p>
+<p><strong>APG 保持投球偏差不变。</strong>准星挪一点，这次落点就挪同样的距离。得分曲线的斜率是 1 − u，代入 +2 得 −1。</p>
+<p><strong>PPO 保留这次落点和优势。</strong>在第一次更新前，新旧策略相同，概率密度比为 1，裁剪尚未生效。此时对均值求导，这条记录的贡献是优势乘以落点与旧均值之差，即 0.5 × (2 − 0) = +1。</p>
+</details>
+<details>
+<summary>如果恰好命中 +1 呢？</summary>
+<p>已经命中，得分曲线的斜率为 0。得分 0 比平均分高 1 分，PPO 仍建议把准星向右移。再算一次落在 −1 的记录，APG 给出 +2，PPO 给出 +1。只取这两条记录，双方的平均贡献恰好都是 +1。</p>
+</details>
+<p>这是单步、单参数的例子。换掉奖励、标准差或旧均值，或对旧样本多次更新，数值和方向都可能变化。</p>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const move = byId('move');
+const buttons = [...document.querySelectorAll('.controls button')];
+function signed(value) {
+  const n = Number(value.toFixed(4));
+  return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
+}
+function direction(value) {
+  return value > 0 ? '向右' : value < 0 ? '向左' : '不动';
+}
+function update() {
+  const u = move.valueAsNumber;
+  const reward = -0.5 * (u - 1) ** 2;
+  const advantage = reward + 1;
+  const path = 1 - u;
+  const ratio = advantage * u;
+  for (const [key, value] of Object.entries({action:u, reward, advantage})) {
+    byId(key).textContent = signed(value);
+  }
+  byId('path').textContent = signed(path) + '　' + direction(path);
+  byId('ratio').textContent = signed(ratio) + '　' + direction(ratio);
+  byId('path-note').textContent = path === 0 ? '正好命中，得分在这里最高。' :
+    '让这次落点稍微' + (path > 0 ? '右' : '左') + '移，就能更接近目标。';
+  byId('ratio-note').textContent = u === 0 ? '落点在分布中心，密度对均值的导数为零。' :
+    (advantage > 0 ? '高于' : '低于') + '平均分。' + direction(ratio) +
+    '移准星，这个落点附近的球就会' + (advantage > 0 ? '更常见。' : '更少见。');
+  byId('verdict').textContent = path * ratio < 0 ?
+    (u > 1 ? '方向相反。这次落点虽然偏右，得分却高于平均分。' :
+      '方向相反。这个落点在准星左侧，但得分仍高于平均分。') :
+    path === 0 ? 'APG 的贡献为零。PPO 仍建议提高命中位置附近的概率。' :
+    ratio === 0 ? 'PPO 的贡献为零。APG 仍能看出往右挪会提高得分。' :
+    '方向一致。两种方法都建议' + direction(path) + '移准星。';
+  for (const b of buttons) b.setAttribute('aria-pressed', String(+b.value === u));
+}
+for (const b of buttons) b.addEventListener('click', () => {move.value=b.value; update();});
+move.addEventListener('input',update);
+window.addEventListener('pageshow',update);
+update();
+document.querySelector('.controls').hidden = false;
+</script>
+</body>
+</html>

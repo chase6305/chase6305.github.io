@@ -8,7 +8,8 @@
   }
   function measure(u, v, depth, half) {
     const surface = world(u, v, depth, half);
-    return {surface, approachZ: surface[2] + 50, span: 10 * depth / 500};
+    return {surface, approachZ: surface[2] + 50, span: 10 * depth / 500,
+      halfStep: 0.5 * depth / 500};
   }
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {world, measure};
@@ -27,14 +28,19 @@
         find('[data-current="' + slider.dataset.name + '"]').textContent = slider.value;
         return slider.valueAsNumber;
       });
-      const {surface, approachZ, span} = measure(u, v, depth, half.checked);
+      const {surface, approachZ, span, halfStep} = measure(u, v, depth, half.checked);
       const [x, y, z] = surface.map(value => value.toFixed(1));
       find("[data-result]").textContent = "x = " + x + "，y = " + y + "，z = " + z;
       find("[data-approach]").textContent = approachZ;
       find("[data-span]").textContent = span.toFixed(2);
-      point.setAttribute("cx", u);
-      point.setAttribute("cy", v);
-      find("[data-line]").setAttribute("d", "M256 256H" + u + "V" + v);
+      const delta = halfStep.toFixed(3);
+      const dx = half.checked ? 0.5 : 0;
+      find("[data-shift]").textContent = half.checked
+        ? "与整数索引相比，x 增加 " + delta + " 毫米，y 减少 " + delta + " 毫米，z 不变。"
+        : "行列各加半像素时，x 会增加 " + delta + " 毫米，y 会减少 " + delta + " 毫米，z 不变。";
+      point.setAttribute("cx", u + dx);
+      point.setAttribute("cy", v + dx);
+      find("[data-line]").setAttribute("d", "M256 256H" + (u + dx) + "V" + (v + dx));
     }
     controls.addEventListener("input", update);
     find("button").addEventListener("click", () => {

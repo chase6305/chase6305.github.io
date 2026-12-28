@@ -1,7 +1,7 @@
 ---
 title: "Qt xcb 插件无法加载：依赖、版本与显示连接"
 date: 2021-08-07
-lastmod: 2026-11-09
+lastmod: 2026-12-15
 draft: false
 tags: ["Qt", "XCB", "Linux"]
 categories: ["系统与工具"]
@@ -14,7 +14,7 @@ comments: false
 description: "分层排查 Qt xcb 插件错误，定位显示连接、插件依赖和环境混用，避免错误软链接与无效的重装操作。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "Qt 平台插件与 Linux 动态库"
-reading_focus: "先读插件调试日志里的实际路径和首个错误，再针对性处理。"
+reading_focus: "从插件日志的第一条错误判断该查库路径、依赖还是显示授权。"
 related_posts:
   - "/posts/gui/qt/qt5"
   - "/posts/gui/qt/jetson"
@@ -22,9 +22,13 @@ related_posts:
 
 当 Qt 报告“已找到 xcb 插件，但无法加载”，可能是插件依赖缺失、Qt 库混用，也可能是无法连接显示服务器。下面以 Debian/Ubuntu 上的诊断流程为例。
 
+<!-- reading-guide -->
+
 ## 先读一遍插件加载链
 
-应用启动时，Qt 先根据平台和配置选择 `xcb`，再寻找 `libqxcb.so`；动态加载器随后解析这个插件依赖的库，插件初始化后还要连接实际显示服务器。这几步中任意一步失败，都可能在最后汇总成类似的“无法初始化平台插件”。
+Qt 启动时要选中 `xcb` 并找到 `libqxcb.so`。接着，动态加载器要找到插件依赖的库。等插件能够初始化，还得连上显示服务器。
+
+“已找到插件”只确认了其中一步。排查时从日志开头找第一次失败的位置，决定接下来要查文件路径、动态库依赖还是显示连接。
 
 | 更早出现的日志线索 | 失败发生在哪里 | 下文应先看哪一节 |
 | --- | --- | --- |
@@ -77,20 +81,65 @@ printenv DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE
 完成后恢复常规启动方式，验证窗口、输入事件和程序退出。参考 [Qt 插件部署文档](https://doc.qt.io/qt-6/deployment-plugins.html)。
 
 
+## 同一句 xcb 错误，应该沿哪条线查？ {#worked-case}
+
+设第一次日志显示已经找到平台插件，但它依赖的某个共享库无法打开。第二次日志显示插件已经载入，随后才报告无法连接显示服务。两次最后一行都可能提示平台初始化失败。
+
+第一种情况从日志中的插件绝对路径出发，检查它和缺失依赖来自哪个环境。第二种情况先核对程序运行在哪个会话、目标显示服务是否可用。保存第一条有具体文件名或连接目标的错误，比只截取最后一行更有用。
+
+### 看见插件名字，还要找哪一行？ {#selected-plugin}
+
+下载 [Qt 启动检查包](qt-startup.zip)，解压进入 `qt-startup`。第一个程序分阶段记录库路径，第二个程序实际绘制窗口。以下命令适合已能使用 X11 的 Linux 终端，两个后端分别在新进程里运行。保留失败前已输出的内容，并将日志写到新建目录。
+
+```bash
+(
+    log=$(mktemp -d ./qt-log.XXXXXX) || exit 1
+    echo "$log"
+    for backend in xcb offscreen; do
+        status=0
+        QT_DEBUG_PLUGINS=1 QT_QPA_PLATFORM="$backend" \
+            python qt_paths.py --app >"$log/$backend.jsonl" \
+            2>"$log/$backend.log" || status=$?
+        echo "$backend exit=$status"
+        grep -E 'libq(xcb|offscreen)\.so|cannot load|connect to display' \
+            "$log/$backend.log"
+        if [ "$status" = 0 ]; then
+            QT_QPA_PLATFORM="$backend" python example.py --check
+            echo "window exit=$?"
+        fi
+    done
+)
+```
+
+这次在 Ubuntu 22.04、Qt 5.15.3 的独立虚拟显示中运行。同一份离屏日志里同时出现了下面两条记录。为方便对照，省略了目录前缀。
+
+```text
+Found metadata in lib …/platforms/libqxcb.so, metadata=
+loaded library "…/platforms/libqoffscreen.so"
+```
+
+第一行只读到了 xcb 插件的元数据。第二行与 `offscreen.jsonl` 里 `app` 阶段实际映射的库吻合。换成 `xcb` 后，加载行才变成 `libqxcb.so`。两次窗口检查都读到相同的深蓝和金色，颜色相同也不能证明两次用的是同一平台。
+
+如果没有 `app` 记录，先打开完整日志。上面的 `grep` 方便定位，可能漏掉名称不同的库和更早的错误。若目标是可交互的 X11 桌面，最后还应去掉强制平台设置，手动打开并关闭一次真实应用。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 系统目录里的 libqxcb.so 依赖齐全，为什么项目仍会报告缺少共享库？</summary>
 
-1. 使用 QT_DEBUG_PLUGINS 记录实际插件路径，再对该二进制执行依赖检查；不要对系统中另一份同名插件下结论。
-2. 在匹配的解释器、架构和显示会话中验证最小窗口；伪造 soname 链接可能绕过报错，却留下 ABI 风险。
+先用`QT_DEBUG_PLUGINS=1`记录当前进程实际选择的插件。项目环境可能带有另一份同名文件。对来源可信的那一份检查依赖，再对照运行时的架构和 Qt 版本。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 用 QT_DEBUG_PLUGINS 定位当前进程尝试加载的精确插件，再对该文件检查依赖。系统另一份同名插件的检查结果不能证明当前文件可加载。
-
-2. 解释器、binding、插件、依赖架构与显示会话都需匹配，最后用同一入口开最小窗口。伪造 soname 链接不能补齐 ABI，可能把清晰的加载错误变成崩溃。
+[回看实际加载的插件路径](#1-读取插件加载日志)
 
 </details>
 
-**通过条件：** 实际插件依赖可解析且最小窗口成功；保留路径与日志，修复不依赖不兼容库的假链接。
+<details class="blog-question">
+<summary>2. 已经找到插件且依赖可解析，第一条错误却是 could not connect to display，下一步查什么？</summary>
+
+核对进程所在的图形会话、显示地址与访问权限，用同一解释器在同一会话启动最小窗口。若日志更早出现缺少符号，再回到二进制版本匹配问题，避免用同名软链接掩盖接口差异。
+
+[回看显示服务器连接](#4-检查显示连接)
+
+</details>
+
+**动手验收** 保存一次最小窗口的加载日志，按插件发现、依赖解析、符号匹配和显示连接四步标出首个失败点。修复后用相同入口复测窗口与实际应用。

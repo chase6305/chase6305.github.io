@@ -179,6 +179,9 @@ const output = process.argv[4] || '/tmp/chase-site-search';
     for (const [route, uiLanguage] of [['/', 'en'], ['/zh-cn/', 'zh-cn']]) {
       await browser.navigate(base + route);
       await browser.evaluate(`document.querySelector('[data-search-open]').click()`);
+      await query('动手实验');
+      assert(await browser.evaluate(`!!document.querySelector('#hextra-search-results a[role=option][href="/experiments/"]')`),
+        'The experiment directory should be searchable from ' + route);
       await query('MorphMimic');
       const actual = await browser.evaluate(`(() => {
         const dialog=document.getElementById('hextra-search-dialog');

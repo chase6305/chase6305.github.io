@@ -1,0 +1,20 @@
+{{- /* Resolve each experiment once. The guide, index and article cards
+       must agree on the fragment or standalone page, including a base path. */ -}}
+{{- $page := . -}}
+{{- $links := slice -}}
+{{- $target := "" -}}
+{{- range hugo.Data.blog_experiments -}}
+  {{- range where .items "post" $page.File.Path -}}
+    {{- $jump := printf "#try-%s" .id -}}
+    {{- $target = printf "%s%s" $page.RelPermalink $jump -}}
+    {{- with .standalone -}}
+      {{- $jump = relURL (strings.TrimPrefix "/" .) -}}
+      {{- $target = $jump -}}
+    {{- end -}}
+    {{- $links = $links | append (merge . (dict "jump" $jump "url" $target)) -}}
+  {{- end -}}
+{{- end -}}
+{{- if gt (len $links) 1 -}}
+  {{- $target = printf "%s#article-experiments" $page.RelPermalink -}}
+{{- end -}}
+{{- return (dict "links" $links "target" $target) -}}

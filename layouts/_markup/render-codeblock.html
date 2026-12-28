@@ -1,0 +1,27 @@
+{{- /* Based on Hextra 38d18a5, Copyright (c) 2023 Xin, MIT. /licenses/hextra.txt
+  Keep controls out of the scrolling code, including on narrow touch screens. */ -}}
+{{- $filename := .Attributes.filename | default "" -}}
+{{- $base := .Attributes.base_url | default "" -}}
+{{- $lang := .Attributes.lang | default .Type | default "text" -}}
+{{- $names := dict "python" "Python" "bash" "Bash" "sh" "Shell" "cpp" "C++" "c" "C"
+  "yaml" "YAML" "cmake" "CMake" "matlab" "MATLAB" "json" "JSON" "jsonc" "JSONC"
+  "csv" "CSV" "xml" "XML" "jsonl" "JSONL" "text" "Text" -}}
+{{- $label := index $names (lower $lang) | default $lang -}}
+<div class="hextra-code-block blog-code hx:relative hx:mt-6 hx:first:mt-0">
+  <div class="hextra-code-copy-btn-container blog-code-tools not-prose">
+    <span lang="en">{{ $label }}</span>
+    {{- if or (eq site.Params.highlight.copy.enable nil) site.Params.highlight.copy.enable }}
+      <button type="button" class="hextra-code-copy-btn" hidden
+          aria-label="{{ T "copyCode" | default "Copy code" }}"
+          data-copied-label="{{ T "copied" | default "Copied!" }}">
+        <span class="hextra-copy-icon" aria-hidden="true"></span>
+        <span class="hextra-success-icon" aria-hidden="true"></span>
+        <span class="blog-code-action"></span>
+      </button>
+    {{- end }}
+  </div>
+  {{- /* Unknown languages fall back to a plain pre in Hextra. Give it the
+    same native keyboard access as a highlighted block before enhancement. */ -}}
+  {{- $block := partial "components/codeblock" (dict "filename" $filename "lang" $lang "base_url" $base "content" .Inner "options" .Options) -}}
+  {{- replace $block "<pre>" `<pre tabindex="0">` | safeHTML -}}
+</div>

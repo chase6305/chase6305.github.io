@@ -54,7 +54,7 @@ const captureOnly = process.argv.includes('--capture-only');
     assert.deepEqual(actual,expected,'Disclosure state was not restored after printing');
   };
   try {
-    const routes = new Set(['/posts/', '/learning-paths/', '/tags/', '/archives/', '/404.html', '/zh-cn/404.html', '/posts/ai/supermimic/', '/posts/cpp/gcc/']);
+    const routes = new Set(['/posts/', '/learning-paths/', '/experiments/', '/tags/', '/archives/', '/404.html', '/zh-cn/404.html', '/posts/ai/supermimic/', '/posts/cpp/gcc/']);
     if (full) {
       const posts = JSON.parse(fs.readFileSync(path.join(__dirname, '../docs/blog-editorial-review.json'))).posts;
       posts.forEach(post => routes.add('/' + post.path.replace(/^content\//, '').replace(/\/index\.md$|\.md$/, '').toLowerCase() + '/'));

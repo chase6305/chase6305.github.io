@@ -1,0 +1,13 @@
+{{- $js := resources.Get "js/lab-share.js" | minify | fingerprint -}}
+<div class="lab-share">
+  <p data-share-static>当前未读取链接参数。启用脚本后，可按链接中的设置复算。</p>
+  <div data-share-tools hidden>
+    <div class="lab-share__actions">
+      <button type="button" data-copy-settings>复制实验链接</button>
+      <a data-replay target="_blank" rel="noopener">在新标签页复算 <span aria-hidden="true">↗</span></a>
+    </div>
+    <p role="status" aria-atomic="true"></p>
+    <label hidden>手动复制实验链接<input type="text" readonly spellcheck="false"></label>
+  </div>
+</div>
+<script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>

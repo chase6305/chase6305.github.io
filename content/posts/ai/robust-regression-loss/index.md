@@ -1,6 +1,7 @@
 ---
 title: "姿态与回归损失怎么算：SO(3) 角误差、Huber 与梯度"
 date: 2026-12-11
+lastmod: 2026-12-15
 draft: false
 authors: ["chase"]
 categories: ["人工智能", "机器人"]
@@ -13,14 +14,16 @@ toc: true
 imageZoom: true
 eagerOriginalImages: ["assets/angle-wrap.webp", "assets/gripper-readings.webp", "assets/rotation-slopes.webp", "assets/robust-slopes.webp"]
 images: ["assets/rotation-slopes.webp"]
-reading_prerequisites: "能读懂向量范数、矩阵乘法和一阶导数。运行示例需要 Python，姿态示例分别使用 SciPy 或 PyTorch。"
-reading_focus: "先根据抓取要求确定有效目标，再看误差经过罚函数、坐标求和与批次平均后，各样本怎样影响更新。"
+reading_prerequisites: "向量范数、矩阵乘法与一阶导数。姿态示例用 SciPy 或 PyTorch。"
+reading_focus: "同步换算残差和 Huber 阈值，检查单位、归约方式和旋转误差。"
 related_posts:
   - "/posts/ai/last-action-tokenizer"
   - "/posts/robotics/dynamics/parameter-identification"
 ---
 
 假设你要教机械臂把夹爪转到指定方向。屏幕显示当前角度是 **179°**，目标是 **−179°**。你会让它转几乎一整圈，还是轻轻挪一下？
+
+<!-- reading-guide -->
 
 <figure class="article-figure" id="fig-angle-wrap">
   {{< post-image src="assets/angle-wrap.webp" alt="表盘左侧，两根指针分处水平虚线上下。沿左边红弧只需转一小段，沿灰弧则要绕过整个右侧。" >}}
@@ -62,7 +65,9 @@ $$
 
 实现时应检查输入为正交且行列式为 +1 的旋转；浮点舍入造成的轻微越界可以裁到 $[-1,1]$。直接对这条 acos 公式反传，在两端会遇到很大的导数甚至非有限值。用它做评估和把它接入训练图是两个不同的数值问题。[SciPy 的旋转角约定](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.transform.Rotation.magnitude.html)
 
-单位四元数同样可以计算这个角。先按同一分量顺序、乘法约定构造相对四元数 $q_e=\hat q^{-1}\otimes q=(w,\mathbf v)$。最短旋转半角的正弦是 $s=\|\mathbf v\|$，余弦是 $c=|w|$，所以 $\theta=2\operatorname{atan2}(s,c)$。取绝对值使 $q_e$ 和 $-q_e$ 给出相同结果；直接对四元数四个分量求 MSE 会把这两个完全相同的姿态判成有误差。若网络输出四元数，归一化前还要处理零范数输出。本文的 PyTorch 算例按 $(w,x,y,z)$ 写常量，SciPy 的 as_quat 默认按 $(x,y,z,w)$ 返回。跨库传递前应显式对齐顺序。[SciPy 四元数约定](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.transform.Rotation.as_quat.html)
+单位四元数同样可以计算这个角。先按同一分量顺序、乘法约定构造相对四元数 $q_e=\hat q^{-1}\otimes q=(w,\mathbf v)$。最短旋转半角的正弦是 $s=\|\mathbf v\|$，余弦是 $c=|w|$，所以 $\theta=2\operatorname{atan2}(s,c)$。
+
+取绝对值使 $q_e$ 和 $-q_e$ 给出相同结果；直接对四元数四个分量求 MSE 会把这两个完全相同的姿态判成有误差。若网络输出四元数，归一化前还要处理零范数输出。本文的 PyTorch 算例按 $(w,x,y,z)$ 写常量，SciPy 的 as_quat 默认按 $(x,y,z,w)$ 返回。跨库传递前应显式对齐顺序。[SciPy 四元数约定](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.transform.Rotation.as_quat.html)
 
 **同样是 2°，换成 Huber 后会得多少分？** 开头用半平方算出了 2。现在把阈值设在 1°，分两段手算。
 
@@ -132,7 +137,11 @@ $$
 e_{\rm grasp}=\min\bigl(d(\hat R,R),\; d(\hat R,RS)\bigr).
 $$
 
+<div class="blog-experiment" id="try-grasp" tabindex="-1">
+
 {{< grasp-angle >}}
+
+</div>
 
 **为什么勾选后，连调整方向都反了？** 保持预测 179°、阈值 5°。只允许 0° 时，预测要往小调，导数是正的。允许互换后，最近的目标变成 180°，预测反而要往大调，导数变成负的。梯度下降总是沿着导数的反方向走。
 
@@ -140,7 +149,9 @@ $$
 
 ### 真正旋转工具时，该沿哪一根轴更新？
 
-上表只给出了斜率的大小。要确定三维空间里的方向，继续用 $E=\hat R^\top R$，把它写成绕单位轴 $\mathbf u$ 旋转 $\theta$。在预测工具的局部坐标中选一个单位方向 $\mathbf h$，让预测额外转过很小的角 $\varepsilon$，即右乘一个微小旋转。若 $0<\theta<\pi$，最短角对这一步的导数为 $-\mathbf u^\top\mathbf h$：沿误差轴朝目标转，角误差以相同速率减小；垂直于误差轴转，角误差的一阶变化为零。
+上表只给出了斜率的大小。要确定三维空间里的方向，继续用 $E=\hat R^\top R$，把它写成绕单位轴 $\mathbf u$ 旋转 $\theta$。
+
+在预测工具的局部坐标中选一个单位方向 $\mathbf h$，让预测额外转过很小的角 $\varepsilon$，即右乘一个微小旋转。若 $0<\theta<\pi$，最短角对这一步的导数为 $-\mathbf u^\top\mathbf h$：沿误差轴朝目标转，角误差以相同速率减小；垂直于误差轴转，角误差的一阶变化为零。
 
 因此角度 Huber 对这三个局部旋转自由度的梯度为
 
@@ -149,9 +160,13 @@ $$
 = -\min(\theta,\delta)\,\mathbf u.
 $$
 
-这条式子的负号对应“转动预测、固定目标”。可以用迹公式验证：将预测右乘微小旋转后，新的相对旋转为 $\exp(-\varepsilon[\mathbf h]_\times)E$。这里 $[\mathbf h]_\times\mathbf x=\mathbf h\times\mathbf x$。对相对旋转的迹求导，再代入相对矩阵迹与角度的余弦关系，就得到上述方向导数。在已经对齐处，角度 Huber 的梯度为零。[Solà 对局部与全局旋转扰动的推导](https://arxiv.org/abs/1711.02508)
+这条式子的负号对应“转动预测、固定目标”。可以用迹公式验证：将预测右乘微小旋转后，新的相对旋转为 $\exp(-\varepsilon[\mathbf h]_\times)E$。
 
-例如，预测工具已经绕**世界 z 轴**转了 90°，目标还要求它绕**自身 x 轴**再转 30°。此时工具 x 轴指向世界 y 轴。取 $\delta=5^\circ$（计算时转弧度），局部梯度为 $(-0.0873,0,0)$；若更新约定是在世界系左乘微小旋转，对应的世界梯度为 $\hat R\mathbf g_{\rm tool}=(0,-0.0873,0)$。两种写法的损失和下降方向在物理上相同。四元数网络的四个输出分量还经过归一化和参数化的链式求导，直接取其中三个分量会改变梯度的含义。[跳到 PyTorch 批量实现](#pytorch-实作一批四元数怎样反传)
+这里 $[\mathbf h]_\times\mathbf x=\mathbf h\times\mathbf x$。对相对旋转的迹求导，再代入相对矩阵迹与角度的余弦关系，就得到上述方向导数。在已经对齐处，角度 Huber 的梯度为零。[Solà 对局部与全局旋转扰动的推导](https://arxiv.org/abs/1711.02508)
+
+例如，预测工具已经绕**世界 z 轴**转了 90°，目标还要求它绕**自身 x 轴**再转 30°。此时工具 x 轴指向世界 y 轴。取 $\delta=5^\circ$（计算时转弧度），局部梯度为 $(-0.0873,0,0)$；若更新约定是在世界系左乘微小旋转，对应的世界梯度为 $\hat R\mathbf g_{\rm tool}=(0,-0.0873,0)$。
+
+两种写法的损失和下降方向在物理上相同。四元数网络的四个输出分量还经过归一化和参数化的链式求导，直接取其中三个分量会改变梯度的含义。[跳到 PyTorch 批量实现](#pytorch-实作一批四元数怎样反传)
 
 ## 从单个误差到一次反向传播
 
@@ -187,7 +202,9 @@ $$
 - 让残差从 10 增到 11，损失从 18 增到 20。对残差求导，得到 +2。
 - 保持读数 30 不动，让预测从 20 增到 21。残差从 10 降到 9，损失从 18 降到 16。对预测求导，得到 −2。
 
-一般地，对残差的导数是 $\psi(r)=\operatorname{clip}(r,-\delta,\delta)$。这里的 clip 表示把超出范围的数收回到最近的边界。由于残差等于读数减预测，对预测的导数要翻转符号，即 $\partial L/\partial\hat y=-\psi(r)$。在阈值处，两段的高度和斜率都接得上，二阶导数从 1 跳到 0。[SciPy 的 Huber 定义](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.huber.html) · [Huber 的原始论文](https://doi.org/10.1214/aoms/1177703732)
+一般地，对残差的导数是 $\psi(r)=\operatorname{clip}(r,-\delta,\delta)$。这里的 clip 表示把超出范围的数收回到最近的边界。
+
+由于残差等于读数减预测，对预测的导数要翻转符号，即 $\partial L/\partial\hat y=-\psi(r)$。在阈值处，两段的高度和斜率都接得上，二阶导数从 1 跳到 0。[SciPy 的 Huber 定义](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.huber.html) · [Huber 的原始论文](https://doi.org/10.1214/aoms/1177703732)
 
 **把三个样本放进同一批。** 仍取 $\delta=2$。分别对下表的平方、绝对值、Huber 三列取平均，就得到 MSE、MAE 和平均 Huber 损失。平方项对残差的导数为 $2r$，绝对值项在非零处为 $\operatorname{sign}(r)$，在零处可取次梯度零。
 
@@ -197,7 +214,7 @@ $$
 | 2 | 4 | 2 | 2 | −2 |
 | 10 | 100 | 10 | 18 | −2 |
 
-MSE 为 35，MAE 为 $13/3$，Huber 均值为 $(0.5+2+18)/3=20.5/3$。取平均时，最后一列也要逐项除以 3，得到三个预测值各自的梯度 $(1/3,-2/3,-2/3)$。
+MSE 为 35，MAE 为 $13/3$，三项 Huber 损失之和为 0.5 + 2 + 18 = 20.5，均值为 $20.5/3$。取平均时，最后一列也要逐项除以 3。按表中顺序，三个预测值的梯度分别为 $1/3$、$-2/3$ 和 $-2/3$。
 
 最后一个误差从 10 增到 100 时，Huber 值仍会从 18 增到 198，但它对预测的梯度保持为 $-2/3$。
 
@@ -217,7 +234,9 @@ loss.backward()
 torch.testing.assert_close(pred.grad, torch.tensor([1., -2., -2.]) / 3)
 ```
 
-**先检查预测和标签是否逐项配对。** 假设两个预测为 0 和 10，标签也恰好是 0 和 10，但预测形状为 `(2, 1)`，标签形状为 `(2,)`。广播做减法时，每个预测都会与两个标签比较，四个绝对误差变成 0、10、10、0。阈值取 2，均值便从应有的 0 变成了 9。单输出回归可以给标签加最后一维，再检查 `pred.shape == target.shape`。批量大小为 1 时也应保留样本轴。
+**先检查预测和标签是否逐项配对。** 假设两个预测为 0 和 10，标签也恰好是 0 和 10，但预测形状为 `(2, 1)`，标签形状为 `(2,)`。广播做减法时，每个预测都会与两个标签比较，四个绝对误差变成 0、10、10、0。
+
+阈值取 2，均值便从应有的 0 变成了 9。单输出回归可以给标签加最后一维，再检查 `pred.shape == target.shape`。批量大小为 1 时也应保留样本轴。
 
 对形状为 $(B,T,D)$ 的张量，默认均值的分母是 $BTD$。如果序列有补齐位置，先挑出有效元素再求均值；整批都无效时跳过该次更新。若每条轨迹应占相同权重，就先在每条有效轨迹内部求均值，再平均轨迹。例如短轨迹只有一帧，损失为 4；长轨迹的三帧损失都是 0。按帧平均是 1，按轨迹平均是 2。训练日志应记录使用的分母。[PyTorch HuberLoss](https://docs.pytorch.org/docs/stable/generated/torch.nn.HuberLoss.html)
 
@@ -245,7 +264,9 @@ torch.testing.assert_close(pred.grad, torch.tensor([1., -2., -2.]) / 3)
 
 **怎样比较候选阈值？** 同一个 10 mm 误差，阈值为 2 mm 时损失是 18，改为 1 mm 就变成 9.5。仅看训练损失会误以为第二个模型更好。应让各个模型在同一批验证样本上预测，再用毫米比较典型误差和最差情况。[下文用五次读数演算这个选择过程。](#用哪一组数据选阈值)
 
-PyTorch 的 Smooth L1 在 $\beta=\delta>0$ 时等于 $H_\delta/\delta$。取 $r=10$、$\beta=\delta=2$，Huber 为 18，Smooth L1 为 9，外段斜率分别为 2 和 1。只有阈值为 1 时两者数值完全一致。scikit-learn 的 HuberRegressor 还同时拟合回归系数、截距和尺度，其 epsilon 作用于按尺度归一化的残差，模型也带有系数正则项。[SmoothL1Loss](https://docs.pytorch.org/docs/stable/generated/torch.nn.SmoothL1Loss.html) · [HuberRegressor](https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.HuberRegressor.html)
+PyTorch 的 Smooth L1 在 $\beta=\delta>0$ 时等于 $H_\delta/\delta$。取 $r=10$、$\beta=\delta=2$，Huber 为 18，Smooth L1 为 9，外段斜率分别为 2 和 1。只有阈值为 1 时两者数值完全一致。
+
+scikit-learn 的 HuberRegressor 还同时拟合回归系数、截距和尺度，其 epsilon 作用于按尺度归一化的残差，模型也带有系数正则项。[SmoothL1Loss](https://docs.pytorch.org/docs/stable/generated/torch.nn.SmoothL1Loss.html) · [HuberRegressor](https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.HuberRegressor.html)
 
 ## 用导数选择鲁棒损失
 
@@ -272,7 +293,11 @@ PyTorch 的 Smooth L1 在 $\beta=\delta>0$ 时等于 $H_\delta/\delta$。取 $r=
 | Welsch | 约 0.00037 | 约 20.000037 mm |
 | Tukey 双权 | 0 | 20.000 mm |
 
+<div class="blog-experiment" id="try-penalty" tabindex="-1">
+
 {{< loss-step >}}
+
+</div>
 
 拿 Cauchy 验算。它在单位尺度下的导数是 $r/(1+r^2)$。代入 3，得到 3 ÷ (1 + 9) = 0.3。于是预测增加 0.1 × 0.3 = 0.03 mm。若读数继续跳到 30 mm，残差变成 10，导数反而降到 10 ÷ 101 ≈ 0.099，预测只增加约 0.01 mm。
 
@@ -293,6 +318,7 @@ PyTorch 的 Smooth L1 在 $\beta=\delta>0$ 时等于 $H_\delta/\delta$。取 $r=
 | Cauchy | $(c^2/2)\log(1+u^2)$ | $r/(1+u^2)$ |
 | Welsch | $(c^2/2)(1-e^{-u^2})$ | $r e^{-u^2}$ |
 | Tukey 双权 | 内段 $c^2[1-(1-u^2)^3]/6$，其余 $c^2/6$ | $\lvert u\rvert<1$ 时为 $r(1-u^2)^2$，其余为零 |
+{.table-readable}
 
 Pseudo-Huber 和 Log-Cosh 在原点附近都近似半平方，远处的斜率幅值趋近 $c$。两者对残差是凸函数，但这不能保证神经网络的训练目标也对权重凸。Charbonnier 的常见写法与 Pseudo-Huber 可能相差尺度或常数，比较实现时先核对小误差附近的曲率。[Barron 对常见鲁棒罚函数的统一推导](https://openaccess.thecvf.com/content_CVPR_2019/papers/Barron_A_General_and_Adaptive_Robust_Loss_Function_CVPR_2019_paper.pdf)
 
@@ -304,7 +330,7 @@ Pseudo-Huber 和 Log-Cosh 在原点附近都近似半平方，远处的斜率幅
 
 把这两种情况写在一起，就是 $L_\tau(r)=\max(\tau r,(\tau-1)r)$，其中 $0<\tau<1$。取 $\tau=0.5$ 时，两边每毫米都扣 0.5 分，损失恰好是绝对误差的一半。接下来看看改变这个比例，为什么会让同一组读数得到不同的预测。
 
-### 同一组开度读数，四种损失各会预测多少？
+### 同一组开度读数，四种损失各会预测多少？ {data-short-id="opening-outlier"}
 
 夹爪固定不动，传感器读了五次。如果只能报一个数，报多少才能让五次损失之和最小？
 
@@ -342,7 +368,9 @@ Huber 的 1 mm 也可以直接解出来。在 $0\le a\le2$ 内，三个零各贡
 
 仍用 0、0、0、2、18 mm，从 $a=0$ 起步，第一次权重是 1、1、1、1、1/9。加权均值为 $4/(4+1/9)=36/37$ mm，一步便接近上一节算出的 1 mm。最后一个读数仍然参与计算，但它的权重会随误差增大而减小。
 
-这也能查出一种自动求导错误。取 $r=10,\delta=2$，当前权重 $w=0.2$。固定 $w$ 时，对 $wr^2/2$ 求导得到 $wr=2$，与 Huber 梯度相同。若把 $w=2/|r|$ 也放进同一次反传，乘积在正半轴外段化成 $r$，导数就只剩 1。用神经网络直接训练时，可以调用 Huber 原函数；实现 IRLS 子问题时，应把这一轮的权重固定下来。两种写法能在当前点给出同样的一阶导数，各自记录的目标函数值可以不同。
+这也能查出一种自动求导错误。取 $r=10,\delta=2$，当前权重 $w=0.2$。固定 $w$ 时，对 $wr^2/2$ 求导得到 $wr=2$，与 Huber 梯度相同。若把 $w=2/|r|$ 也放进同一次反传，乘积在正半轴外段化成 $r$，导数就只剩 1。
+
+用神经网络直接训练时，可以调用 Huber 原函数；实现 IRLS 子问题时，应把这一轮的权重固定下来。两种写法能在当前点给出同样的一阶导数，各自记录的目标函数值可以不同。
 
 ### 用哪一组数据选阈值？
 
@@ -408,7 +436,7 @@ $$
 
 实际记录至少保留位置误差（毫米）、角误差（度）以及各项进入线性区的比例。这样一次总损失下降时，还能分辨究竟是夹爪更接近目标，还是朝向变准了。
 
-### 同一个 Huber 残差块，怎样在 PyTorch 和 Ceres 中对齐？
+### 同一个 Huber 残差块，怎样在 PyTorch 和 Ceres 中对齐？ {data-short-id="residual-groups"}
 
 假设图像上有一个标记点，预测位置向右偏了 3 个像素，向下偏了 4 个像素。你在 PyTorch 里看到损失是 10，同事在 Ceres 里看到 8，调试时又打印出一个 16。**先别改阈值，这三个数都有出处。**
 
@@ -531,20 +559,62 @@ torch.testing.assert_close(
 
 一帧抓取图像可以有几种标签：开度是多少、开度测量有多可靠、物体属于哪一类、物体框在哪里。同一次前向传播可以输出这几项，每个输出所需的信息不同。
 
-**带不确定性的开度**。若模型同时输出均值 $\mu$ 和方差 $v>0$，高斯负对数似然去掉常数后为 $(\log v+(y-\mu)^2/v)/2$。固定残差为 2，预测方差为 1 时损失为 2；改为 4 时损失约为 1.193。继续增大方差，$\log v$ 项会逐渐抬高代价。这个例子说明遮挡样本可以有较宽的预测分布；判断方差是否可信，还要在留出数据上检查预测区间的覆盖率。[PyTorch GaussianNLLLoss](https://docs.pytorch.org/docs/stable/generated/torch.nn.GaussianNLLLoss.html)
+**带不确定性的开度**。若模型同时输出均值 $\mu$ 和方差 $v>0$，高斯负对数似然去掉常数后为 $(\log v+(y-\mu)^2/v)/2$。固定残差为 2，预测方差为 1 时损失为 2；改为 4 时损失约为 1.193。继续增大方差，$\log v$ 项会逐渐抬高代价。
 
-**物体类别**。互斥类别用交叉熵时，单个硬标签的损失为 $-\log p_t$，其中 $p_t$ 是模型赋给真实类别的概率。PyTorch 的 CrossEntropyLoss 接收原始 logits，内部完成归一化。若密集检测中已经分对的背景框占多数，Focal Loss 再乘 $(1-p_t)^\gamma$。省略类别权重、取 $\gamma=2$，当 $p_t=0.9$ 时，交叉熵约 0.105，调制后约 0.00105；当 $p_t=0.1$ 时，对应值约 2.303 和 1.865。困难样本保留了较多权重，错误标签也可能因此持续影响训练。[PyTorch CrossEntropyLoss](https://docs.pytorch.org/docs/stable/generated/torch.nn.CrossEntropyLoss.html) · [Lin 等人的 Focal Loss 论文](https://arxiv.org/abs/1708.02002)
+这个例子说明遮挡样本可以有较宽的预测分布；判断方差是否可信，还要在留出数据上检查预测区间的覆盖率。[PyTorch GaussianNLLLoss](https://docs.pytorch.org/docs/stable/generated/torch.nn.GaussianNLLLoss.html)
 
-**物体框的位置**。两个单位正方形纵向对齐，横向边缘相距 1。此时交集为零，预测框向目标移动半个单位后仍无交集，两次 IoU 损失都是 1。GIoU 还计算最小轴对齐外接框中未被两框覆盖的面积占比：移动前为 $1/3$，移动后为 $0.5/2.5$。因此 $1-\mathrm{GIoU}$ 从 $4/3$ 降至 1.2，能区分这两次定位。这个选择与姿态一样，先取决于任务中怎样的变化算作改善。[GIoU 作者的几何演示](https://giou.stanford.edu/)
+**物体类别**。互斥类别用交叉熵时，单个硬标签的损失为 $-\log p_t$，其中 $p_t$ 是模型赋给真实类别的概率。PyTorch 的 CrossEntropyLoss 接收原始 logits，内部完成归一化。若密集检测中已经分对的背景框占多数，Focal Loss 再乘 $(1-p_t)^\gamma$。
+
+省略类别权重、取 $\gamma=2$，当 $p_t=0.9$ 时，交叉熵约 0.105，调制后约 0.00105；当 $p_t=0.1$ 时，对应值约 2.303 和 1.865。困难样本保留了较多权重，错误标签也可能因此持续影响训练。[PyTorch CrossEntropyLoss](https://docs.pytorch.org/docs/stable/generated/torch.nn.CrossEntropyLoss.html) · [Lin 等人的 Focal Loss 论文](https://arxiv.org/abs/1708.02002)
+
+**物体框的位置**。两个单位正方形纵向对齐，横向边缘相距 1。此时交集为零，预测框向目标移动半个单位后仍无交集，两次 IoU 损失都是 1。GIoU 还计算最小轴对齐外接框中未被两框覆盖的面积占比：移动前为 $1/3$，移动后为 $0.5/2.5$。
+
+因此 $1-\mathrm{GIoU}$ 从 $4/3$ 降至 1.2，能区分这两次定位。这个选择与姿态一样，先取决于任务中怎样的变化算作改善。[GIoU 作者的几何演示](https://giou.stanford.edu/)
 
 同样是检测头，训练目标也有版本差别。Fast R-CNN 对前景候选框的四个参数分别计算 Smooth L1。本站分析的 Ultralytics 8.4.202 中，YOLO11 的检测框同时使用 CIoU 与边距分布回归。读训练日志时，先确认模型版本和监督的是哪种坐标。[Fast R-CNN 论文第 2.3 节](https://arxiv.org/pdf/1504.08083) · [YOLO 框损失的源码与算例](../ultralytics/#loss)
 
+## 同一组读数从米改成毫米，Huber 阈值也要改吗？ {#worked-case}
+
+设残差为 0.02 m，Huber 阈值为 0.01 m，样本落在线性段。改用毫米后，残差为 20 mm，等价阈值应为 10 mm。若沿用数值 0.01，转折点就被缩到了原物理尺度的千分之一。
+
+按二次段取半平方的标准 Huber 定义，前一种写法损失为 0.00015 m²，换算后是 150 mm²。两者对应同一误差。若还要与角度损失相加，记得同步调整权重，否则长度项在总目标里的比重会改变。
+
 ## 阅读自测与验收
 
-**同轴读数从 179° 到 −179°，最短角是多少？** 绕过角度分支边界只需 2°。先形成相对旋转，再把弧度角送入损失。
+<details class="blog-question">
+<summary>1. 同轴读数从 179° 到 −179°，最短角是多少？</summary>
 
-**预测与标签的四元数恰好互为相反数，角误差是多少？** 两者对应同一个旋转，角误差为零。交换夹指是否等效，还需要任务本身具有相应的对称性。
+两个方向各距 180° 的分支边界 1°，最短角是 2°。换成弧度约为 0.03491。先求相对旋转，再把角度与损失阈值换到同一单位。
 
-**只把第五次开度读数从 18 mm 改到 180 mm，哪种预测保持在 1 mm？** 阈值为 2 mm 的 Huber 拟合保持在 1 mm，两次计算中最后一个残差的导数都已封顶。
+[回看相对旋转和最短角](#自由旋转的最短角)
 
-**同一个像素点的横纵偏差为 3 和 4，阈值为 2，日志里的 8 与 10 怎样核对？** 对整点的长度 5 算 Huber 得 8，对两个坐标分别算再相加得 10。随后还要确认批次使用求和还是均值。
+</details>
+
+<details class="blog-question">
+<summary>2. 预测与标签的四元数恰好互为相反数，角误差是多少？</summary>
+
+单位四元数 q 与 −q 表示同一旋转，角误差为零。交换两根夹指通常还包含一次真实旋转，只有在任务也承认这种对称性时才能视作等效。
+
+[回看相对旋转和最短角](#自由旋转的最短角)
+
+</details>
+
+<details class="blog-question">
+<summary>3. 只把第五次开度读数从 18 mm 改到 180 mm，哪种预测保持在 1 mm？</summary>
+
+阈值为 2 mm 的 Huber 拟合保持在 1 mm。在这个预测点，第五个残差的绝对值从 17 mm 增到 179 mm，两次都超过阈值且符号相同。它对梯度的贡献因此相同，损失值仍会增加。
+
+[回看改变一个离群读数](#opening-outlier)
+
+</details>
+
+<details class="blog-question">
+<summary>4. 同一个像素点的横纵偏差为 3 和 4，阈值为 2，日志里的 8 与 10 怎样核对？</summary>
+
+把两轴作为一个向量时，长度为 5，Huber 损失是 `2 × (5 − 1) = 8`。逐轴处理则得到 `2 × (3 − 1) + 2 × (4 − 1) = 10`。接下来再核对整批样本是求和还是取均值。
+
+[回看二维残差的分组](#residual-groups)
+
+</details>
+
+**动手验收** 在交互示例里改变角度、对称性与阈值，记录最短角、损失和导数。用同一个二维像素残差复算整点与逐轴损失，再从训练日志核对单位、分组和归约方式。

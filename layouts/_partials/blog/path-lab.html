@@ -1,0 +1,83 @@
+{{- $type := .type -}}
+{{- $cube := eq $type "cube" -}}
+{{- if not (in (slice "cube" "disk") $type) }}{{ errorf "Unknown path experiment %q" $type }}{{ end -}}
+{{- $id := printf "path-lab-%d" .Ordinal -}}
+{{- $nodes := slice (slice 111 275 "000") (slice 264 237 "100") (slice 39 164 "010")
+    (slice 192 126 "110") (slice 111 173 "001") (slice 264 135 "101")
+    (slice 39 62 "011") (slice 192 24 "111") -}}
+<section class="path-lab" data-path-lab="{{ $type }}" aria-labelledby="{{ $id }}-title">
+  <p class="path-lab__title" id="{{ $id }}-title"><strong>{{ if $cube }}从 000 到 111，最短路有多长？{{ else }}半径增加 1 cm，哪条路还能走？{{ end }}</strong></p>
+  <p class="path-lab__note">
+    {{- if $cube -}}
+      三位数字依次表示 x、y、z 坐标。粗线标出一条最短路，叉号表示障碍。每格边长 5&nbsp;cm。
+    {{- else -}}
+      从 A 到 C，虚线是候选路，粗实线是保留的路。内圆是障碍物，外圈计入了圆盘半径。接触边界也算碰撞。
+    {{- end -}}
+  </p>
+  <div class="path-lab__stage">
+    <div class="path-lab__diagram">
+    {{- if $cube }}
+      <svg viewBox="0 0 306 300" aria-hidden="true" focusable="false">
+        <path class="path-lab__grid" d="M111 275L264 237 192 126 39 164Z M111 173L264 135 192 24 39 62Z M111 275V173 M264 237V135 M192 126V24 M39 164V62"/>
+        <polyline data-route points="111,275 39,62 192,24"/>
+        {{- range $index, $node := $nodes }}
+        <g data-node="{{ $index }}" transform="translate({{ index $node 0 }} {{ index $node 1 }})"
+            {{ if in (slice 0 6 7) $index }}data-used=""{{ end }}{{ if eq $index 1 }}data-blocked=""{{ end }}>
+          <rect x="-22" y="-13" width="44" height="26" rx="6"/>
+          <text y="5.5">{{ index $node 2 }}</text>
+          <path class="path-lab__cross" d="M-7 -31L7 -17M-7 -17L7 -31"/>
+        </g>
+        {{- end }}
+      </svg>
+    {{- else }}
+      <svg viewBox="0 0 320 290" aria-hidden="true" focusable="false">
+        <circle data-limit cx="160" cy="155" r="71.5"/>
+        <circle class="path-lab__obstacle" cx="160" cy="155" r="52"/>
+        <path class="path-lab__candidate" d="M30 90L160 25 290 90Z"/>
+        <polyline data-route points="30,90 160,25 290,90"/>
+        <g class="path-lab__markers">
+          <circle cx="30" cy="90" r="5"/><circle cx="160" cy="25" r="5"/><circle cx="290" cy="90" r="5"/>
+        </g>
+        <text x="14" y="96">A</text><text x="160" y="16">B</text><text x="306" y="96">C</text>
+        <text x="160" y="161">40 cm</text>
+        <path class="path-lab__scale" d="M12 264v10m0-5h65m0-5v10"/>
+        <text x="44.5" y="257">50 cm</text>
+      </svg>
+    {{- end }}
+    </div>
+    <div class="path-lab__controls" hidden>
+    {{- if $cube }}
+      <fieldset><legend>允许的走法</legend>
+        <label><input type="radio" name="{{ $id }}-steps" value="6">6 邻接</label>
+        <label><input type="radio" name="{{ $id }}-steps" value="26" checked>26 邻接</label>
+      </fieldset>
+      <fieldset class="path-lab__cells"><legend>勾选要占用的格子</legend>
+        {{- range $index := (slice 1 2 4 3 5 6) }}
+        <label><input type="checkbox" value="{{ $index }}" data-cell="{{ index (index $nodes $index) 2 }}" {{ if eq $index 1 }}checked{{ end }}>{{ index (index $nodes $index) 2 }}</label>
+        {{- end }}
+      </fieldset>
+      <div class="path-lab__actions">
+        <button type="button" data-preset="clear">清空障碍</button>
+        <button type="button" data-preset="trapped">封住起点</button>
+        <button type="button" data-preset="default">恢复示例</button>
+      </div>
+    {{- else }}
+      <label class="path-lab__radius">圆盘半径 <strong data-radius aria-hidden="true">15 cm</strong>
+        <input type="range" data-name="radius" min="0" max="55" step="1" value="15" aria-valuetext="15 厘米">
+      </label>
+      <div class="path-lab__actions" role="group" aria-label="选择圆盘半径">
+        {{- range slice 9 10 15 50 }}
+          <button type="button" data-preset="{{ . }}">{{ . }} cm</button>
+        {{- end }}
+      </div>
+      <p class="path-lab__note">先比较 9 和 10 cm，再试 50 cm。后退到 49 cm 时，折线还有余量吗？</p>
+    {{- end }}
+    </div>
+  </div>
+  <div class="path-lab__result" role="status" aria-atomic="true">
+    <p data-settings>{{ if $cube }}26 邻接，障碍格 100。{{ else }}圆盘半径 15 cm，膨胀后半径 55 cm。{{ end }}</p>
+    <p><strong data-conclusion>{{ if $cube }}000 → 011 → 111，2 步，共 12.07 cm。{{ else }}保留折点 B，路线长 223.61 cm。{{ end }}</strong></p>
+    <p data-detail>{{ if $cube }}体对角线擦到障碍格。绕行比空地图直连多 3.41 cm。{{ else }}直连余量 −5 cm，折线余量 +34.44 cm。{{ end }}</p>
+  </div>
+  {{ if not .offline }}{{ partial "blog/lab-share.html" . }}{{ end }}
+</section>

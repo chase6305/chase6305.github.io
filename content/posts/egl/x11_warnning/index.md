@@ -1,7 +1,7 @@
 ---
-title: "libEGL warning: FIXME: egl/x11 doesn‘t support front buffer rendering 解决方法"
+title: "如何排查 EGL/X11 的前缓冲渲染警告"
 date: 2025-02-27
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["EGL", "X11", "Linux"]
 categories: ["系统与工具"]
@@ -14,17 +14,23 @@ comments: false
 description: "按日志、显示会话、渲染后端与动态库来源定位 EGL/X11 警告，区分日志抑制和真正修复。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "Linux 图形环境与共享库"
-reading_focus: "先确认程序与渲染是否失败，再决定是否需要调整日志级别。"
+reading_focus: "分别检查渲染结果和日志级别，确认画面异常的原因。"
 related_posts:
   - "/posts/xcb/post_2"
   - "/posts/nvidia/no_devices"
 ---
 
-`libEGL warning: FIXME: egl/x11 doesn't support front buffer rendering` 是 EGL 实现报告的前缓冲渲染警告。先判断程序是否仍正确出图，以及实际使用的 EGL 驱动和窗口后端，再决定是否调整配置。
+终端跳出一行 EGL 警告，窗口里的画面却还能动。要不要处理这条警告？先看画面是否正确，再确认实际使用的驱动与窗口后端。
+
+<!-- reading-guide -->
+
+这条警告的原文是 `libEGL warning: FIXME: egl/x11 doesn't support front buffer rendering`，说的是当前 EGL 实现对前缓冲渲染的支持。
 
 ## 1. 区分警告与功能故障
 
-如果窗口和渲染结果正常，日志本身不等于程序失败。如果出现黑屏、崩溃或无法创建上下文，应保留完整日志，检查 X11/Wayland 会话、显卡驱动及动态库加载路径。
+先用同一场景复查窗口能否创建、画面是否完整、刷新是否正常。三项都正常时，这条日志本身不足以判断程序失败。
+
+如果出现黑屏、崩溃或上下文创建失败，保留从启动到故障发生时的完整日志，再检查 X11 或 Wayland 会话、显卡驱动和动态库加载路径。
 
 ```bash
 printenv DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE
@@ -66,20 +72,68 @@ LD_DEBUG=libs python app.py
 验收应包括上下文创建、窗口显示、图像内容和程序退出。不要仅以“警告消失”作为修复成功的标准。
 
 
+## 警告消失了，画面也恢复了吗？ {#worked-case}
+
+给同一场景安排两次离屏渲染，固定相机和输入，只改日志级别。每次记录上下文创建结果、返回状态和一块已知有颜色的区域。只检查是否生成图片，会把全黑的输出也算进去。
+
+假设两次都能创建上下文，但目标区域都只有背景色，第二次控制台安静了。能确定的变化只有日志量。接着查实际渲染后端、场景是否入镜及读回时机，把它们与警告分开验证。
+
+### 把“画面正常”变成 3,072 次像素比较 {#readback}
+
+下载 [egl_probe.cpp](egl_probe.cpp)。它用 EGL 建立一个 64 × 48 的离屏像素缓冲区（pbuffer），用 OpenGL ES 2 把全图清成蓝色，再只清除中心 32 × 24 区域为红色。读回时逐个比较位置与 RGBA 四个通道，哪怕红色区域平移一个像素、两种颜色的总数都不变，也会报告错误。
+
+在支持无显示平台的 Mesa 环境里，需要 C++17、`pkg-config`、EGL 和 GLESv2 开发文件。下面在新目录中编译，日志不会覆盖上次记录。
+
+```bash
+(
+    set -e
+    dir=$(mktemp -d ./egl-run.XXXXXX)
+    echo "$dir"
+    c++ -std=c++17 -Wall -Wextra egl_probe.cpp \
+        $(pkg-config --cflags --libs egl glesv2) -o "$dir/egl_probe"
+    cd "$dir"
+    export LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless
+    for level in debug fatal; do
+        export EGL_LOG_LEVEL="$level"
+        ./egl_probe 2>"$level.log"
+        status=0
+        ./egl_probe --skip-patch 2>"$level-empty.log" || status=$?
+        echo "negative control exit=$status"
+        test "$status" = 2
+        wc -l "$level.log" "$level-empty.log"
+    done
+)
+```
+
+`--skip-patch` 刻意跳过中心的红色区域。退出码 0 表示颜色和位置全部符合预期，2 表示成功读回但像素不符。若是 1，先检查报错的 EGL 或 GLES 阶段。
+
+| 本次 Mesa 软件渲染结果 | 红色像素 | 蓝色像素 | 错位或颜色不符 | 退出码 |
+| --- | --- | --- | --- | --- |
+| 完整绘制 | 768 | 2,304 | 0 | 0 |
+| 跳过色块 | 0 | 3,072 | 768 | 2 |
+
+本次使用 EGL 1.5 和 llvmpipe 分别测试了无显示平台与 Xvfb 下的 X11 平台。前者每轮调试日志有 98 行，后者有 58 行。改成 `fatal` 后，两边日志都变成 0 行，表里的数字完全不变。再让 X11 进程失去显示连接，程序在 `eglInitialize` 提前退出，根本没有到达读回阶段。
+
+这些行数只描述这次运行。实验没有使用窗口前缓冲、交换缓冲或物理显卡，不能靠它复现或排除标题中的 X11 警告。回到原应用时，还要用同一会话检查真实窗口的内容与刷新。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 两个进程都打印同一条 EGL 警告，一个窗口正常，另一个却是黑屏。能把黑屏直接归因于警告吗？</summary>
 
-1. 区分日志警告与实际窗口/渲染失败，记录所用平台、DISPLAY 和驱动；不要因出现一个 EGL 字样就修改整套显示环境。
-2. 在应用真正运行的会话中测试，确认硬件渲染或所需离屏后端可用；把输出重定向隐藏只会隐藏症状。
+这条警告在正常进程中同样出现。分别记录平台后端、显示会话、驱动与实际渲染器，比较上下文创建是否成功，再看最小场景的实际像素输出，才能缩小差异出现的位置。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 先记录完整日志、平台后端、显示会话和驱动，再检查实际窗口或离屏输出。若目标功能正常，警告本身不能说明渲染失败；若功能异常，应沿上下文创建和后端选择定位。
-
-2. 在应用实际会话创建最小渲染结果并确认使用的 renderer 或离屏后端。隐藏标准错误不会修复问题；仅远程终端正常也不能替代桌面或服务入口的验证。
+[回看日志、后端和画面的对照方法](#一次诊断要留下哪三种结果)
 
 </details>
 
-**通过条件：** 得到预期窗口或离屏图像，后端与运行会话可说明；是否修复以实际输出判定，保留仍存在的警告。
+<details class="blog-question">
+<summary>2. 把日志等级调低后警告消失，应该用什么结果确认问题已经处理？</summary>
+
+在应用真正运行的会话里重现原任务。窗口程序要检查画面与刷新，离屏程序要核对生成图像和所选后端。日志等级只改变可见消息，不能证明原来的绘制路径恢复了。
+
+[回看修复后的复测步骤](#4-根据证据修复并复测)
+
+</details>
+
+**动手验收** 保留同一场景调整前后的图像、后端和日志，注明显示会话与驱动。把仍存在的警告和可观察到的功能异常分开记录。

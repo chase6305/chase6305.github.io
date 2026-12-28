@@ -1,20 +1,20 @@
 ---
 title: "NVIDIA Video to Data 详解：从人类视频到机器人仿真、强化学习与 GR00T 数据"
 date: 2026-10-15
-lastmod: 2026-11-24
+lastmod: 2026-12-15
 draft: false
 tags: ["Video to Data", "CHORD", "Robot Learning", "Egocentric", "3D Vision", "Isaac Lab", "Reinforcement Learning", "VLA", "Motion Retargeting"]
 categories: ["人工智能"]
 authors: ["chase"]
-summary: "沿源码拆解 NVIDIA Video to Data 的视频检索、三维重建、动作重定向、接触引导强化学习和 GR00T N1.7 数据链路，给出纸巾盒示例的运行步骤、数据接口、验收标准与适用边界。"
-description: "沿源码拆解 NVIDIA Video to Data 的视频检索、三维重建、动作重定向、接触引导强化学习和 GR00T N1.7 数据链路，给出纸巾盒示例的运行步骤、数据接口、验收标准与适用边界。"
+summary: "跟着纸巾盒案例跑通 NVIDIA Video to Data 的数据流程，逐步检查三维重建、动作重定向和接触引导训练的输出。"
+description: "跟着纸巾盒案例跑通 NVIDIA Video to Data 的数据流程，逐步检查三维重建、动作重定向和接触引导训练的输出。"
 contentLanguage: "zh-CN"
 math: true
 toc: true
 images: ["assets/video-to-data-pipeline.webp"]
 imageZoom: true
-reading_prerequisites: "三维坐标变换、逆运动学、模仿学习与强化学习的基本概念；不要求熟悉全部视觉模型"
-reading_focus: "按每阶段的输入、输出和验收条件阅读，重点区分人类运动、机器人参考轨迹、物理策略和策略训练数据。"
+reading_prerequisites: "三维变换、逆运动学、模仿学习和强化学习基础。"
+reading_focus: "从视频追到训练窗口，按原始片段检查训练集与验证集是否重叠。"
 related_posts:
   - "/posts/ai/stable-hand"
   - "/posts/ai/vla-world-model-data"
@@ -23,6 +23,8 @@ related_posts:
 ---
 
 人类拍下一段“拿起纸巾盒，再放回桌面”的视频，机器人能从中学到什么？视频记录了外观和运动，却没有直接给出机器人关节指令、物体质量、接触力，也没有保证这个动作适合另一种手掌、臂长和关节布局。
+
+<!-- reading-guide -->
 
 [NVIDIA Isaac Video to Data](https://github.com/nvidia-isaac/video_to_data)，简称 **V2D**，围绕这些缺口构建了一条数据生产链：先从视频恢复场景与人体运动，再把运动映射到机器人，在物理仿真中训练可执行的专家策略，最后采集机器人示范，供视觉语言动作模型训练使用。它的价值在于把感知、几何、机器人学与策略学习之间的接口做成可检查的工程流程。
 
@@ -69,7 +71,7 @@ related_posts:
 
 两者解决的是不同的信息需求：一张手靠近杯子的图片，未必能说明后面发生了“拿起”；一个动作文字描述，也未必包含所有外观细节。检索 Agent 会结合图搜索与帧搜索，必要时逐级放宽动作或对象条件，再综合结果。[入库模块说明](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/video_ingestion_agent/README.md)
 
-### 2.2 verify/refine 是可用能力，不是默认已开启
+### 2.2 verify/refine 是可用能力，不是默认已开启 {data-short-id="section-2-2"}
 
 LangGraph 编排的入库流程可以概括为：动作切分，检查片段是否符合动作描述，必要时重新细化，提取实体关系，生成帧嵌入，再写库和输出报告。
 
@@ -100,7 +102,9 @@ python scripts/run_retrieval.py "Find clips where someone picks up a box" \
   -d outputs/ -c configs/retrieval.yaml
 ```
 
-这里按默认配置使用 `outputs/` 数据库目录。`-o` 指定的运行报告目录与数据库目录不是同一个概念，改路径时要同时检查配置。`GIT_LFS_SKIP_SMUDGE=1` 用于避开该版本服务依赖中的 LFS checkout 问题；项目本身需要的视频和机器人资产仍须另外拉取。模型服务不再使用时，可用 `python scripts/serve.py --stop` 释放对应 GPU 资源。[服务管理脚本](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/video_ingestion_agent/scripts/serve.py)
+这里按默认配置使用 `outputs/` 数据库目录。`-o` 指定的运行报告目录与数据库目录不是同一个概念，改路径时要同时检查配置。
+
+`GIT_LFS_SKIP_SMUDGE=1` 用于避开该版本服务依赖中的 LFS checkout 问题；项目本身需要的视频和机器人资产仍须另外拉取。模型服务不再使用时，可用 `python scripts/serve.py --stop` 释放对应 GPU 资源。[服务管理脚本](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/video_ingestion_agent/scripts/serve.py)
 
 检索返回的片段只是重建候选，语义匹配并不保证遮挡、视角和接触过程适合后续重建。
 
@@ -181,7 +185,7 @@ $q_{\min},q_{\max}$ 是关节限位。前一项追踪目标，后一项抑制帧
 
 Robotic Grounding 也能从 ARCTIC、HOT3D、TACO、GRAB 等已有运动数据进入，不必每次先从原始视频做视觉重建。数据加载阶段可把 MANO 参数变成关节和物体运动，再生成物体 URDF、机器人运动与仿真支撑面。这里只能复用相同的数据语义；不同数据集的格式、许可与预处理仍要分别处理。
 
-### 4.2 运动文件的约定比扩展名更重要
+### 4.2 运动文件的约定比扩展名更重要 {data-short-id="section-4-2"}
 
 项目定义了 `motion_v1` Parquet 接口，包括时间、机器人身份、末端、物体和可选接触信息。读文件时至少应核对：
 
@@ -240,7 +244,7 @@ $$
 
 力臂 $r$ 改变，力矩也会改变。下一节就把接触位置、法向与摩擦允许的作用方向合在一起，而不只比较指尖距离。
 
-### 5.3 代码比较的是接触能力表示，不是视频里的真实六轴力传感器读数
+### 5.3 代码比较的是接触能力表示，不是视频里的真实六轴力传感器读数 {data-short-id="section-5-3"}
 
 FlashCHORD 的 `objectives/wrench.py` 先在物体系内为激活接触生成摩擦锥射线。令 $i$ 为接触编号，$p_i$ 为其位置，$j$ 为该接触的射线编号，$f_{ij}$ 为允许的力方向；以物体包围半径 $r_c$ 缩放力矩部分，得到六维列向量 $w_{ij}$。
 
@@ -262,13 +266,15 @@ $$
 
 $s$ 是按奖励特征尺度构造的方向能力，不能读成视频测得的六轴力。真实力、质量与摩擦仍需测量或设定；训练也仍需运动模仿与物体跟踪，无法靠 support 匹配修复错误几何。[wrench 特征实现](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/flash_chord/src/flash_chord/objectives/wrench.py)
 
-### 5.4 接触参考有噪声时，不能一味追随它
+### 5.4 接触参考有噪声时，不能一味追随它 {data-short-id="section-5-4"}
 
 CHORD 论文 §3.2 对高噪声重建给出另一种选择：降低对人手接触 support 精确匹配的依赖，改为鼓励机器人在各采样方向上形成正 support，也就是离散方向上的 **force-closure（力闭合）引导**。两者用途不同：参考匹配更忠实于示教的接触效果，后者偏向形成能够抵抗多方向扰动的抓取。有限方向检查仍受采样、尺度和接触模型影响，不能单独替代实际任务完成率。
 
 **纸巾盒 E2E 的 Vega 配方实际采用后者。** 在 `VegaManipRewardsCfg` 中，force-closure 权重为 5.0，直接接触 wrench 匹配、漏接触和非预期接触项的权重均为 0。当前实现逐手计算并对激活的手取平均，也不是把双手接触合并后做完整的力闭合检验。[Vega 奖励配置](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/source/robotic_grounding/robotic_grounding/tasks/v2d_whole_body/config/vega_sharpa/vega_sharpa_manip_env_cfg.py)、[奖励实现](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/source/robotic_grounding/robotic_grounding/tasks/v2d_whole_body/mdp/rewards/contact_rewards.py)
 
-奖励的激活时机由接触标签控制。重定向器根据机器人 FK 探针与物体网格的近邻关系生成标签，默认距离门槛 0.018 m、至少连续两帧。连续性检查在目标参考帧率上执行，默认是 50 Hz 参考中的两帧，与 20 Hz 控制更新数分开计。还可用物体运动窗口抑制静止阶段的近邻误报，默认开启。未检测到明显物体运动时，窗口函数返回空值，保留未加窗口限制的标签。因此这些标签应结合几何与运动片段检查，不能当作真实触觉测量。[接触标签实现](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/scripts/retarget/contact_labels.py)、[重采样后的标签生成](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/scripts/retarget/ego_recon_to_dexmate_sharpa.py)
+奖励的激活时机由接触标签控制。重定向器根据机器人 FK 探针与物体网格的近邻关系生成标签，默认距离门槛 0.018 m、至少连续两帧。连续性检查在目标参考帧率上执行，默认是 50 Hz 参考中的两帧，与 20 Hz 控制更新数分开计。
+
+还可用物体运动窗口抑制静止阶段的近邻误报，默认开启。未检测到明显物体运动时，窗口函数返回空值，保留未加窗口限制的标签。因此这些标签应结合几何与运动片段检查，不能当作真实触觉测量。[接触标签实现](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/scripts/retarget/contact_labels.py)、[重采样后的标签生成](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/scripts/retarget/ego_recon_to_dexmate_sharpa.py)
 
 参考匹配与 force-closure 因而是两种不同训练目标；结果还依赖摩擦、物体半径与采样方向。手物几何明显错位时，增大奖励权重不能替代重建修正。[CHORD 论文](https://arxiv.org/abs/2607.00033v2)
 
@@ -294,7 +300,9 @@ CHORD 论文 §3.2 对高噪声重建给出另一种选择：降低对人手接�
 
 这条阶梯表示配置值。配方容器采用 Isaac Lab 2.3.2，其默认环境在 reset 处理中调用课程检查；环境步刚越过阈值时，实际全局目标可能要等下一次 reset 才切档。[容器版本](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/workflow/Dockerfile)、[环境调用顺序](https://github.com/isaac-sim/IsaacLab/blob/v2.3.2/source/isaaclab/isaaclab/envs/manager_based_rl_env.py)
 
-**全局目标为零，不等于每次 reset 后立即没有辅助。** 训练配置仍有 `reset_freeze_steps=50`、`voc_decay_steps=10`、`voc_reset_scale=1.0`。令 $k$ 为本次命令重采样后的更新计数：$k\le40$ 时尺度保持 1，之后 10 次更新下降到全局目标；参考尚未结束时，$k=51$ 才首次前进。50 次更新按 20 Hz 折算为 2.5 秒的名义预算。冻结的是参考时间索引，物理环境与策略仍会执行。
+**全局目标为零，不等于每次 reset 后立即没有辅助。** 训练配置仍有 `reset_freeze_steps=50`、`voc_decay_steps=10`、`voc_reset_scale=1.0`。
+
+令 $k$ 为本次命令重采样后的更新计数：$k\le40$ 时尺度保持 1，之后 10 次更新下降到全局目标；参考尚未结束时，$k=51$ 才首次前进。50 次更新按 20 Hz 折算为 2.5 秒的名义预算。冻结的是参考时间索引，物理环境与策略仍会执行。
 
 下图记录命令更新后的尺度。默认环境先推进本步物理，再更新 command，这个新尺度供后续物理步使用；自动 reset 后，同一步末尾还会进行一次命令更新。脚本的 $k=0$ 表示刚重采样的状态，因此不把 $k$ 或 $k/20$ 直接当作实际施力时刻或自动 reset 后的精确经过时间。
 
@@ -328,7 +336,7 @@ GR00T post-training 路径先运行专家，导出机器人与物体轨迹，再
 
 这条 Vega joint-rollout 导出路径目前只接受刚性场景物体，遇到不支持的对象类型会报错。CHORD 研究覆盖关节物体，并不表示该 GR00T 录制配方已经包含关节物体的全部状态、回放和评估接口；扩展任务时需要逐项检查具体入口。[源导出器的对象检查](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/scripts/rsl_rl/export_parallel_rollouts.py)
 
-### 6.2 58 维状态、58 维动作不代表同一个东西
+### 6.2 58 维状态、58 维动作不代表同一个东西 {data-short-id="section-6-2"}
 
 下面沿同一个控制步追踪：PPO 原始输出先合成为绝对目标，再与本步观测配成标签，最后进入 GR00T 的 16 步预测窗口。
 
@@ -384,7 +392,9 @@ GR00T 推理入口改用 `scale=1.0`、`use_default_offset=False` 的绝对关�
 
 GR00T 的动作 chunk 长度、每次实际执行多少步以及控制频率也是三个不同参数：当前约定的 chunk 为 16 步，对应 20 Hz 下的 0.8 秒控制覆盖时长；默认先执行其中 4 步，覆盖 0.2 秒控制时间，再重新观察并查询。这里用步数除以频率描述控制覆盖时长，16 个采样点的首末时间戳之差则是 $15/20=0.75$ 秒。实际墙钟耗时还要计入推理、通信和渲染延迟。
 
-当前配方还有两个不能混用的“4 步”：物理步长是 0.01 秒，`decimation=5` 形成 0.05 秒的控制间隔；臂的 DelayedPD 配置延迟 4 个物理子步，对应 40 ms。GR00T 每次执行 4 个预测动作，则是 4 个控制间隔、0.2 秒的名义控制覆盖时长。前者是执行器模型里的配置延迟，后者是策略重新观察的节奏，都不能直接当成实测端到端延迟，时长对照见[图 6](#fig-control-clocks)。[物理时钟与动作配方](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/source/robotic_grounding/robotic_grounding/tasks/v2d_whole_body/config/vega_sharpa/vega_sharpa_manip_env_cfg.py)、[DelayedPD 配置](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/source/robotic_grounding/robotic_grounding/assets/vega_sharpa.py)、[Isaac Lab 延迟实现](https://github.com/isaac-sim/IsaacLab/blob/v2.3.2/source/isaaclab/isaaclab/actuators/actuator_pd.py)
+当前配方还有两个不能混用的“4 步”：物理步长是 0.01 秒，`decimation=5` 形成 0.05 秒的控制间隔；臂的 DelayedPD 配置延迟 4 个物理子步，对应 40 ms。
+
+GR00T 每次执行 4 个预测动作，则是 4 个控制间隔、0.2 秒的名义控制覆盖时长。前者是执行器模型里的配置延迟，后者是策略重新观察的节奏，都不能直接当成实测端到端延迟，时长对照见[图 6](#fig-control-clocks)。[物理时钟与动作配方](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/source/robotic_grounding/robotic_grounding/tasks/v2d_whole_body/config/vega_sharpa/vega_sharpa_manip_env_cfg.py)、[DelayedPD 配置](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/source/robotic_grounding/robotic_grounding/assets/vega_sharpa.py)、[Isaac Lab 延迟实现](https://github.com/isaac-sim/IsaacLab/blob/v2.3.2/source/isaaclab/isaaclab/actuators/actuator_pd.py)
 
 令 $t$ 为控制步索引，不是秒。完整训练窗口将第 $t$ 帧三路图像、58 维实测状态及任务文字，配给 $[a_t,\ldots,a_{t+15}]\in\mathbb R^{16\times58}$；各行都是前面合成、按动作字段排列的绝对目标。部署预测 $\hat a_{t+j\mid t}$，即依据第 $t$ 步观测，为第 $t+j$ 步给出的目标。无 reset 时，例如：
 
@@ -414,9 +424,11 @@ GR00T 的动作 chunk 长度、每次实际执行多少步以及控制频率也�
 
 尤其注意 `--target-successes` 的命名：采集阶段指选出对应数量的 **timeout-eligible 源轨迹**。它不能直接作为机器人操作成功率的分子。开环 MSE/MAE 有限也主要证明数据和模型链路能工作；小的预测误差仍可能在接触处造成大幅执行偏差。
 
-当前纸巾盒 profile 的语言指令是 `lift the box and hold it`，但 `lift_hold` 评估还包含放回阶段的高度稳定条件：有抬升与保持门槛、末段高度与连续变化约束。只执行文字里的“举起并保持”，可能通过抬升与保持检查，却未通过完整任务检查。**它基于高度检查，没有检查 XY 放置位置、真实接触或手是否松开。** 定义自己的任务时，应同时核对语言指令、源示范与评估器是否描述了相同的完成标准。[任务 profile](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/groot_finetune/task_profiles/tissue_box_lift_hold.json)
+当前纸巾盒 profile 的语言指令是 `lift the box and hold it`，但 `lift_hold` 评估还包含放回阶段的高度稳定条件：有抬升与保持门槛、末段高度与连续变化约束。只执行文字里的“举起并保持”，可能通过抬升与保持检查，却未通过完整任务检查。
 
-### 6.4 同样抬起 11 cm，为什么最终结论可能不同
+**它基于高度检查，没有检查 XY 放置位置、真实接触或手是否松开。** 定义自己的任务时，应同时核对语言指令、源示范与评估器是否描述了相同的完成标准。[任务 profile](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/groot_finetune/task_profiles/tissue_box_lift_hold.json)
+
+### 6.4 同样抬起 11 cm，为什么最终结论可能不同 {data-short-id="section-6-4"}
 
 当前纸巾盒 profile 的阈值如下。高度均相对本 episode 的初始物体高度；在线跟踪器在 reset 观测中建立基准，再对每次动作前的观测调用 `update()`。终止动作之后的状态不进入旧回合指标，自动 reset 返回的观测只用于新回合，避免把“物体被重置回桌面”误当作平稳放回。
 
@@ -553,7 +565,9 @@ E2E_CONFIG="$PWD/.e2e/tissue_box/e2e_config.json"
 ./run_e2e.sh --config "$E2E_CONFIG" status --json
 ```
 
-`init` 保存任务与机器人约定，并把仓库内的 `.e2e/current` 指向这次运行。再次初始化或切换其他运行，会改变不带 `--config` 的命令所操作的对象。后文显式传入 `E2E_CONFIG`，并先用 `status` 核对 `config`、`run_root` 与输出位置；`--config` 只覆盖本次命令，不修改活动指针。新开终端时需要重新设置这个 shell 变量。[配置选择与活动指针](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/tools/e2e/config.py)
+`init` 保存任务与机器人约定，并把仓库内的 `.e2e/current` 指向这次运行。再次初始化或切换其他运行，会改变不带 `--config` 的命令所操作的对象。
+
+后文显式传入 `E2E_CONFIG`，并先用 `status` 核对 `config`、`run_root` 与输出位置；`--config` 只覆盖本次命令，不修改活动指针。新开终端时需要重新设置这个 shell 变量。[配置选择与活动指针](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/tools/e2e/config.py)
 
 改变物体或指令后，要同步检查 task profile，尤其是目标对象选择与评估标准。
 
@@ -784,53 +798,284 @@ CHORD 论文 §4.1 对每个任务重复执行 rollout：执行到任务末尾�
 - [MolmoMotion](/posts/ai/molmo-motion)预测物体表面点的未来三维运动；V2D 则恢复示教中已发生的交互，并用它构造仿真与机器人学习任务。
 - [LeRobot 与 ACT](/posts/ai/lerobot-act)有助于理解图像、本体状态、动作及 action chunk；V2D 的 LeRobot 转换也必须先定义这些字段的语义。
 
+## 一段视频切出八十个训练窗口，能随机划分吗？ {#worked-case}
+
+假设一条轨迹有 100 帧，窗口长 21 帧，步长为 1，恰好能切出 80 个窗口。第一个窗口覆盖第 1 到 21 帧，第二个覆盖第 2 到 22 帧，两者共享 20 帧。
+
+若相邻窗口被分到训练集和验证集，模型可能在训练时已经见过验证画面的大部分内容。先按原视频或采集场次划分，再在组内切窗。由同一段视频派生的重定向结果和增强版本也应留在同一侧。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对本节答案；实践结果以实际记录为准。
+### 从视频到重定向参考 {#review-1}
 
-**感知、几何与物理**
+<details class="blog-question">
+<summary>1. V2D 的视频检索是不是 E2E 的必选第一步？</summary>
 
-- **V2D 的视频检索是不是 E2E 的必选第一步？** 不是。它用于筛选候选片段；纸巾盒 E2E 可直接从指定视频开始。
-- **为什么参考轨迹不能直接等同于机器人策略？** 参考给出目标，策略根据当前状态产生动作，物理结果还受接触和动力学影响。
-- **verify/refine 默认开启吗？** 本文版本默认关闭；启用后也可能因为严格检查而没有合格片段。
-- **世界系物体位姿怎样获得？** 将当前相机系物体位姿与相机到世界的变换按方向正确组合，并统一尺度与时间。
-- **`motion_v1` 的四元数和关节顺序有什么要求？** 四元数为 wxyz，关节位置列与显式关节名严格对应；检查单位范数和维数还不够。
-- **CHORD 的 wrench 表示是否意味着从视频测出了接触力？** 不意味着。接触几何和摩擦约束形成作用能力特征，归一化奖励特征不能直接读作真实力传感器数值。
-- **纸巾盒 Vega 配方直接匹配人手接触 wrench 吗？** 当前配方启用逐手门控的 force-closure 奖励；直接 wrench 匹配及漏接触、非预期接触项权重为零。
+不是。它用于筛选候选片段。纸巾盒 E2E 可直接从指定视频开始。
 
-**专家、观测与动作**
+[回看视频检索的适用场景](#ingestion)
 
-- **Vega 的 58 维动作是什么？** 当前 contract 中双臂与双手的绝对关节位置目标，单位为 rad；维数与字段语义由该机器人约定。
-- **状态和动作都是 58 维，能按相同下标直接比较吗？** 不能；当前状态的左臂在 `[7:14]`，动作的左臂在 `[29:36]`，必须先按字段和关节名对应。
-- **纸巾盒 PPO 专家与 GR00T 使用相同的视觉输入吗？** 不相同；专家使用仿真状态和参考运动，GR00T 使用三路 RGB、机器人状态和文字任务。
-- **三个参考时刻是否都严格晚于当前时刻？** 不是；默认参考偏移为 0、2、4 个播放帧，包含当前参考。
-- **VOC 全局目标到零后，训练 reset 还会有辅助吗？** 会；当前训练配方重采样时仍从尺度 1 开始，参考到第 51 次命令更新才允许前进；采集和评估另外关闭辅助、冻结和课程。
-- **50 Hz 的参考文件意味着应把 motion.dt 设成 0.02 秒吗？** 不意味着；当前环境为 20 Hz，motion.dt 应为 0.05 秒，加载器另外根据运动速度重采样参考。
-- **预测 16 步、执行 4 步时，第 104 步沿用第 100 步的预测吗？** 无 reset 的常规节奏下，第 104 步会用新观测重新查询，替换旧 chunk 中未执行的预测。
-- **PPO 原始输出为零，绝对目标是否立即回到参考？** 不一定；上一控制步的滤波残差仍会衰减。GR00T 已预测绝对目标，推理时不再套用这条残差合成。
+</details>
 
-**采集与数据接口**
+<details class="blog-question">
+<summary>2. 为什么参考轨迹不能直接等同于机器人策略？</summary>
 
-- **`--target-successes 10` 等于十次操作成功吗？** 它指采集选择十条 timeout-eligible 源轨迹；总尝试数和闭环任务成功率另算。
-- **采集步数上限和实测记录帧数为何不同？** 前者是覆盖运动时长并留余量的安全上限，后者是 pilot 测出的实际 episode horizon。
-- **输入视频、重定向参考与控制频率能共用一个 fps 吗？** 不能；应分别核对真实源帧率、参考重采样频率和 20 Hz 控制约定。
-- **数据里的 `next.done=true` 是任务成功标签吗？** 不是；当前转换器用它标记序列最后一行，`next.reward=0` 也只是占位。
-- **默认开环评估使用独立留出数据吗？** 没有；转换器将全部 episode 标为 train，启动器的开环命令仍读取训练数据目录。
-- **为什么不把同一轨迹的 16 步窗口随机拆成训练与验证？** 相邻窗口高度重叠；应先按完整 episode 及源视频分组，再生成窗口并仅用训练组估计统计。
+参考给出目标，策略根据当前状态产生动作，物理结果还受接触和动力学影响。
 
-**任务评估与运行**
+[回看参考轨迹和策略的关系](#outputs)
 
-- **开环 MSE 有限和 `[DONE]` 各证明什么？** 分别证明开环接口产生了有限误差、评估执行已结束；任务成功仍需查看闭环指标。
-- **纸巾盒 `lift_hold` 是否验证任意位置放置与松手？** 没有；当前评估基于抬升、保持和末段高度稳定等条件，不检查 XY、接触或手释放。
-- **抬升门槛为 10 cm，是否必须在 10 cm 以上连续保持 20 次？** 不需要；峰值至少 10 cm 与连续 20 次不低于 5 cm 分别检查，完整通过还须满足下降与末段条件。
-- **掉落后最后一秒静止，是否一定通过？** 不一定；整段最大单步下降也要通过，末段稳定不能覆盖此前的下降突变。
-- **87/100、4/5 与 82.12% 能相互比较吗？** 不能直接比较：它们分别来自纸巾盒仿真、少量真机适配试验和 CHORD 多任务仿真评估。
-- **末段样本数少于 20，就一定没有完整稳定窗口吗？** 不一定；评估器取整段最后 20 次更新，窗口可能包含缓慢的过渡段，仍须检查高度、相邻变化和极差。
-- **切换运行后，如何确认命令仍作用于纸巾盒目录？** 显式传入它的 `--config` 路径，并用 `status --json` 核对 `config` 和 `run_root`；新终端须重新设置 `E2E_CONFIG`。
-- **V2D 重建预览会保存新阶段参数吗？** 不会；`--dry-run` 打印命令，正式运行仍需传入相同选项。
+</details>
 
-**通过条件：** 以一个 episode 跟踪视频、参考、专家动作、数据转换与策略执行；核对关节字段和成功判据，保留 train/validation 分组，并把 DONE、done 与真实成功分开。
+<details class="blog-question">
+<summary>3. verify/refine 默认开启吗？</summary>
 
+本文版本默认关闭。启用后也可能因为严格检查而没有合格片段。
+
+[回看检索后的核验开关](#section-2-2)
+
+</details>
+
+<details class="blog-question">
+<summary>4. 世界系物体位姿怎样获得？</summary>
+
+先把物体相对当前相机的位姿与同一时刻的相机外参对齐。按列向量约定，物体在世界坐标系中的位姿可写作 `T_world_object = T_world_camera × T_camera_object`。两项平移都要用相同单位，不能把不同帧的相机姿态混用。
+
+[回看移动相机与世界坐标](#32-相机在动坐标不能跟着混用)
+
+</details>
+
+<details class="blog-question">
+<summary>5. motion_v1 的四元数和关节顺序有什么要求？</summary>
+
+四元数为 wxyz，关节位置列与显式关节名严格对应。检查单位范数和维数还不够。
+
+[回看运动文件的字段](#section-4-2)
+
+</details>
+
+<details class="blog-question">
+<summary>6. CHORD 的 wrench 表示是否意味着从视频测出了接触力？</summary>
+
+不意味着。接触几何和摩擦约束形成作用能力特征，归一化奖励特征不能直接读作真实力传感器数值。
+
+[回看接触能力的计算](#section-5-3)
+
+</details>
+
+<details class="blog-question">
+<summary>7. 纸巾盒 Vega 配方直接匹配人手接触 wrench 吗？</summary>
+
+当前配方启用逐手门控的 force-closure 奖励。直接 wrench 匹配及漏接触、非预期接触项权重为零。
+
+[回看接触参考的使用条件](#section-5-4)
+
+</details>
+
+### 专家动作与策略输入 {#review-8}
+
+<details class="blog-question">
+<summary>8. Vega 的 58 维动作是什么？</summary>
+
+本文核对的 Vega 接口把双臂与双手的绝对关节位置目标拼成 58 维向量，单位是弧度。要保存关节名和顺序。仅有形状还无法确认它与机器人指令的对应关系。
+
+[回看两个 58 维向量的定义](#section-6-2)
+
+</details>
+
+<details class="blog-question">
+<summary>9. 状态和动作都是 58 维，能按相同下标直接比较吗？</summary>
+
+不能。当前状态的左臂在 `[7:14]`，动作的左臂在 `[29:36]`，必须先按字段和关节名对应。
+
+[回看两个 58 维向量的定义](#section-6-2)
+
+</details>
+
+<details class="blog-question">
+<summary>10. 纸巾盒 PPO 专家与 GR00T 使用相同的视觉输入吗？</summary>
+
+不相同。专家使用仿真状态和参考运动，GR00T 使用三路 RGB、机器人状态和文字任务。
+
+[回看专家可用的观测](#expert-observations)
+
+</details>
+
+<details class="blog-question">
+<summary>11. 三个参考时刻是否都严格晚于当前时刻？</summary>
+
+不是。默认参考偏移为 0、2、4 个播放帧，包含当前参考。
+
+[回看专家可用的观测](#expert-observations)
+
+</details>
+
+<details class="blog-question">
+<summary>12. VOC 全局目标到零后，训练 reset 还会有辅助吗？</summary>
+
+会。当前训练配方重采样时仍从尺度 1 开始，参考到第 51 次命令更新才允许前进。采集和评估另外关闭辅助、冻结和课程。
+
+[回看课程和重置辅助](#voc-curriculum)
+
+</details>
+
+<details class="blog-question">
+<summary>13. 50 Hz 的参考文件意味着应把 motion.dt 设成 0.02 秒吗？</summary>
+
+50 Hz 描述源参考文件，间隔是 0.02 秒。当前环境每秒推进 20 步，`motion.dt` 对应该环境步长 0.05 秒。加载器还会按运动速度重采样参考。
+
+[回看参考运动的重采样](#85-先测-episode-长度再采集)
+
+</details>
+
+<details class="blog-question">
+<summary>14. 预测 16 步、执行 4 步时，第 104 步沿用第 100 步的预测吗？</summary>
+
+无重置时，从第 100 步开始只用第 100、101、102、103 步的动作。第 104 步已到新观测的查询边界，先前预测里尚未执行的 12 步会被替换。
+
+[回看动作块的执行节奏](#section-6-2)
+
+</details>
+
+<details class="blog-question">
+<summary>15. PPO 原始输出为零，绝对目标是否立即回到参考？</summary>
+
+不一定。上一控制步的滤波残差仍会衰减。GR00T 已预测绝对目标，推理时不再套用这条残差合成。
+
+[回看残差到关节目标的变换](#section-6-2)
+
+</details>
+
+### 从采集候选到验证数据 {#review-16}
+
+<details class="blog-question">
+<summary>16. --target-successes 10 等于十次操作成功吗？</summary>
+
+它指采集选择十条 timeout-eligible 源轨迹。总尝试数和闭环任务成功率另算。
+
+[回看采集筛选与单回合步数](#85-先测-episode-长度再采集)
+
+</details>
+
+<details class="blog-question">
+<summary>17. 采集步数上限和实测记录帧数为何不同？</summary>
+
+前者是覆盖运动时长并留余量的安全上限，后者是 pilot 测出的实际 episode horizon。
+
+[回看采集筛选与单回合步数](#85-先测-episode-长度再采集)
+
+</details>
+
+<details class="blog-question">
+<summary>18. 输入视频、重定向参考与控制频率能共用一个 fps 吗？</summary>
+
+不能。应分别核对真实源帧率、参考重采样频率和 20 Hz 控制约定。
+
+[回看输入视频和时间基准](#81-固定代码版本并检查视频)
+
+</details>
+
+<details class="blog-question">
+<summary>19. 数据里的 next.done=true 是任务成功标签吗？</summary>
+
+不是。当前转换器用它标记序列最后一行，`next.reward=0` 也只是占位。
+
+[回看转换后的终止字段](#dataset-files)
+
+</details>
+
+<details class="blog-question">
+<summary>20. 默认开环评估使用独立留出数据吗？</summary>
+
+没有。转换器将全部 episode 标为 train，启动器的开环命令仍读取训练数据目录。
+
+[回看独立的闭环评估](#86-微调并独立做闭环评估)
+
+</details>
+
+<details class="blog-question">
+<summary>21. 为什么不把同一轨迹的 16 步窗口随机拆成训练与验证？</summary>
+
+同一轨迹的相邻 16 步窗口可能共享 15 步。随机按窗口分配，验证集就可能包含训练时已经见过的大部分内容。先按源轨迹或任务场景分组，再在组内切窗。
+
+[回看独立的闭环评估](#86-微调并独立做闭环评估)
+
+</details>
+
+### 程序退出、闭环成功和结果目录 {#review-22}
+
+<details class="blog-question">
+<summary>22. 开环 MSE 有限和 [DONE] 各证明什么？</summary>
+
+分别证明开环接口产生了有限误差、评估执行已结束。任务成功仍需查看闭环指标。
+
+[回看三种验收结果](#63-三种通过必须分别报告)
+
+</details>
+
+<details class="blog-question">
+<summary>23. 纸巾盒 lift_hold 是否验证任意位置放置与松手？</summary>
+
+没有。当前评估基于抬升、保持和末段高度稳定等条件，不检查 XY、接触或手释放。
+
+[回看三种验收结果](#63-三种通过必须分别报告)
+
+</details>
+
+<details class="blog-question">
+<summary>24. 抬升门槛为 10 cm，是否必须在 10 cm 以上连续保持 20 次？</summary>
+
+这里有两道检查。峰值要达到 10 cm，连续 20 次更新的高度要至少为 5 cm。因此一次到 11 cm 后保持在 8 cm，可能同时满足这两项。整段最大单步下降和末段稳定性仍要逐项核对。
+
+[回看抬升、保持和下降条件](#section-6-4)
+
+</details>
+
+<details class="blog-question">
+<summary>25. 掉落后最后一秒静止，是否一定通过？</summary>
+
+不一定。整段最大单步下降也要通过，末段稳定不能覆盖此前的下降突变。
+
+[回看抬升、保持和下降条件](#section-6-4)
+
+</details>
+
+<details class="blog-question">
+<summary>26. 87/100、4/5 与 82.12% 能相互比较吗？</summary>
+
+不能直接比较：它们分别来自纸巾盒仿真、少量真机适配试验和 CHORD 多任务仿真评估。
+
+[回看不同实验的计数口径](#results)
+
+</details>
+
+<details class="blog-question">
+<summary>27. 末段样本数少于 20，就一定没有完整稳定窗口吗？</summary>
+
+不一定。评估器取整段最后 20 次更新，窗口可能包含缓慢的过渡段，仍须检查高度、相邻变化和极差。
+
+[回看最后 20 次更新的窗口](#section-6-4)
+
+</details>
+
+<details class="blog-question">
+<summary>28. 切换运行后，如何确认命令仍作用于纸巾盒目录？</summary>
+
+显式传入它的 `--config` 路径，并用 `status --json` 核对 `config` 和 `run_root`。新终端须重新设置 `E2E_CONFIG`。
+
+[回看初始化与运行目录](#82-初始化一次运行)
+
+</details>
+
+<details class="blog-question">
+<summary>29. V2D 重建预览会保存新阶段参数吗？</summary>
+
+不会。`--dry-run` 打印命令，正式运行仍需传入相同选项。
+
+[回看重建的命令预览](#83-设置环境检查依赖重建)
+
+</details>
+
+**动手验收** 用同一条轨迹追踪视频、参考、专家目标、转换数据和策略输入。登记关节顺序、三个采样频率和训练划分，再独立判断程序结束、回合终止与真实任务成功。
 
 ## 参考资料
 

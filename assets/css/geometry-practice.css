@@ -1,0 +1,84 @@
+:root {
+  --chase-accent: #095a75;
+  --chase-text: #192f3e;
+  --chase-muted: #425968;
+  --chase-surface: #f4f8fa;
+  --chase-surface-strong: #e1f1f4;
+  --chase-border: #b8cbd3;
+  --paper: #fff;
+  --b: #a04815;
+  font: 107%/1.72 system-ui,"PingFang SC","Noto Sans CJK SC",sans-serif;
+  background: var(--paper);
+  color: var(--chase-text);
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root { --paper:#0c1821; --chase-accent:#83d9e8; --chase-text:#e3f0fa; --chase-muted:#b2c9d9;
+    --chase-surface:#142631; --chase-surface-strong:#203b49; --chase-border:#456477; --b:#ffb381; }
+  .path-lab { --alert:#ffb381; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: auto; max-width: 62rem; padding: 0 clamp(1rem,5vw,4rem) 2rem; overflow-wrap: anywhere; }
+a, summary { color: var(--chase-accent); text-underline-offset: .22em; }
+:focus-visible { outline: 3px solid var(--chase-accent); outline-offset: 3px; }
+header, nav, .save, .export { display: flex; align-items:center; flex-wrap:wrap; gap:.6em 1em; }
+header { justify-content: space-between; padding: 1.25rem 0; border-bottom: 2px solid var(--chase-text); }
+header span, .kicker { color: var(--chase-accent); font-size:.86rem; font-weight:700; letter-spacing:.06em; }
+h1,h2,h3 { text-wrap: balance; line-height:1.32; }
+h1 { margin: 1.8rem 0 .6rem; font-size:clamp(1.8rem,4.5vw,2.8rem); letter-spacing:-.025em; }
+h2 { margin:.25em 0; font-size:clamp(1.28rem,3vw,1.72rem); }
+.intro, .task { margin: .55rem 0 .9rem; }
+.help, footer, .save span, .export span { color:var(--chase-muted); font-size:.9rem; }
+nav { gap:.5rem; }
+nav a, .save button, .export a {
+  min-height:44px; padding:.42em .8em; border-radius:.45rem;
+  border:1px solid var(--chase-border); background: var(--chase-surface);
+  font:inherit; color:var(--chase-accent); text-decoration:none;
+}
+nav a { flex: 1 1 9em; }
+nav span { margin-right:.4em; font-variant-numeric: tabular-nums; font-weight:700; }
+nav a:hover, .save button:hover, .export a[href]:hover { text-decoration:underline; }
+article { margin-top:1.6rem; border-top:1px solid var(--chase-border); padding:1.5rem 0 .25rem; }
+article:focus { outline-offset: .35rem; }
+.content .lento-camera, .content .path-lab { margin: 1rem 0; }
+.content .lento-camera > p:first-child { margin-top:0; }
+.save button, summary { cursor:pointer; }
+.save button, .export a[href] { font-weight:650; color:var(--paper); background:var(--chase-accent); border-color:transparent; }
+.save button + button { background:var(--b); }
+.pair { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:.7rem; margin:1rem 0; }
+.pair section { padding:.85rem; border:1px solid var(--chase-border); border-top:3px solid var(--chase-accent); }
+.pair h3 { margin:0; color:var(--chase-accent); font-size:1rem; }
+.pair section + section { border-top-color:var(--b); }
+.pair section + section h3 { color:var(--b); }
+.pair p { margin:.35rem 0 0; font-size:.94rem; white-space:pre-line; font-variant-numeric:tabular-nums; }
+.pair section:not([data-saved]) p { color:var(--chase-muted); }
+summary,.back { min-height:44px; padding:.45em 0; font-weight:600; }
+.back { display:inline-block; font-size:.9rem; }
+.export { margin-block:1rem; border-top:2px solid var(--chase-text); padding-block-start:1.25rem; }
+.export a:not([href]) { color: var(--chase-muted); }
+@media (max-width:28rem) {
+  .content .lento-camera, .content .path-lab, .pair section { padding:.65rem; }
+  nav a { flex-basis:7em; padding:.4em .6em; }
+}
+@media (forced-colors: active) {
+  :focus-visible { outline-color:Highlight; }
+  .save button,.export a[href] { border-color:ButtonText; }
+}
+@media print {
+  :root { font-size:10.5pt !important; line-height:1.5; color-scheme:light; }
+  body { max-width:none; padding:0; }
+  nav, .intro, .help, .save, .back, .export, .pair section:not([data-saved]), summary { display:none; }
+  details::details-content { content-visibility: visible; display: block; }
+  details p { margin:.6rem 0; }
+  details p::before { content:"解答　"; font-weight:700; }
+  article + article { break-before:page; }
+  .pair section, details, .task { break-inside:avoid; }
+  header, article { margin:0; padding:.35rem 0; }
+  h1 { margin:.7rem 0; font-size:1.6rem; }
+  .pair { margin:.6rem 0; }
+  .pair section { padding:.6rem; }
+  .content .lento-camera { padding:.65rem; }
+  .content .lento-camera svg { max-width:9rem; }
+  .content .path-lab svg { max-height:13rem; }
+}
+@page { size:auto; margin:13mm; background:white; }

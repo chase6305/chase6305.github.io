@@ -1,7 +1,7 @@
 ---
 title: 'Ubuntu 为项目选择 Python 版本：venv、Conda 与解释器排查'
 date: 2025-03-13
-lastmod: 2026-11-09
+lastmod: 2026-12-15
 draft: false
 tags: ["Python", "Ubuntu", "Environment Management"]
 categories: ["编程开发"]
@@ -14,13 +14,15 @@ comments: false
 description: "使用 venv、Conda 和显式解释器管理 Python 版本，核对 pip 与运行路径，并说明系统 Python 的保护边界。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "Linux shell 与 Python 包安装"
-reading_focus: "解释器选择、包安装和终端激活分别验证，不修改系统 python3 软链接。"
+reading_focus: "在两个终端核对解释器、pip 和导入路径，保留系统 Python。"
 related_posts:
   - "/posts/python/py39"
   - "/posts/vscode/two-env"
 ---
 
 在 Ubuntu 上为项目选择 Python 版本，优先使用指定版本解释器创建虚拟环境。系统工具可能依赖发行版自带的 `/usr/bin/python3`，修改这个入口会让系统工具和项目依赖混在一起。
+
+<!-- reading-guide -->
 
 ## 1. 确认当前解释器
 
@@ -98,20 +100,56 @@ python -c "import numpy; print(numpy.__version__); print(numpy.__file__)"
 `sys.prefix != sys.base_prefix` 可用于识别普通 `venv`，但不能据此否定一个 Conda 环境；两者的管理机制不同。`pip check` 也只检查声明的包依赖，无法保证所有动态库都能加载或每个 API 都存在。手眼标定中的 [OpenCV 接口检查]({{< relref "/posts/calibration/model" >}})给出了后一种情况的具体例子。
 
 
+## 两个终端都显示 Python 3.11，为什么只有一个能导入包？ {#worked-case}
+
+设终端 A 与 B 使用从同一解释器创建的两个独立虚拟环境。它们的版本字符串可以完全相同，但第三方包只装进了 A。把 A 的版本号与 B 的报错放在一起，容易误以为安装丢失。
+
+在两边分别记录 `sys.executable`、`sys.prefix` 和该解释器运行 `-m pip --version` 时显示的目录。若前三项都吻合，继续检查当前目录和实际导入文件，排除项目中同名模块遮蔽已安装包。
+
+### 用两个临时环境复现同名遮蔽 {#env-report}
+
+下载 [env_report.py](env_report.py)，在 Linux 上运行 `python3 env_report.py demo`。脚本使用标准库，在临时目录创建两个不带 pip 的环境。它只在 A 中放入一个演示模块，最后再放一份同名文件到脚本旁。退出时清理这两个测试环境。
+
+| 观察项 | A | B | A 的脚本旁出现同名文件后 |
+| --- | --- | --- | --- |
+| 解释器版本 | 相同 | 相同 | 相同 |
+| 解析符号链接后的解释器路径 | 相同 | 相同 | 相同 |
+| 环境前缀 | 目录 a | 目录 b | 目录 a |
+| 顶层模块的查找结果 | a 里的 site-packages | 找不到 | 优先找到脚本旁的文件 |
+{.table-readable}
+
+这解释了为什么只比较 `realpath` 也会漏掉问题。两个虚拟环境可以通过符号链接共享解释器文件，但各有自己的包目录。前缀相同也还不能排除同名遮蔽。演示模块一旦导入就会主动抛错，脚本只查找它的位置。
+
+在自己的项目中，把脚本放在要比较的入口文件旁，在两个终端使用同一份脚本，各保存一份记录。下面以 NumPy 的导入名为例。
+
+```bash
+# 在终端 A 的项目目录中运行
+python env_report.py snapshot numpy --save a.json
+# 切到终端 B 的同一目录
+python env_report.py snapshot numpy --save b.json
+python env_report.py compare a.json b.json
+```
+
+比较结果只列出不同字段，每组值按 A、B 的顺序排列。输出文件已存在时会拒绝覆盖。报告会显示本机路径，分享前检查用户名和项目名。若真实入口通过 `python -m`、专用启动器或运行时修改了搜索路径，还应在出错进程中核对 `sys.path`。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 终端和 IDE 都显示 Python 3.11，为什么只有终端能导入新包？</summary>
 
-1. 把 python、python -m pip 与 IDE 使用的解释器路径放在一起比较；不要仅依赖 python --version 的主次版本号。
-2. 建立独立环境复现最小导入，保留系统 Python；切换项目解释器不需要改系统命令的默认链接。
+两边分别打印`sys.executable`。再用各自的解释器运行`-m pip --version`和`-m pip show`检查安装位置。若两边都能导入，再看模块的`__file__`，排除项目中同名文件的遮挡。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 同时记录 python 的 sys.executable、python -m pip 的安装目标及 IDE 配置。相同主次版本可能对应多套解释器；将 pip 绑定到目标 python 可减少装到别处的风险。
-
-2. 新建独立环境并通过显式解释器运行最小导入与项目。项目解释器切换无需覆盖系统 Python 链接；修改系统默认入口可能影响系统工具而不修复 IDE 配置。
+[回看解释器的身份](#1-确认当前解释器)
 
 </details>
 
-**通过条件：** 目标解释器安装、导入和运行三者一致，新会话可复现；保留系统工具的原入口。
+<details class="blog-question">
+<summary>2. 另一个项目仍需旧版本，怎样只让新项目使用新解释器？</summary>
+
+用选定版本的解释器创建项目自己的虚拟环境，把 IDE 运行配置也指向该环境中的 Python。换一个终端后用完整路径验证安装和启动，无需改写系统默认链接。
+
+[回看指定版本创建环境](#2-用指定版本创建项目环境)
+
+</details>
+
+**动手验收** 从全新终端和 IDE 运行同一个最小导入文件，记录解释器与包的路径，再启动真实项目。确认另一个项目仍可沿原入口运行。

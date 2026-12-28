@@ -1,7 +1,7 @@
 ---
 title: "机器人阻抗控制：从弹簧阻尼模型到笛卡尔力矩控制"
 date: 2026-09-03
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 math: true
 tags: ["Robotics", "Control", "Impedance Control", "Pinocchio"]
@@ -15,11 +15,15 @@ images: ["assets/impedance-principle-v2.webp"]
 description: "从质量—弹簧—阻尼关系推导机器人阻抗控制，连接操作空间动力学、Pinocchio、整定和分阶段安全验证。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "机器人动力学、Jacobian 与力矩接口"
-reading_focus: "先明确力与运动的坐标系及符号，再完成仿真、限幅和回退检查。"
+reading_focus: "从一次接触偏差算出力的方向，再用频率响应判断怎样调刚度和阻尼。"
 related_posts:
   - "/posts/robotics/dynamics/parameter-identification"
   - "/posts/pid"
 ---
+
+让机械臂擦桌子。桌面比模型里高了几毫米，夹爪碰到桌面后还要继续往下压吗？我们可以规定它遇到阻力时让开多少、让得多快。
+
+<!-- reading-guide -->
 
 阻抗控制不直接要求机器人严格跟踪某条位置轨迹，而是规定“运动误差与交互力之间应该呈现怎样的动态关系”。它让机器人表现得像一个可调的质量—弹簧—阻尼系统，常用于装配、打磨、拖动示教、人机协作和接触任务。
 
@@ -451,6 +455,7 @@ $$
 | 建立接触力 | 将 $f_{z,d}$ 从当前测量值斜坡到目标值 | 切向低速或静止 | 力误差进入允许带 |
 | 稳态作业 | 法向力反馈，并限制积分和功率 | 切向阻抗执行打磨/插入 | 作业完成、失去接触或超限 |
 | 退出接触 | 先将力目标斜坡降到零，再沿法向撤离 | 保持切向与姿态连续 | 力低于 $F_{off}$ 持续 $T_{off}$ |
+{.table-readable}
 
 从阻抗切到力反馈时，应让新力环的初始输出等于切换前的法向 wrench，或者先令 $f_{z,d}=\hat f_z$ 再缓慢改变目标。否则即使两个控制器各自稳定，切换瞬间也会产生阶跃。退出时先卸载再撤离，能够避免积分残留把机器人重新压向工件。
 
@@ -571,7 +576,9 @@ $$
   <figcaption><span class="article-figure__number">图 2</span><span class="article-figure__text">左侧比较同一个构型与输入力矩，右侧只改变正则化参数。数值来自三连杆模型；它验证瞬时投影关系，不构成闭环稳定性或接触性能结论。</span></figcaption>
 </figure>
 
-右图明确使用 $G=JM^{-1}J^T$、$\Lambda_\lambda=(G+\lambda^2I)^{-1}$，再构造 $N_{\tau,\lambda}=I-J^T\Lambda_\lambda JM^{-1}$。这里 $G$ 的单位是 kg⁻¹，因而横轴 $\lambda$ 的单位为 kg⁻¹/²。这与对 $G$ 做 SVD 后使用 $g/(g^2+\lambda^2)$ 的阻尼伪逆不是同一种谱滤波；仅把函数都命名为 `DampedPseudoInverse` 并不能保证参数含义相同。
+右图明确使用 $G=JM^{-1}J^T$、$\Lambda_\lambda=(G+\lambda^2I)^{-1}$，再构造 $N_{\tau,\lambda}=I-J^T\Lambda_\lambda JM^{-1}$。
+
+这里 $G$ 的单位是 kg⁻¹，因而横轴 $\lambda$ 的单位为 kg⁻¹/²。这与对 $G$ 做 SVD 后使用 $g/(g^2+\lambda^2)$ 的阻尼伪逆不是同一种谱滤波；仅把函数都命名为 `DampedPseudoInverse` 并不能保证参数含义相同。
 
 下载 [nullspace_projection.py](nullspace_projection.py)，基础检查只需 NumPy：
 
@@ -898,7 +905,9 @@ Eigen::VectorXd task_torque = J.transpose() * task_wrench;
 
 实现时要保持 `ReferenceFrame` 一致：位姿误差、twist、$J$、$\dot J$ 和 wrench 必须在相容坐标系表达。不要显式计算 $M^{-1}$ 或 $\Lambda^{-1}$ 的普通逆，应使用 LDLT/LLT 求解和带阻尼伪逆，并检查分解、维度和非有限结果。
 
-[Pinocchio 官方 `Motion` 接口文档](https://docs.ros.org/en/noetic/api/pinocchio/html/bindings_2python_2spatial_2motion_8hpp_source.html)将六维数组说明为 `[linear velocity, angular velocity]`，因此上面得到的 $J$ 可以直接配合本文的 `[linear, angular]` 误差与增益排列。这里不应因为其他库采用不同惯例就盲目交换三维分块。更稳妥的做法是像示例一样，在初始化或非实时测试中比较 $J\dot q$ 与 `getFrameVelocity(...).toVector()`；还可以分别调用 `frame_velocity.linear()` 和 `frame_velocity.angular()` 检查两段含义。该检查必须使用相同 `frame_id`、`ReferenceFrame`、$q$ 和 $\dot q$，否则差值没有诊断意义。
+[Pinocchio 官方 `Motion` 接口文档](https://docs.ros.org/en/noetic/api/pinocchio/html/bindings_2python_2spatial_2motion_8hpp_source.html)将六维数组说明为 `[linear velocity, angular velocity]`，因此上面得到的 $J$ 可以直接配合本文的 `[linear, angular]` 误差与增益排列。这里不应因为其他库采用不同惯例就盲目交换三维分块。
+
+更稳妥的做法是像示例一样，在初始化或非实时测试中比较 $J\dot q$ 与 `getFrameVelocity(...).toVector()`；还可以分别调用 `frame_velocity.linear()` 和 `frame_velocity.angular()` 检查两段含义。该检查必须使用相同 `frame_id`、`ReferenceFrame`、$q$ 和 $\dot q$，否则差值没有诊断意义。
 
 若项目自己的适配层决定改成 `[angular, linear]`，需要同时左乘同一个排列矩阵到 $J$ 和 $\dot J$，并一致重排误差、速度、wrench、$K/D/M_d$ 与限幅；只交换 Jacobian 会破坏 $F^TJ\dot q=\tau^T\dot q$ 的功率一致性。建议把排列转换集中在动力学适配层，控制循环内部只允许一种六维布局。
 
@@ -1047,7 +1056,9 @@ safety:
 
 六维数组顺序与 `spatial_order` 对应：前三项分别使用 N/m、kg 或 N，后三项分别使用 N·m/rad、kg·m² 或 N·m。该示例刻意关闭积分和零空间，数值只用于仿真演示，不能作为特定机器人的真机推荐参数。逐关节绝对力矩上限应来自机器人手册和风险评估，通常还需要单独配置，不能用一个通用数值替代。
 
-`task_parameters` 表示 $K/D/M_d$ 主方向所在的 frame，不一定与 `controlled` 控制点相同；二者不同时必须执行第 4.4 节的完整变换。`characteristic_length_m` 是第 1.2 节用于六维监控指标的特征长度，不改变控制器本身的物理增益。`pose_error` 和 `wrench_sign` 将本文的误差、外力正方向固定到配置中，防止更换实现后只改了一个负号。`tool_id`、`payload_id` 与 `model_hash` 一起描述当前动力学对象，任一项变化都应生成新的配置版本。
+`task_parameters` 表示 $K/D/M_d$ 主方向所在的 frame，不一定与 `controlled` 控制点相同；二者不同时必须执行第 4.4 节的完整变换。`characteristic_length_m` 是第 1.2 节用于六维监控指标的特征长度，不改变控制器本身的物理增益。
+
+`pose_error` 和 `wrench_sign` 将本文的误差、外力正方向固定到配置中，防止更换实现后只改了一个负号。`tool_id`、`payload_id` 与 `model_hash` 一起描述当前动力学对象，任一项变化都应生成新的配置版本。
 
 `effort_limit_scope: physical_total_torque` 表示安全限制针对执行器实际承受的总力矩，因此即使某项补偿由驱动器内部添加，也要纳入力矩预算。若硬件 API 明确只限制上层附加命令，可以使用 `commanded_additional_torque`，但仍需另有机制保护物理总力矩。这两个语义不能通过观察字段名称猜测，必须与厂商接口和实测饱和行为核对。
 
@@ -1059,9 +1070,13 @@ $$
 
 目标作业力还必须不高于允许峰值。`allowed_peak_force_n` 用于受控降级或退出，`emergency_force_n` 用于立即进入经验证的安全路径，两者不能合并。阈值比较通常针对期望法向投影的幅值；反方向力、切向力或合 wrench 超限仍需独立安全检查，不能因法向符号不匹配而被忽略。
 
-`driver_compensation` 描述驱动器已经完成的补偿，`model_compensation` 描述本文控制器还要增加的补偿。后者建议只允许 `none`、`gravity` 和 `nonlinear` 三种枚举值。示例表示驱动器接收原始关节力矩，上层仅加入重力补偿。`formulation` 只允许 `direct_wrench` 或 `inertia_shaped`，接口 `command` 则明确区分 `raw_joint_torque` 与 `compensated_joint_torque`。
+`driver_compensation` 描述驱动器已经完成的补偿，`model_compensation` 描述本文控制器还要增加的补偿。后者建议只允许 `none`、`gravity` 和 `nonlinear` 三种枚举值。示例表示驱动器接收原始关节力矩，上层仅加入重力补偿。
 
-控制器加载配置时至少应验证：数组长度均为 6、所有元素有限、虚拟质量严格为正、刚度与阻尼比非负、截止频率低于 Nyquist 频率、frame 存在、模型哈希匹配，以及安全限制不超过硬件允许值。若 `driver_compensation` 已包含重力，则 `model_compensation: gravity` 或 `nonlinear` 应判定为冲突并拒绝使能，而不是只打印警告。运行日志应记录最终生效配置的完整内容或哈希，而不只是文件路径，因为同一路径下的文件可能已经改变。
+`formulation` 只允许 `direct_wrench` 或 `inertia_shaped`，接口 `command` 则明确区分 `raw_joint_torque` 与 `compensated_joint_torque`。
+
+控制器加载配置时至少应验证：数组长度均为 6、所有元素有限、虚拟质量严格为正、刚度与阻尼比非负、截止频率低于 Nyquist 频率、frame 存在、模型哈希匹配，以及安全限制不超过硬件允许值。
+
+若 `driver_compensation` 已包含重力，则 `model_compensation: gravity` 或 `nonlinear` 应判定为冲突并拒绝使能，而不是只打印警告。运行日志应记录最终生效配置的完整内容或哈希，而不只是文件路径，因为同一路径下的文件可能已经改变。
 
 可以[下载配置校验脚本 `validate_impedance_config.py`](validate_impedance_config.py)。脚本依赖 PyYAML，运行方式为：
 
@@ -1481,6 +1496,7 @@ $$
 | $\operatorname{Im}(Z_x)/\omega$ | $D_d$ | 阻尼及速度滤波影响 |
 | $\operatorname{Re}(Z_x)$ 对 $\omega^2$ 的负斜率 | $M_d$ | 实际表观惯量是否符合设计 |
 | 幅值突峰或相位快速下降 | 未建模模态、延迟或接触共振 | 需要降低工作带宽或修改结构 |
+{.table-readable}
 
 每个频点应先等待过渡过程衰减，再截取整数个周期，通过同频正弦/余弦投影或 FFT 得到复数 $F(j\omega)$ 与 $\delta X(j\omega)$。还应计算相干性或至少检查该频率分量是否明显高于噪声；当位移幅值接近编码器分辨率时，直接相除会产生没有意义的巨大阻抗。
 
@@ -1516,15 +1532,23 @@ python3 analyze_impedance_log.py impedance_response.csv \
   --acceptance impedance_acceptance_example.json
 ```
 
-脚本只依赖 Python 标准库，要求 CSV 至少包含 `time_s`、`force_n` 和 `position_m` 三列。它会输出基线位置、稳态位移、稳态外力、估计刚度、峰值位移、超调率、加载与卸载的 2% 稳定时间、卸载后位置 RMS，以及平均、最短和最长记录间隔。例如默认参数的等效刚度应接近设定的 $1000\,\mathrm{N/m}$，但不能要求浮点结果恰好等于理论值。可以下载[示例验收阈值 `impedance_acceptance_example.json`](impedance_acceptance_example.json)；使用 `--acceptance` 后，任一指标超限都会输出具体失败项并以非零状态码退出。
+脚本只依赖 Python 标准库，要求 CSV 至少包含 `time_s`、`force_n` 和 `position_m` 三列。它会输出基线位置、稳态位移、稳态外力、估计刚度、峰值位移、超调率、加载与卸载的 2% 稳定时间、卸载后位置 RMS，以及平均、最短和最长记录间隔。
+
+例如默认参数的等效刚度应接近设定的 $1000\,\mathrm{N/m}$，但不能要求浮点结果恰好等于理论值。可以下载[示例验收阈值 `impedance_acceptance_example.json`](impedance_acceptance_example.json)；使用 `--acceptance` 后，任一指标超限都会输出具体失败项并以非零状态码退出。
 
 输入检查会拒绝重复表头、缺失数值、NaN/Inf 和非递增时间戳；直接调用 `analyze()` 也遵守相同约束。验收时非有限指标必须判为失败，不能只比较 `actual > limit`：NaN 与阈值的比较会返回假，可能使无效结果被误报为通过。可先把 CSV 的一个位置值改成 `nan`，确认脚本以非零状态退出，再使用正常数据复测。
 
-只看平均间隔会漏掉局部异常：将原本每 $10\,\mathrm{ms}$ 一条记录中的一个时间戳推迟 $9\,\mathrm{ms}$，相邻两段就变成 $19\,\mathrm{ms}$ 和 $1\,\mathrm{ms}$，整段平均值仍为 $10\,\mathrm{ms}$。示例 JSON 因此增加 `max_sample_period_relative_deviation: 0.05`，要求**每个记录间隔**相对 `expected_sample_period_s` 的偏差不超过 $5\%$；脚本检查最短与最长间隔即可覆盖两端。这个阈值只服务于此处的固定周期仿真，实际记录器应按预先声明的日志节奏设置。旧配置若省略此可选字段，仍只验收平均间隔。
+只看平均间隔会漏掉局部异常：将原本每 $10\,\mathrm{ms}$ 一条记录中的一个时间戳推迟 $9\,\mathrm{ms}$，相邻两段就变成 $19\,\mathrm{ms}$ 和 $1\,\mathrm{ms}$，整段平均值仍为 $10\,\mathrm{ms}$。
+
+示例 JSON 因此增加 `max_sample_period_relative_deviation: 0.05`，要求**每个记录间隔**相对 `expected_sample_period_s` 的偏差不超过 $5\%$；脚本检查最短与最长间隔即可覆盖两端。
+
+这个阈值只服务于此处的固定周期仿真，实际记录器应按预先声明的日志节奏设置。旧配置若省略此可选字段，仍只验收平均间隔。
 
 这里的 2% 稳定时间定义为：从阶跃开始，到此后所有样本都保持在最终位移 $\pm2\%$ 带内的最早时刻。卸载稳定时间使用相同带宽，但目标改为加载前的基线位置。若记录结束时响应仍在带外，脚本返回无穷大并使有限阈值验收失败。真机噪声较大时，可以在验收定义中增加保持时间或基于噪声地板设置绝对最小带宽，不能通过任意放大 2% 带来掩盖振荡。
 
-脚本默认使用施力阶段最后 $20\%$ 的样本估计稳态值。这要求施力时间足够长；如果系统在该窗口仍未稳定，计算出的“等效刚度”会混入动态响应。此最小示例假定基线外力已归零；有预载时应先定义增量力与增量位移。记录间隔异常可以提示日志缺口或调度抖动，但仅凭这三列无法区分其原因，也不能推断控制循环的 deadline miss；还需结合命令序号、降采样配置和控制线程计时。真机数据还应先排除状态切换、碰撞尖峰和饱和区间，并将排除规则写入报告。分析工具负责计算指标，是否通过由试验前冻结的阈值决定；本脚本读取 JSON，下文参数包中的 `acceptance.yaml` 是工程组织示意，不能直接传给该脚本。
+脚本默认使用施力阶段最后 $20\%$ 的样本估计稳态值。这要求施力时间足够长；如果系统在该窗口仍未稳定，计算出的“等效刚度”会混入动态响应。此最小示例假定基线外力已归零；有预载时应先定义增量力与增量位移。记录间隔异常可以提示日志缺口或调度抖动，但仅凭这三列无法区分其原因，也不能推断控制循环的 deadline miss；还需结合命令序号、降采样配置和控制线程计时。
+
+真机数据还应先排除状态切换、碰撞尖峰和饱和区间，并将排除规则写入报告。分析工具负责计算指标，是否通过由试验前冻结的阈值决定；本脚本读取 JSON，下文参数包中的 `acceptance.yaml` 是工程组织示意，不能直接传给该脚本。
 
 一个参数版本只有在独立测试轨迹、不同初始姿态以及允许的负载范围内均通过，才适合标记为可发布版本；用于调参的数据不能同时充当唯一验收数据。
 
@@ -1749,6 +1773,7 @@ $$
 | 关节力矩传感器 | 可观察整条机械臂上的接触 | 外力定位和 $J^{-T}$ 映射受奇异性影响 |
 | 电机电流估计 | 不增加传感器 | 摩擦、减速器效率和电流环误差较大 |
 | 动量观测器 | 不直接对速度求二阶导，适合碰撞检测 | 强依赖动力学模型与关节力矩质量 |
+{.table-readable}
 
 #### 先确定测得的力矩代表什么 {#external-torque-sign}
 
@@ -1765,7 +1790,9 @@ $$\boxed{\hat\tau_{ext}=\hat M(q)\ddot q+\hat h(q,\dot q)-\tau_{meas}}.$$
 
 厂商返回的“关节力矩”可能是电机侧估计、传动后的轴力矩、已减重力的残差，或已经定义好方向的外力矩估计。必须按接口语义解释；若返回值已经是外力估计，再减一遍模型会重复补偿。实际残差还包含模型误差、摩擦、加速度估计误差与传感器零偏，不能把它们全部解释成接触。
 
-[external_wrench_check.py](external_wrench_check.py) 用带旋转和偏移工具的合成机械臂核对这个符号：在相同 $q,\dot q,\ddot q$ 下，分别计算有、无外力的逆动力学，验证两者之差为 $J^TF_{ext}$；再把所得执行器力矩和外力交给正向动力学，检查是否恢复原加速度。静止与运动两例的力矩等式误差均低于 $1.1\times10^{-14}\,\mathrm{N\,m}$，这是模型内部的浮点一致性，**不是传感器精度**。[计算结果](assets/external-wrench-results.json)、[Pinocchio 4.1.0 的外力处理](https://github.com/stack-of-tasks/pinocchio/blob/v4.1.0/include/pinocchio/src/algorithm/rnea.hxx)
+[external_wrench_check.py](external_wrench_check.py) 用带旋转和偏移工具的合成机械臂核对这个符号：在相同 $q,\dot q,\ddot q$ 下，分别计算有、无外力的逆动力学，验证两者之差为 $J^TF_{ext}$；再把所得执行器力矩和外力交给正向动力学，检查是否恢复原加速度。
+
+静止与运动两例的力矩等式误差均低于 $1.1\times10^{-14}\,\mathrm{N\,m}$，这是模型内部的浮点一致性，**不是传感器精度**。[计算结果](assets/external-wrench-results.json)、[Pinocchio 4.1.0 的外力处理](https://github.com/stack-of-tasks/pinocchio/blob/v4.1.0/include/pinocchio/src/algorithm/rnea.hxx)
 
 ```bash
 python3 -B external_wrench_check.py
@@ -1857,23 +1884,39 @@ $$
 真正可用的阻抗控制器不是一条孤立公式，而是一套包含模型契约、实时信号链、状态机、安全边界和分阶段验收的闭环系统。
 
 
+## 同样是偏离 2 cm，为什么回拉力不同？ {#worked-case}
+
+在一维仿真里固定目标，把离开目标的方向取为正。设弹簧刚度为 100 N/m，阻尼为 10 N·s/m。位移为 +0.02 m 时，弹簧项始终为 −2 N。
+
+若还在以 +0.1 m/s 远离，阻尼项为 −1 N，两项合计 −3 N。若正以 −0.1 m/s 返回，两项合计 −1 N。把同一位置上的两种速度成对测试，可以单独检查阻尼符号。这里只相加弹簧和阻尼项，未计算完整关节力矩。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 末端力用工具坐标表示，雅可比用基座坐标表示，能把六个数直接送进雅可比转置吗？</summary>
 
-1. 统一位置、速度、力矩和 wrench 的坐标系与单位，先在仿真中观察阻抗参数对响应的影响。
-2. 比较有无重力补偿、接触切换和力矩饱和时的行为；静态刚度曲线合理不等于接触过程满足稳定性与安全要求。
-3. 把单个日志时间戳推迟 9 ms，确认 10 ms 平均间隔保持时仍能检出 19 ms／1 ms 的局部偏差；日志间隔不能直接等同于控制线程 deadline。
+先统一表达坐标系、作用点和六维分量顺序。若同时改变参考点，还要计入力臂带来的力矩。用同一组虚位移核对两侧做功，并分别检查米、弧度、牛顿和牛米。
 
-<details>
-<summary>参考答案与解析（3 项，顺序对应上文）</summary>
-
-1. 用同一坐标系和单位定义位置误差、速度、关节力矩与末端 wrench，再在仿真中逐项改变刚度/阻尼观察动态响应。坐标变换与 Jacobian 转置的方向要配套。
-
-2. 有无重力补偿会改变静态误差；接触切换、饱和与离散时延还会改变动态行为。静态力—位移斜率合理只验证局部关系，不能证明接触稳定性或所有安全条件。
-
-3. 把一个中间时间戳延后 9 ms，会把相邻 10 ms 间隔变成 19 ms 和 1 ms，而首末总时长不变。应检查逐间隔偏差及时间戳语义；日志写入间隔不能直接代表控制线程 deadline。
+[回看坐标系和参考点](#把坐标系写成控制器接口契约)
 
 </details>
 
-**通过条件：** 单位/坐标一致，仿真分别记录静态、接触与饱和响应；时间戳反例能检出局部异常，而非只报告平均频率。
+<details class="blog-question">
+<summary>2. 静态压入 2 mm 测得 4 N，就能断定接触过程稳定吗？</summary>
+
+若已扣除偏置且局部线性过原点，这一对数值对应约 2000 N/m。它没有给出碰撞峰值、衰减或饱和情况。在仿真中分开切换重力补偿、接触和力矩上限，观察静偏差与瞬态。
+
+[回看接触稳定性](#93-接触稳定性与被动性)
+
+</details>
+
+<details class="blog-question">
+<summary>3. 日志平均间隔为 10 ms，把一个中间时间戳推迟 9 ms，平均值和相邻两段分别变成多少？</summary>
+
+首末时刻不变，平均仍为 10 ms。原本均匀的相邻两段变为 19 ms 和 1 ms。判断控制线程是否超时还需记录它的开始、完成和截止时刻，先查日志时间戳在哪个环节生成。
+
+[回看采样和时间对齐](#63-速度滤波时间对齐与实时循环)
+
+</details>
+
+**动手验收** 在离线模型中核对坐标变换前后的做功，逐项改变增益与补偿，保存峰值和稳态误差。对日志注入一次 9 ms 偏移，验证逐段检查能找出两处异常。

@@ -1,0 +1,7 @@
+{{- /* Use the rendered heading as the single source for cards and filtering.
+  Return plain text, including literal characters such as & and +. */ -}}
+{{- $title := "" -}}
+{{- with index .Fragments.HeadingsMap "worked-case" -}}
+  {{- $title = .Title | plainify | htmlUnescape -}}
+{{- end -}}
+{{- return $title -}}

@@ -2,7 +2,7 @@
   {
     "id": "kinematics",
     "title": "机械臂运动学",
-    "description": "从坐标与 Jacobian 到解析解、数值 IK 和工作空间；实现章节可按所用工具选择。",
+    "description": "先核对坐标和运动方向。需要写求解器时，可直接比较 Pinocchio、PyTorch 和 Pink 的实现。",
     "posts": [
       "posts/robotics/kinematics/kinematics-introduction.md",
       "posts/robotics/kinematics/six-dof-kinematics/index.md",
@@ -12,6 +12,26 @@
       "posts/robotics/kinematics/pytorch/index.md",
       "posts/pink/index.md",
       "posts/robotics/workspace/whole-workspace/index.md"
+    ],
+    "stages": [
+      {
+        "id": "frames",
+        "first": "posts/robotics/kinematics/kinematics-introduction.md",
+        "title": "从关节角算到工具位姿",
+        "goal": "画出基座、法兰和工具坐标系。换一把更长的工具，反推法兰应移到哪里。"
+      },
+      {
+        "id": "redundancy",
+        "first": "posts/robotics/kinematics/jacobian/index.md",
+        "title": "看懂速度映射与冗余自由度",
+        "goal": "用同一组关节速度比较两处工具点的线速度，再画出七轴手臂的肘部运动范围。"
+      },
+      {
+        "id": "solvers",
+        "first": "posts/robotics/kinematics/pinocchio/index.md",
+        "title": "选逆解、验误差、查工作空间",
+        "goal": "对同一目标试几个初值，把位置误差、姿态误差和关节限位分别记下来。"
+      }
     ]
   },
   {
@@ -37,6 +57,38 @@
       "posts/robotics/control/impedance-control/index.md",
       "posts/planner/to_mpc_wbc/index.md",
       "posts/thesis/elmp/index.md"
+    ],
+    "stages": [
+      {
+        "id": "search",
+        "first": "posts/ai/algorithms/Astar/Astar-introduction/index.md",
+        "title": "在栅格里找路",
+        "goal": "让两种搜索使用相同的边权和碰撞规则，比较路径代价，再逐段检查简化后的折线。"
+      },
+      {
+        "id": "tasks",
+        "first": "posts/planner/task-and-motion-planning/index.md",
+        "title": "把操作任务拆成可行的动作",
+        "goal": "追踪一次抓取失败，写出哪些候选能排除、哪些还要换姿态或换顺序重试。"
+      },
+      {
+        "id": "timing",
+        "first": "posts/casadi/index.md",
+        "title": "给路径分配时间",
+        "goal": "固定一条几何路径，分别检查速度、加速度与力矩。指出是哪一项限制了提速。"
+      },
+      {
+        "id": "signals",
+        "first": "posts/pid/index.md",
+        "title": "从采样数据解释跟踪误差",
+        "goal": "把目标、反馈与控制输出画在同一时间轴上，检查滤波延迟、饱和与参数偏差。"
+      },
+      {
+        "id": "control",
+        "first": "posts/robotics/control/impedance-control/index.md",
+        "title": "从接触响应到整机控制",
+        "goal": "选一个接触任务，标出谁给参考轨迹、谁更新控制量、谁处理执行约束。"
+      }
     ]
   },
   {
@@ -51,12 +103,32 @@
       "posts/calibration/kinematics/index.md",
       "posts/calibration/omnicalib/index.md",
       "posts/calibration/interactive-contact-calibration/index.md"
+    ],
+    "stages": [
+      {
+        "id": "targets",
+        "first": "posts/calibration/opencv/index.md",
+        "title": "从图像提取标定点",
+        "goal": "在同一帧上标出检测点与对应的物理点，核对顺序、尺度和漏检情况。"
+      },
+      {
+        "id": "transforms",
+        "first": "posts/calibration/model/index.md",
+        "title": "辨认外参与关节偏差",
+        "goal": "写清变换方向，把候选参数代回未参与拟合的姿态，检查残差是否随关节角变化。"
+      },
+      {
+        "id": "observation",
+        "first": "posts/calibration/omnicalib/index.md",
+        "title": "判断无靶标观测能约束什么",
+        "goal": "给出一种不改变观测的参数变化，再找能打破这种歧义的新动作或接触方向。"
+      }
     ]
   },
   {
     "id": "ai",
     "title": "强化学习、生成与多模态模型",
-    "description": "先用 Transformer 与训练指标建立共同语言，再按视觉生成、强化学习或优化器分支选读；最后进入信息论、权重编辑与 Agent 自改进。各分支可以独立进入。",
+    "description": "初学者可从 Transformer 与训练指标入手。已有训练记录时，按输出、奖励或优化器选择相应的一组。",
     "posts": [
       "posts/ai/algorithms/overview.md",
       "posts/ai/robust-regression-loss/index.md",
@@ -79,12 +151,44 @@
       "posts/ai/weight-space-programming/index.md",
       "posts/ai/corecoder/index.md",
       "posts/ai/rrsi/index.md"
+    ],
+    "stages": [
+      {
+        "id": "training",
+        "first": "posts/ai/algorithms/overview.md",
+        "title": "读懂损失与训练记录",
+        "goal": "找出一个样本的输入、预测和监督目标，手算一次误差，再说明训练日志怎样汇总它。"
+      },
+      {
+        "id": "vision",
+        "first": "posts/ai/vision-transformers/index.md",
+        "title": "追踪图像进入模型后的变化",
+        "goal": "画出一张图片变成视觉特征的过程，对比检测、问答和生成任务各自需要的输出。"
+      },
+      {
+        "id": "reward",
+        "first": "posts/ai/gymnasium/1/index.md",
+        "title": "从回报算到策略更新",
+        "goal": "用一条短轨迹算出终止与截断时的目标值，再对比偏好对、组内奖励和序列概率比。"
+      },
+      {
+        "id": "optimizers",
+        "first": "posts/ai/muon-optimizer/index.md",
+        "title": "检查优化器的一步更新",
+        "goal": "固定梯度，比较动量、矩阵变换和学习率分别改变了更新的哪个部分。"
+      },
+      {
+        "id": "generalization",
+        "first": "posts/ai/foundations-modern-ai/index.md",
+        "title": "评估模型修改能否迁移",
+        "goal": "分开记录提出修改、筛选候选与最终评估用的数据，判断改进在哪些任务上仍成立。"
+      }
     ]
   },
   {
     "id": "embodied-ai",
     "title": "具身策略与机器人学习",
-    "description": "先定义示教标签并用 ACT 走通动作学习，再进入 VLA 的动作表示、适应与实时执行；视频数据、世界模型、分层决策和全身控制按研究目标选读。",
+    "description": "从一段示教出发，沿训练、部署、任务评测往下读。处理人体视频或开发全身控制时，也可以直接选相应的一组。",
     "posts": [
       "posts/ai/vla-world-model-data/index.md",
       "posts/ai/lerobot-act/index.md",
@@ -98,6 +202,7 @@
       "posts/ai/residual-reinforcement-learning/index.md",
       "posts/ai/real-time-chunking/index.md",
       "posts/ai/pyrua-lean/index.md",
+      "posts/ai/pyrua-followups/index.md",
       "posts/ai/lento-1/index.md",
       "posts/ai/pear/index.md",
       "posts/ai/gen-1-5/index.md",
@@ -116,6 +221,68 @@
       "posts/ai/supermimic/index.md",
       "posts/ai/morphmimic/index.md",
       "posts/ai/vflash/index.md"
+    ],
+    "stages": [
+      {
+        "id": "demonstrations",
+        "first": "posts/ai/vla-world-model-data/index.md",
+        "title": "从示教构造训练样本",
+        "goal": "画出一段示教的时间轴，标出图像、真实动作、补齐位置和实际执行时刻。"
+      },
+      {
+        "id": "actions",
+        "first": "posts/ai/vla-evolution/index.md",
+        "title": "解读 VLA 的动作表示",
+        "goal": "把模型输出还原成一次运动，逐项核对坐标系、旋转表示、单位与动作时间跨度。"
+      },
+      {
+        "id": "realtime",
+        "first": "posts/ai/rma-umi-rtc-deployment/index.md",
+        "title": "让新动作接上正在执行的动作",
+        "goal": "为一次推理标出观测时间、计算结束时间和第一条还来得及执行的指令。"
+      },
+      {
+        "id": "agents",
+        "first": "posts/ai/pyrua-lean/index.md",
+        "title": "拆解机器人智能体的闭环",
+        "goal": "追踪一次失败重试，标出哪里重新观测、哪里执行动作，再复算成功率与耗时。"
+      },
+      {
+        "id": "evidence",
+        "first": "posts/ai/pear/index.md",
+        "title": "检查策略训练和评测证据",
+        "goal": "把训练奖励、示范条件、测试分布与失败次数列在一起，说明结论能推广到哪一步。"
+      },
+      {
+        "id": "retargeting",
+        "first": "posts/ai/molmo-motion/index.md",
+        "title": "从人手与物体运动到重定向",
+        "goal": "对照原视频与目标机体，分别检查遮挡、尺度变化和接触点相对滑动。"
+      },
+      {
+        "id": "world",
+        "first": "posts/ai/video-to-data/index.md",
+        "title": "从视频到世界模型",
+        "goal": "追踪一段视频怎样分成训练样本，核对相邻帧、动作条件和验证集的关系。"
+      },
+      {
+        "id": "hierarchy",
+        "first": "posts/ai/jev-decision-layer/index.md",
+        "title": "从语言目标走到可执行技能",
+        "goal": "选一条多步指令，为每一步写出观测依据、执行条件和失败后的重选规则。"
+      },
+      {
+        "id": "body",
+        "first": "posts/ai/light-loco-parkour/index.md",
+        "title": "检查全身动作怎么衔接",
+        "goal": "沿两段全身运动标出技能切换、模仿终止与关节映射的位置，解释换机体时要重新核对哪些量。"
+      },
+      {
+        "id": "decoding",
+        "first": "posts/ai/vflash/index.md",
+        "title": "拆解视觉解码的耗时",
+        "goal": "把视觉编码、坐标解码和控制等待分开计时，估算局部提速能省下多少总时间。"
+      }
     ]
   },
   {
@@ -130,6 +297,26 @@
       "posts/meshcat/index.md",
       "posts/isaaclab/UsdContext/index.md",
       "posts/opengl/index.md"
+    ],
+    "stages": [
+      {
+        "id": "depth",
+        "first": "posts/ai/multiview-geometry/index.md",
+        "title": "从图像恢复空间结构",
+        "goal": "手算一个像素误差对深度的影响，再找一个点云配准误差很小但位置仍有歧义的例子。"
+      },
+      {
+        "id": "collision",
+        "first": "posts/thesis/coacd/index.md",
+        "title": "构造可用的碰撞几何",
+        "goal": "对比网格与凸分解结果，检查狭槽或开口是否仍容得下待通过的物体。"
+      },
+      {
+        "id": "scene",
+        "first": "posts/meshcat/index.md",
+        "title": "定位场景显示问题",
+        "goal": "用已知位置的小物体检查父子变换、场景加载和相机视角，逐步缩小问题范围。"
+      }
     ]
   },
   {
@@ -143,6 +330,26 @@
       "posts/cpp/smart-pointer/index.md",
       "posts/queue/index.md",
       "posts/cmake/ExternalProject_Add/index.md"
+    ],
+    "stages": [
+      {
+        "id": "toolchain",
+        "first": "posts/cpp/gcc/index.md",
+        "title": "固定编译与运行环境",
+        "goal": "在两个终端各做一次干净构建，记录编译器路径、标准选项及运行时加载的库。"
+      },
+      {
+        "id": "lifetime",
+        "first": "posts/cpp/std/index.md",
+        "title": "追踪对象和任务的生命周期",
+        "goal": "对一个延迟执行的任务，写出值何时复制、引用何时失效、最后由谁释放资源。"
+      },
+      {
+        "id": "ordering",
+        "first": "posts/queue/index.md",
+        "title": "找出并行工作缺少的依赖",
+        "goal": "画出生产、消费与完成信号的顺序，再用同样的方法检查并行构建的依赖边。"
+      }
     ]
   },
   {
@@ -156,6 +363,26 @@
       "posts/python/tqdm/index.md",
       "posts/vscode/debug/index.md",
       "posts/vscode/two-env/index.md"
+    ],
+    "stages": [
+      {
+        "id": "interpreter",
+        "first": "posts/python/version/index.md",
+        "title": "核对解释器与包的来源",
+        "goal": "记录启动程序的完整路径、导入模块的位置与构建所用的 Python 版本。"
+      },
+      {
+        "id": "reporting",
+        "first": "posts/python/f_string/index.md",
+        "title": "让输出数字准确反映进度",
+        "goal": "用最后一批不足整批的数据，核对计数单位、显示精度和最终总数。"
+      },
+      {
+        "id": "debug",
+        "first": "posts/vscode/debug/index.md",
+        "title": "对齐调试器和终端",
+        "goal": "在断点处检查解释器、工作目录与变量值，再和新终端运行相同脚本的结果比较。"
+      }
     ]
   },
   {
@@ -167,6 +394,20 @@
       "posts/cuda/warp/index.md",
       "posts/nvidia/no_devices/index.md",
       "posts/gui/qt/jetson/index.md"
+    ],
+    "stages": [
+      {
+        "id": "kernels",
+        "first": "posts/cuda/gcc/index.md",
+        "title": "定位编译和核函数问题",
+        "goal": "先让最小示例完成编译与运行，再用线程坐标推算访存顺序。"
+      },
+      {
+        "id": "device",
+        "first": "posts/nvidia/no_devices/index.md",
+        "title": "区分设备可见性和显示问题",
+        "goal": "分开记录系统识别的设备、程序可用的设备和当前图形会话。"
+      }
     ]
   },
   {
@@ -180,6 +421,20 @@
       "posts/egl/x11_warnning/index.md",
       "posts/xcb/post_2.md",
       "posts/vscode/gdm/index.md"
+    ],
+    "stages": [
+      {
+        "id": "widgets",
+        "first": "posts/gui/qt/qt5/index.md",
+        "title": "从空窗口逐步接回应用",
+        "goal": "先显示一个空窗口，再接入控件、信号与绘图刷新，记录首次出现问题的步骤。"
+      },
+      {
+        "id": "session",
+        "first": "posts/egl/x11_warnning/index.md",
+        "title": "区分插件、图形上下文与登录会话",
+        "goal": "对照同一程序在两个会话中的表现，把插件加载、窗口创建和实际绘制分开检查。"
+      }
     ]
   },
   {
@@ -196,6 +451,32 @@
       "posts/network-protocol/c++_udp.md",
       "posts/network-protocol/fixed_IP.md",
       "posts/unicode/index.md"
+    ],
+    "stages": [
+      {
+        "id": "processes",
+        "first": "posts/linux/watch/index.md",
+        "title": "观察进程与短时故障",
+        "goal": "为两次采样记录时间与进程启动信息，判断是否漏掉短时尖峰或跟错进程。"
+      },
+      {
+        "id": "serial",
+        "first": "posts/dialout/udev/index.md",
+        "title": "识别串口设备和对应应答",
+        "goal": "先确认端口指向哪台设备，再检查一条完整应答是否属于当前请求。"
+      },
+      {
+        "id": "messages",
+        "first": "posts/network-protocol/tcp-udp-introduction.md",
+        "title": "识别消息边界与重试风险",
+        "goal": "在本机回环上拆分一条消息或交换两条消息的到达顺序，观察接收端怎样处理。"
+      },
+      {
+        "id": "bytes",
+        "first": "posts/network-protocol/fixed_IP.md",
+        "title": "追踪网络路径与字节内容",
+        "goal": "对一条消息分别核对实际出口和编码后的字节，分清未送达与解码错误。"
+      }
     ]
   }
 ]

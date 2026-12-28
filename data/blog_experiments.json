@@ -1,0 +1,360 @@
+[
+  {
+    "id": "geometry",
+    "title": "把图像变成空间位置",
+    "items": [
+      {
+        "id": "camera",
+        "post": "posts/ai/lento-1/index.md",
+        "label": "Lento 反投影",
+        "question": "半个像素会让落点偏多少？",
+        "tryIt": "先把行列各加半个像素，再只改深度。比较相机平面内的偏移和预备点的高度。",
+        "shortcode": "lento-camera"
+      },
+      {
+        "id": "letterbox",
+        "post": "posts/ai/ultralytics/index.md",
+        "label": "检测框坐标",
+        "question": "同一张图缩放后，框为什么会错位？",
+        "tryIt": "在固定方形和最小矩形间切换。先看填充了多少像素，再核对映射回原图的四条边。",
+        "shortcode": "ultralytics-geometry"
+      },
+      {
+        "id": "multiview",
+        "post": "posts/ai/multiview-geometry/index.md",
+        "label": "多视图几何",
+        "question": "重投影完全重合，深度就对了吗？",
+        "tryIt": "按相同比例改变基线和深度，检查像素误差能否揭示尺度变化。再试一次外参反向。",
+        "standalone": "/labs/multiview-geometry/"
+      },
+      {
+        "id": "surfaces",
+        "post": "posts/calibration/interactive-contact-calibration/index.md",
+        "label": "接触标定",
+        "question": "再触碰一次，能多确定一个方向吗？",
+        "tryIt": "先重复平行表面，再把法向夹角改成 15° 和 90°，对照两个方向上的不确定性。",
+        "shortcode": "deployment-lab"
+      },
+      {
+        "id": "prior",
+        "post": "posts/calibration/omnicalib/index.md",
+        "label": "OmniCalib 先验",
+        "question": "把先验收得更紧，估计就更准吗？",
+        "tryIt": "比较两个有偏先验，再增加独立激励。把估计误差和估计的标准差分别记下来。",
+        "shortcode": "omnicalib-prior"
+      }
+    ]
+  },
+  {
+    "id": "movement",
+    "title": "检查路径、反馈与传感器",
+    "items": [
+      {
+        "id": "grid",
+        "post": "posts/ai/algorithms/Astar/Astar-cpp/index.md",
+        "label": "三维栅格 A*",
+        "question": "相邻格被占，体对角线还能走吗？",
+        "tryIt": "先清空障碍，比一比两种邻接的长度。再封住起点，试着只放开一个出口。",
+        "shortcode": "path-lab"
+      },
+      {
+        "id": "shortcut",
+        "post": "posts/ai/algorithms/Astar/Astar-introduction/index.md",
+        "label": "视线裁剪",
+        "question": "机器人的半径增加 1 cm，能删除的折点变了吗？",
+        "tryIt": "先比较半径 9 cm 和 10 cm 的直连余量，再试 50 cm，检查原来的绕行段。",
+        "shortcode": "path-lab"
+      },
+      {
+        "id": "slot",
+        "post": "posts/thesis/coacd/index.md",
+        "label": "CoACD 槽口",
+        "question": "组合指标相同，量规都能通过吗？",
+        "tryIt": "保持填充体积相同，把槽宽从 8 mm 调到 12 mm。比较重叠、接触和留有间隙时的几何指标。",
+        "shortcode": "slot-lab"
+      },
+      {
+        "id": "ruckig",
+        "post": "posts/trajectory/ruckig/index.md",
+        "label": "Ruckig 分段时间",
+        "question": "行程缩短时，匀速段和恒加速度段谁先消失？",
+        "tryIt": "从 8 m 切换到 3 m 和 0.256 m，再试低限速。比较速度和加速度的峰值与平台时长。",
+        "shortcode": "ruckig-step1"
+      },
+      {
+        "id": "filter",
+        "post": "posts/robotics/control/robot-filters/index.md",
+        "label": "实时滤波",
+        "question": "静止时更稳，起步时会慢多少？",
+        "tryIt": "固定信号和噪声倍率，调节 One Euro 的最低截止频率。切换静止片段与运动开头，看抖动和滞后。",
+        "shortcode": "robot-filter-lab"
+      },
+      {
+        "id": "timing",
+        "post": "posts/robotics/dynamics/parameter-identification/index.md",
+        "label": "动力学辨识",
+        "question": "20 ms 的延迟会被拟合成什么参数？",
+        "tryIt": "保留训练和验证的频率差异。先复现力通道滞后，再按已知延迟对齐，比较验证误差。",
+        "shortcode": "identification-timing"
+      },
+      {
+        "id": "cart-speed",
+        "post": "posts/robotics/dynamics/differentiable-simulation/index.md",
+        "label": "小车速度",
+        "question": "小车多走了多远，离目标更近了吗？",
+        "tryIt": "把速度从 1 调到 1.5 米每秒，再继续加速。比较终点和损失导数的符号。",
+        "shortcode": "cart-lab"
+      },
+      {
+        "id": "speed-step",
+        "post": "posts/robotics/dynamics/differentiable-simulation/index.md",
+        "label": "车速与学习率",
+        "question": "算出应该加速，为什么调快以后反而离目标更远？",
+        "tryIt": "从每秒 1 米出发，依次选 0.25、0.50 和 0.60。比较新旧终点分别在旗标哪一侧、相距多远。",
+        "shortcode": "cart-step"
+      },
+      {
+        "id": "cart-frame",
+        "post": "posts/robotics/dynamics/differentiable-simulation/index.md",
+        "label": "一步与十步",
+        "question": "同样走了 10 厘米，多推 1 牛顿的效果为什么不同？",
+        "tryIt": "让推力抵消阻力，再把 0.1 秒分成 1、2、10 步，比较路程和增加的路程。",
+        "shortcode": "cart-compare"
+      },
+      {
+        "id": "cart-arrival",
+        "post": "posts/robotics/dynamics/differentiable-simulation/index.md",
+        "label": "到线与停车",
+        "question": "两车同时到线，哪辆还在向前走？",
+        "tryIt": "把第一秒的推力从 2 调到 3 牛顿，看看第二秒的力如何调整，再比较两次的末速度。",
+        "shortcode": "cart-stop"
+      },
+      {
+        "id": "damping",
+        "post": "posts/robotics/dynamics/differentiable-simulation/index.md",
+        "label": "可微仿真",
+        "question": "速度算得很准，阻尼导数也准吗？",
+        "tryIt": "先只增加每步迭代次数，再细分半秒内的时间步，分别比较迭代、方程解和连续解的导数。",
+        "shortcode": "gradient-lab"
+      },
+      {
+        "id": "impact",
+        "post": "posts/robotics/dynamics/differentiable-simulation/index.md",
+        "label": "碰墙概率",
+        "question": "端点刚好碰墙，两点斜率还等于概率的导数吗？",
+        "tryIt": "在两个端点刚好碰墙的预设间切换，比较两点斜率与成功概率的左右斜率。",
+        "shortcode": "gradient-lab"
+      },
+      {
+        "id": "cart-gain",
+        "post": "posts/robotics/dynamics/analytic-policy-gradient/index.md",
+        "label": "反馈控制",
+        "question": "每秒都看一次剩余距离，两秒后会到哪里？",
+        "tryIt": "先看增益为 0.5 的结果，再选更新一次后的增益。试试第一秒越过目标时，第二秒往哪边走。",
+        "shortcode": "cart-lab"
+      },
+      {
+        "id": "gain-step",
+        "post": "posts/robotics/dynamics/analytic-policy-gradient/index.md",
+        "label": "增益与学习率",
+        "question": "同样的学习率，改成每秒重新测距还能一步到达吗？",
+        "tryIt": "选 0.25，看小车越过目标后怎样往回走。再选 0.60，比较更新前后的损失。",
+        "shortcode": "cart-step"
+      },
+      {
+        "id": "cart-brake",
+        "post": "posts/robotics/dynamics/analytic-policy-gradient/index.md",
+        "label": "刹车策略",
+        "question": "为什么损失最小的车还没停稳？",
+        "tryIt": "先试 0 和 1，再试 0.8。比较离停车线的距离、末速度和总损失。",
+        "shortcode": "cart-stop"
+      },
+      {
+        "id": "apg",
+        "post": "posts/robotics/dynamics/analytic-policy-gradient/index.md",
+        "label": "解析策略梯度 APG",
+        "question": "同一条轨迹为什么给出相反的更新方向？",
+        "tryIt": "将第二步目标从 1 改成 0，比较完整梯度和截断梯度，再看各自更新一次后的真实损失。",
+        "shortcode": "gradient-lab"
+      },
+      {
+        "id": "cart-vote",
+        "post": "posts/robotics/dynamics/analytic-policy-gradient/index.md",
+        "label": "APG 与 PPO",
+        "question": "同一个动作让 APG 和 PPO 往两边调，取平均后呢？",
+        "tryIt": "比较落点 +2 与 +3 的单次贡献，再看加入落点 −1 后两条记录的平均贡献。",
+        "shortcode": "cart-compare"
+      },
+      {
+        "id": "clipping",
+        "post": "posts/robotics/dynamics/analytic-policy-gradient/index.md",
+        "label": "PPO 裁剪",
+        "question": "两个概率比都越界，PPO 还会更新吗？",
+        "tryIt": "先只裁一项，再让概率比向相反方向越界，核对每个动作的梯度贡献。",
+        "shortcode": "gradient-lab"
+      },
+      {
+        "id": "residual",
+        "post": "posts/ai/residual-reinforcement-learning/index.md",
+        "label": "残差控制",
+        "question": "补偿偏差为什么可能放大误差？",
+        "tryIt": "分别改常量补偿和反馈增益，观察平衡点与每一步误差倍率。再单独加长采样周期。",
+        "shortcode": "deployment-lab"
+      },
+      {
+        "id": "grasp",
+        "post": "posts/ai/robust-regression-loss/index.md",
+        "label": "夹指对称性",
+        "question": "偏了 179°，应该往哪边转？",
+        "tryIt": "保持预测角度和 Huber 阈值不变，切换夹指是否可互换，比较最短角和导数符号。",
+        "shortcode": "grasp-angle"
+      },
+      {
+        "id": "penalty",
+        "post": "posts/ai/robust-regression-loss/index.md",
+        "label": "鲁棒损失",
+        "question": "离群读数还会推着预测量走吗？",
+        "tryIt": "让预测值从 20 mm 出发，把读数从 20.5 mm 改到 23 mm。比较 Tukey 和 Huber 更新后的数值。",
+        "shortcode": "loss-step"
+      }
+    ]
+  },
+  {
+    "id": "action",
+    "title": "从示范生成动作",
+    "items": [
+      {
+        "id": "height",
+        "post": "posts/ai/video-to-data/index.md",
+        "label": "视频示范筛选",
+        "question": "抬得一样高，为什么只有一段轨迹合格？",
+        "tryIt": "比较平稳放回、一直举着和突然落下。核对每条判定规则在哪个时间段检查高度。",
+        "standalone": "/labs/video-to-data/"
+      },
+      {
+        "id": "flow",
+        "post": "posts/ai/vla-evolution/index.md",
+        "label": "双峰流场",
+        "question": "观测相同，生成的动作为什么分成两支？",
+        "tryIt": "分别从 −0.2、0 和 +0.2 开始，沿生成进度看三条轨迹何时分离。",
+        "shortcode": "vla-flow"
+      },
+      {
+        "id": "whitening",
+        "post": "posts/ai/last-action-tokenizer/index.md",
+        "label": "LAST 白化",
+        "question": "两个候选都没动，最近码字怎么换了？",
+        "tryIt": "先把长轴沿 x 方向放置，再把主轴转过 90°。看两个候选各自的距离变化。",
+        "shortcode": "last-whitening"
+      },
+      {
+        "id": "clocks",
+        "post": "posts/ai/vla-evolution/index.md",
+        "label": "动作块时钟",
+        "question": "控制频率提高，每轮还能执行同样长的时间吗？",
+        "tryIt": "固定预测和执行步数，只改变动作频率。再恢复频率，单独改变执行步数。",
+        "shortcode": "vla-clocks"
+      },
+      {
+        "id": "deadline",
+        "post": "posts/ai/rma-umi-rtc-deployment/index.md",
+        "label": "实时执行",
+        "question": "推理结束时，还有多少动作没过期？",
+        "tryIt": "分别载入推理超过执行间隔和旧块覆盖不足的例子。对照工作器占用与首个可用动作。",
+        "shortcode": "deployment-lab"
+      },
+      {
+        "id": "window",
+        "post": "posts/robotics/contact-preserving-retargeting/index.md",
+        "label": "接触前窗口",
+        "question": "夹爪想在接触前到位，至少要留几步？",
+        "tryIt": "固定目标距离与每步位移上限，增加前部固定间隔。观察还能用于靠近目标的间隔数。",
+        "shortcode": "contact-window"
+      }
+    ]
+  },
+  {
+    "id": "learning",
+    "title": "追踪梯度和训练信号",
+    "items": [
+      {
+        "id": "gradient",
+        "post": "posts/ai/supermimic/index.md",
+        "label": "SuperMimic 梯度",
+        "question": "前向轨迹相同，梯度能反向吗？",
+        "tryIt": "比较完整反传与切断中间状态梯度，先核对两步回报，再比较策略参数更新的方向。",
+        "standalone": "/labs/supermimic/"
+      },
+      {
+        "id": "sampling",
+        "post": "posts/ai/pear/index.md",
+        "label": "PEAR 采样",
+        "question": "一次成功很少见，多少组能同时看到成败？",
+        "tryIt": "固定每组采样数，依次选择 50%、2% 和 0.4% 的成功率。对照混合组概率与采样成本。",
+        "shortcode": "pear-sampling"
+      },
+      {
+        "id": "spectrum",
+        "post": "posts/ai/pion-muon-vla-rlvr/index.md",
+        "label": "Pion 谱更新",
+        "question": "方向变均匀，更新幅度也会相等吗？",
+        "tryIt": "用同一组集中谱切换提升次数，分别看方向比例和总幅度。再输入全零检查边界。",
+        "shortcode": "pion-spectrum"
+      },
+      {
+        "id": "batch",
+        "post": "posts/ai/muon-learning-rate-batch-size/index.md",
+        "label": "Muon 批量换算",
+        "question": "把 Batch 放大四倍，哪些量也要变？",
+        "tryIt": "比较四倍批量和接近饱和区的示例。分开记录学习率、动量系数和按样本累计的衰减。",
+        "shortcode": "muon-batch"
+      }
+    ]
+  },
+  {
+    "id": "inference",
+    "title": "核对推理成本与工具执行",
+    "items": [
+      {
+        "id": "cache",
+        "post": "posts/ai/llm-training-metrics/index.md",
+        "label": "KV 缓存",
+        "question": "并发翻倍，权重和缓存各增加多少？",
+        "tryIt": "先固定权重位宽和每条缓存长度，只增加序列数。再固定并发，改变权重位宽。",
+        "shortcode": "llm-budget"
+      },
+      {
+        "id": "accounting",
+        "post": "posts/ai/pyrua-lean/index.md",
+        "label": "PyRUA 调用",
+        "question": "少发几次请求，能少读多少重复输入？",
+        "tryIt": "保留原语事件总数，依次改变每组事件数和回传比例。分开记录调用轮数与累计输入。",
+        "shortcode": "pyrua-accounting"
+      },
+      {
+        "id": "routing",
+        "post": "posts/ai/jev-decision-layer/index.md",
+        "label": "Jev 路由",
+        "question": "阈值提高，上层调用值得吗？",
+        "tryIt": "先在验证组观察阈值与费用的关系，再保持阈值切到留出组，对照接受部分的错误率和平均调用费用。",
+        "shortcode": "jev-routing-lab"
+      },
+      {
+        "id": "selection",
+        "post": "posts/ai/rrsi/index.md",
+        "label": "RRSI 筛选",
+        "question": "得分差不多时，哪个候选会被保留？",
+        "tryIt": "载入候选并改变噪声带，观察接受条件。调整历史最高分，检查相同候选的判定是否变化。",
+        "standalone": "/labs/rrsi/"
+      },
+      {
+        "id": "edit",
+        "post": "posts/ai/corecoder/index.md",
+        "label": "CoreCoder 编辑",
+        "question": "只给一行旧文本，工具知道要改哪儿吗？",
+        "tryIt": "先只给返回行，再补上函数签名。切换允许、拒绝与计划模式，区分命中位置、写入与测试结果。",
+        "shortcode": "corecoder-edit"
+      }
+    ]
+  }
+]

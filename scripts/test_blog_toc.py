@@ -31,7 +31,9 @@ reading_prerequisites: Markdown
 
 ## [Reference](https://example.com/) and $x$ {#linked-label}
 
-## 中文公式 $q_1$ {#中文公式}
+[短链接](#equation)
+
+## 中文公式 $q_1$ {#中文公式 data-short-id="equation"}
 """
 
 
@@ -52,6 +54,7 @@ class TocPage(HTMLParser):
         self.content_languages = []
         self.content_language_attributes = []
         self.generic_body_language = None
+        self.reading_order = []
         self.search_trigger_languages = []
         self.feed(html)
 
@@ -73,6 +76,9 @@ class TocPage(HTMLParser):
             self.id_tags[attrs["id"]] = tag
         group = next((item[1] for item in reversed(self.stack) if item[1]), None)
         classes = attrs.get("class", "").split()
+        for item in ("blog-lede", "blog-reading-guide", "blog-mobile-toc"):
+            if item in classes:
+                self.reading_order.append(item)
         if "content" in classes:
             self.content_languages.append(language)
             self.content_language_attributes.append(attrs.get("lang"))
@@ -147,9 +153,20 @@ def main():
                 options = "" if declared_language is None else "\ncontentLanguage: " + declared_language
                 if anchor_at_start is not None:
                     options += "\nheadingAnchorAtStart: " + str(anchor_at_start).lower()
-                article.write_text(FIXTURE.replace("math: true", "math: true" + options))
+                fixture = FIXTURE.replace("math: true", "math: true" + options)
+                if declared_language:
+                    fixture = fixture.replace("## Dollar math", "A **short** opening.\n\n"
+                                              "<!-- reading-guide -->\n\n## Dollar math")
+                article.write_text(fixture)
                 subprocess.run(command, check=True, capture_output=True, text=True)
-                page = TocPage((work / "public/posts/toc-fixture/index.html").read_text())
+                html = (work / "public/posts/toc-fixture/index.html").read_text()
+                page = TocPage(html)
+                order = ["blog-reading-guide", "blog-mobile-toc"]
+                if declared_language:
+                    assert html.count("A <strong>short</strong> opening.") == 1
+                    order.insert(0, "blog-lede")
+                assert page.reading_order == order, page.reading_order
+                assert page.id_tags["equation"] == "span"
                 language = declared_language or "en-US"
                 for group, links in page.links.items():
                     assert set(links) == set(expected), (group, links)

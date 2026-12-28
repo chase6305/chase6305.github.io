@@ -1,7 +1,7 @@
 ---
 title: "VLA 综述精读：从视觉表征、动作生成到任务规划与评测"
 date: 2026-10-05
-lastmod: 2026-11-13
+lastmod: 2026-12-27
 draft: false
 tags: ["VLA", "Embodied AI", "Robot Learning", "World Model", "Imitation Learning", "Evaluation", "Paper Notes"]
 categories: ["人工智能"]
@@ -13,8 +13,8 @@ math: true
 toc: true
 imageZoom: true
 images: ["assets/vla-research-map.webp"]
-reading_prerequisites: "了解监督学习、Transformer 和机器人观测—动作闭环；公式部分需要基本概率与向量知识"
-reading_focus: "先识别每项工作的输入、输出和系统职责，再比较训练目标、数据条件与评测证据；区分综述原结论、通用推导和工程解释。"
+reading_prerequisites: "监督学习、Transformer 和机器人闭环控制。"
+reading_focus: "按感知、决策和执行拆开任务，核对论文成功率覆盖了哪些环节。"
 related_posts:
   - "/posts/ai/vla-evolution"
   - "/posts/ai/vla-world-model-data"
@@ -22,9 +22,15 @@ related_posts:
   - "/posts/ai/real-time-chunking"
 ---
 
-**理解 VLA，关键是连起三件事：模型看见了什么、它实际输出什么、这些输出怎样改变世界。** 视觉语义、动作生成和长任务规划分别解决其中的一部分；把它们放在同一个机器人闭环里，才能判断一项进展究竟改进了哪里。
+相机看见杯子，模型也听懂了“拿起来”。接下来它给机器人的是一个抓取位置、一串关节指令，还是一句话？不同输出需要不同的执行方式。
 
-本文精读 Yueen Ma、Zixing Song、Yuzheng Zhuang、Jianye Hao 与 Irwin King 的 **《A Survey on Vision-Language-Action Models for Embodied AI》**，对应 **arXiv:2405.14093v8，2026 年 5 月 1 日版本**。论文最初提交于 2024 年 5 月 23 日，arXiv 页面列出的期刊信息为 *IEEE Transactions on Neural Networks and Learning Systems*，Early Access，2026。编号里的 `2405` 不是本文解读版本的覆盖截止日期。[论文版本页](https://arxiv.org/abs/2405.14093v8)
+<!-- reading-guide -->
+
+视觉语言动作模型（VLA）把视觉和语言输入与具体行动联系起来。把感知、动作生成和长任务规划放回同一次操作，就能看出每种方法改进了哪一步。
+
+本文精读 Yueen Ma、Zixing Song、Yuzheng Zhuang、Jianye Hao 与 Irwin King 的 **《A Survey on Vision-Language-Action Models for Embodied AI》**，对应 **arXiv:2405.14093v8，2026 年 5 月 1 日版本**。
+
+论文最初提交于 2024 年 5 月 23 日，arXiv 页面列出的期刊信息为 *IEEE Transactions on Neural Networks and Learning Systems*，Early Access，2026。编号里的 `2405` 不是本文解读版本的覆盖截止日期。[论文版本页](https://arxiv.org/abs/2405.14093v8)
 
 这是一篇**研究综述**：它的主要贡献是定义范围、组织分类、连接相关研究与梳理资源。各路线的实验来自不同研究，文中的比较表不能当成同一平台上的统一对照实验。下文以该版 54 页 PDF 为准，章节号、表号和原图号均指该版本；用于解释机制的公式补全和数值算例会单独说明。
 
@@ -644,11 +650,11 @@ $$
 
 附录第 45 页说明：作者结合自动脚本与人工搜索，检索 **2020 年 1 月到 2025 年 12 月**的相关研究，使用 “VLA”“Vision-language-action”“Vision language action”等关键词，再按具身 AI 与机器人相关性过滤，获得约 400 篇论文，并承认自动处理可能存在错误。
 
-原图 11(a) 标出的年度论文数为：
+原图 11(a) 按年份统计了作者检索并筛选出的论文。
 
 | 年份 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 该检索集合的论文数 | 2 | 2 | 9 | 22 | 63 | 295 |
+| 论文数 | 2 | 2 | 9 | 22 | 63 | 295 |
 
 相加为 393，与“约 400”一致。这组数字表示**作者检索与筛选集合的规模**，不是整个机器人学习领域的论文总数，也不是每年能够部署的 VLA 数量。
 
@@ -702,25 +708,129 @@ python3 -B survey_lab.py --check
 
 完整结果见 [lab-results.json](lab-results.json)。图 4、5 可用 [make_figures.py](make_figures.py) 复现，需要 Matplotlib，并将两个 Python 文件放在同一目录。脚本仅检查本文计算，不训练 VLA，也不验证机器人控制性能。
 
+## 成功率相同，两个系统到底擅长哪一步？ {#worked-case}
+
+在同一组 100 个任务里，系统甲有 90 次选对物体，其中 54 次完成操作。系统乙有 60 次选对物体，其中也有 54 次完成。假定选错物体一定失败，两者端到端成功率都是 54%。
+
+只看选对物体的样本，后续成功率分别为 60% 和 90%。但甲乙选对的任务集合未必同样难。若想比较操作能力，再给两者同一批正确目标，或在共同选对的样本上做配对比较。
+
 ## 阅读自测与验收 {#self-check}
 
-先独立作答或操作，再核对本节答案；实践结果以实际记录为准。
+### 模型分类与状态预测 {#review-1}
 
-- **表 III 中出现的方法都属于完整 VLA 吗？** 不是；括号中包括紧密相关的非 VLA，组件与完整策略也要分开。
-- **3D VLA、扩散策略和 LVLA 是互斥类别吗？** 不是，它们分别涉及空间表示、生成方式和预训练基础。
-- **逆动力学一定给出唯一真实动作吗？** 不一定；部分可观测、冗余和外力都可能使映射多解。
-- **能预测未来图像就已经具备在线规划吗？** 不一定，还要检查动作条件、候选比较、目标函数及实际调用方式。
-- **动作块长度等于去噪步数吗？** 不等于；前者描述执行时间范围，后者描述生成计算过程。
-- **动作被量化成 token 后，机器人只做离散动作吗？** 不是，token 通常还要解码成具有物理意义的控制量。
-- **低层 VLA 输出等于电机伺服信号吗？** 不一定，末端目标等输出可能仍需运动学和控制适配。
-- **高层生成一串合理步骤就能保证任务完成吗？** 不能，技能可用性、当前可行性、完成检测和恢复都重要。
-- **表 V 的 1M+ 能当作 OXE 当前精确规模吗？** 不能，它是该表版本下的历史规模描述，且聚合数据可能与其他行重叠。
-- **EQA 回答准确就证明机械臂操作可靠了吗？** 不能，认知问答与动作闭环评测不同，EQA 内部也要区分是否主动探索。
-- **附录 2025 年论文数大幅增长就证明通用机器人已解决吗？** 不能，它描述特定检索集合的研究活跃度。
-- **两篇论文都报告 90% 成功率，就能认为能力相同吗？** 不能，任务、分布、试验数、干预、聚合和执行协议都必须对齐。
+<details class="blog-question">
+<summary>1. 表 III 中出现的方法都属于完整 VLA 吗？</summary>
 
-**通过条件：** 选两种方法按空间表示、生成方式与预训练基础分别分类；为引用的成功率写出任务、试验数与干预协议，不把组件表或数据历史规模当成统一能力排行榜。
+不是。括号中包括紧密相关的非 VLA，组件与完整策略也要分开。
 
+[回看表 III 的模型组件](#components)
+
+</details>
+
+<details class="blog-question">
+<summary>2. 3D VLA、扩散策略和 LVLA 是互斥类别吗？</summary>
+
+三者可以同时成立。3D 描述空间表示，扩散描述生成方式，LVLA 涉及预训练基础和模型规模。把每个模型放进这几列分别填写，就能看出哪些变化可以独立比较。
+
+[回看综述的分类维度](#scope)
+
+</details>
+
+<details class="blog-question">
+<summary>3. 逆动力学一定给出唯一真实动作吗？</summary>
+
+同样的始末位置可以由不同速度曲线和接触过程产生。只观察两个时刻，还可能看不见中途绕行或滑移。要说明逆动力学在给定观测下还能区分哪些动作。
+
+[回看正向与逆向预测](#world-models)
+
+</details>
+
+<details class="blog-question">
+<summary>4. 能预测未来图像就已经具备在线规划吗？</summary>
+
+不一定，还要检查动作条件、候选比较、目标函数及实际调用方式。
+
+[回看正向与逆向预测](#world-models)
+
+</details>
+
+### 一个动作如何从输出走到执行 {#review-5}
+
+<details class="blog-question">
+<summary>5. 动作块长度等于去噪步数吗？</summary>
+
+一个块可以含 16 个未来目标，生成器也可以只更新 8 次。每次更新都修改整块。执行端还可以只使用前 2 个目标，三个数字分别对应张量长度、生成成本和重规划节奏。
+
+[回看生成目标和动作块](#objectives)
+
+</details>
+
+<details class="blog-question">
+<summary>6. 动作被量化成 token 后，机器人只做离散动作吗？</summary>
+
+不是，token 通常还要解码成具有物理意义的控制量。
+
+[回看动作编码与还原](#action-interface)
+
+</details>
+
+<details class="blog-question">
+<summary>7. 低层 VLA 输出等于电机伺服信号吗？</summary>
+
+先看动作空间。如果模型给出末端位姿，而执行接口接收关节目标，中间还有坐标变换、运动学求解和控制适配。看到输出维数相同仍需核对单位与含义。
+
+[回看任务执行链路](#formulation)
+
+</details>
+
+<details class="blog-question">
+<summary>8. 高层生成一串合理步骤就能保证任务完成吗？</summary>
+
+子目标也要能在当前状态下实现。假设每一步在此前成功的条件下都以 90% 的概率成功，任务必须连做十步且无法恢复，完整成功率为 `0.9¹⁰ ≈ 34.9%`。记录失败后的观测和重规划才能评估恢复能力。
+
+[回看规划与反馈](#planning)
+
+</details>
+
+### 数据规模与评测条件 {#review-9}
+
+<details class="blog-question">
+<summary>9. 表 V 的 1M+ 能当作 OXE 当前精确规模吗？</summary>
+
+不能，它是该表版本下的历史规模描述，且聚合数据可能与其他行重叠。
+
+[回看表 V 的统计范围](#data)
+
+</details>
+
+<details class="blog-question">
+<summary>10. EQA 回答准确就证明机械臂操作可靠了吗？</summary>
+
+不能，认知问答与动作闭环评测不同，EQA 内部也要区分是否主动探索。
+
+[回看评测任务的差异](#evaluation)
+
+</details>
+
+<details class="blog-question">
+<summary>11. 附录 2025 年论文数大幅增长就证明通用机器人已解决吗？</summary>
+
+论文数只反映该检索集合里的发表情况。判断泛化要看未见任务、物体与环境中的成功率、失败类型和实际评测次数。
+
+[回看论文数量统计](#appendix)
+
+</details>
+
+<details class="blog-question">
+<summary>12. 两篇论文都报告 90% 成功率，就能认为能力相同吗？</summary>
+
+要同时核对任务、机器人、初始状态、尝试次数和人工干预。9 次成功共 10 次与 90 次成功共 100 次，点估计相同，抽样不确定性不同。
+
+[回看成功率的比较条件](#evaluation)
+
+</details>
+
+**动手验收** 选两种方法，按空间表示、动作生成与预训练基础分别分类。为两份成功率记录任务、尝试次数、初始条件和干预协议，标出无法直接比较的部分。
 
 ## 参考资料 {#references}
 

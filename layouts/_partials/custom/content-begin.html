@@ -1,13 +1,35 @@
 {{- if and (eq .Section "posts") .Params.reading_focus -}}
   <aside class="blog-reading-guide" aria-label="阅读提示" lang="zh-CN">
-    <p class="blog-reading-guide__meta">阅读提示 <span aria-hidden="true">·</span> 约 {{ .ReadingTime }} 分钟（含代码，实际练习时间另计）</p>
+    <details class="blog-preparation">
+      <summary>读前提示 <span>约 {{ .ReadingTime }} 分钟</span></summary>
+      <dl>
+        <div><dt>前置知识</dt><dd>{{ .Params.reading_prerequisites }}</dd></div>
+        <div><dt>阅读重点</dt><dd>{{ .Params.reading_focus }}</dd></div>
+        {{- with partial "blog/topic-data.html" . }}
+          <div><dt>同组学习</dt><dd><a href="{{ relURL "learning-paths/" }}#{{ .topic.id }}-{{ .stage.id }}">{{ .stage.title }}</a></dd></div>
+        {{- end }}
+      </dl>
+      <p class="blog-reading-guide__meta">预计时间含代码阅读，练习另计。</p>
+    </details>
     <dl>
-      <div><dt>前置知识</dt><dd>{{ .Params.reading_prerequisites }}</dd></div>
-      <div><dt>阅读重点</dt><dd>{{ .Params.reading_focus }}</dd></div>
-      {{- with partial "blog/topic-data.html" . }}
-        <div><dt>所属专题</dt><dd><a href="{{ relURL "learning-paths/" }}#{{ .topic.id }}">{{ .topic.title }}</a> · 第 {{ .position }} / {{ .count }} 篇</dd></div>
+      {{- with partial "blog/case-title.html" . }}
+        <div><dt>案例</dt><dd><a href="#worked-case">{{ . }}</a></dd></div>
+      {{- end }}
+      {{- $experiments := partialCached "blog/experiments.html" . .RelPermalink -}}
+      {{- with $experiments.links }}
+        <div id="article-experiments" tabindex="-1">
+          <dt>实验</dt>
+          <dd>{{ range . }}<a href="{{ .jump }}">{{ .label }}</a>{{ end }}</dd>
+        </div>
+      {{- end }}
+      {{- range .Fragments.HeadingsMap }}
+        {{- if eq .Title "阅读自测与验收" }}
+          <div><dt>练习</dt><dd><a href="#{{ .ID }}">{{ .Title }}</a></dd></div>
+          {{- break }}
+        {{- end }}
       {{- end }}
     </dl>
+    {{ partial "blog/downloads.html" . }}
   </aside>
   {{ partial "blog/mobile-toc.html" . }}
 {{- end -}}

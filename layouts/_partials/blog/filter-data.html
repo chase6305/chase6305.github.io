@@ -2,29 +2,47 @@
 {{- range . -}}
   {{- $page := . -}}
   {{- $topic := "" -}}
-  {{- $topicTitle := "" -}}
   {{- range hugo.Data.blog_topics -}}
     {{- if in .posts $page.File.Path -}}
       {{- $topic = .id -}}
-      {{- $topicTitle = .title -}}
     {{- end -}}
   {{- end -}}
   {{- $tags := slice -}}
   {{- range $page.GetTerms "tags" -}}
     {{- $tags = $tags | append (dict "name" .LinkTitle "url" .RelPermalink) -}}
   {{- end -}}
-  {{- $records = $records | append (dict
+  {{- $files := partialCached "blog/article-files.html" $page $page.RelPermalink -}}
+  {{- $experiments := partialCached "blog/experiments.html" $page $page.RelPermalink -}}
+  {{- /* Counts and file types follow from the names. The topic selector
+    already provides the translated label for every topic ID. */ -}}
+  {{- $names := slice -}}
+  {{- range $files -}}
+    {{- $names = $names | append .name -}}
+  {{- end -}}
+  {{- $record := dict
     "url" .RelPermalink
     "title" .Title
     "summary" (partial "utils/page-description" . | htmlUnescape)
+    "caseTitle" (partial "blog/case-title.html" .)
+    "lab" $experiments.target
+    "files" $names
     "date" (.Date.Format "2006-01-02")
     "minutes" .ReadingTime
     "category" (index .Params.categories 0 | default "")
     "tags" $tags
     "topic" $topic
-    "topicTitle" $topicTitle
-    "draft" .Draft
-    "lang" (.Params.contentLanguage | default .Language.Lang)
-  ) -}}
+    "draft" .Draft -}}
+  {{- $language := .Params.contentLanguage | default .Language.Lang -}}
+  {{- if ne $language "zh-CN" -}}
+    {{- $record = merge $record (dict "lang" $language) -}}
+  {{- end -}}
+  {{- with $experiments.links -}}
+    {{- $labs := slice -}}
+    {{- range . -}}
+      {{- $labs = $labs | append (dict "label" .label "question" .question "jump" .jump) -}}
+    {{- end -}}
+    {{- $record = merge $record (dict "labs" $labs) -}}
+  {{- end -}}
+  {{- $records = $records | append $record -}}
 {{- end -}}
 {{- return $records -}}

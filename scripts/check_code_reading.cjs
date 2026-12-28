@@ -14,6 +14,53 @@ const output = process.argv[4] || '/tmp/chase-code-reading';
   const inspect=()=>browser.evaluate(`([...document.querySelectorAll('.content pre')].filter(p=>p.clientWidth>0).map((p,index)=>({
     index,horizontal:p.scrollWidth>p.clientWidth+1,vertical:p.scrollHeight>p.clientHeight+1,tabIndex:p.getAttribute('tabindex')})))`);
   try{
+    // A narrow touch screen used to put the copy button on top of line one.
+    // Check actual geometry before and after copying, with the page scripts
+    // unavailable and with a keyboard user moving on to the scroller.
+    report.tools=[];
+    for(const scripts of [false,true]){
+      await browser.cdp('Emulation.setScriptExecutionDisabled',{value:!scripts});
+      for(const size of ['100%','200%']){
+        await browser.viewport(320,844);
+        await browser.navigate(base+'/posts/opengl/');
+        await browser.evaluate(`document.documentElement.style.fontSize=${JSON.stringify(size)};document.fonts.ready`);
+        await browser.pause(150);
+        const tools=await browser.evaluate(`(()=>{
+          const block=document.querySelector('.content .hextra-code-block');
+          const pre=block.querySelector('pre'),button=block.querySelector('button');
+          const code=pre.querySelector('code'),bar=block.querySelector('.blog-code-tools');
+          const buttonBox=button.getBoundingClientRect();
+          return {hidden:!button.checkVisibility(),height:buttonBox.height,
+            clear:bar.getBoundingClientRect().bottom<=pre.getBoundingClientRect().top+1,
+            inside:bar.scrollWidth<=bar.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth,
+            scrollable:pre.scrollWidth>pre.clientWidth&&pre.tabIndex===0,
+            label:bar.firstElementChild.textContent,source:code.textContent.slice(0,32)};
+        })()`);
+        report.tools.push({scripts,size,...tools});
+        assert(tools.clear&&tools.inside&&tools.scrollable&&tools.hidden===!scripts,JSON.stringify(tools));
+        assert.equal(tools.label,'Bash');
+        if(scripts){
+          assert(tools.height>=44);
+          await browser.evaluate(`(()=>{
+            const button=document.querySelector('.blog-code-tools button');
+            button.scrollIntoView({block:'center'});button.focus();
+            window.initialCodeTop=document.querySelector('.hextra-code-block pre').getBoundingClientRect().top;
+            Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.savedSnippet=text}}});
+          })()`);
+          await browser.key('Enter','Enter',13);await browser.pause(90);
+          assert(await browser.evaluate(`(()=>{
+            const block=document.querySelector('.hextra-code-block'),pre=block.querySelector('pre');
+            return block.querySelector('button').textContent.trim()==='已复制'
+              &&window.savedSnippet===pre.querySelector('code').textContent
+              &&Math.abs(pre.getBoundingClientRect().top-initialCodeTop)<1;
+          })()`),'copy label or snippet moved');
+          await browser.key('Tab','Tab',9);
+        }else await browser.evaluate(`document.querySelector('.hextra-code-block pre').focus()`);
+        assert(await browser.evaluate(`document.activeElement===document.querySelector('.hextra-code-block pre')`));
+        await browser.key('ArrowRight','ArrowRight',39);await browser.pause(200);
+        assert(await browser.evaluate('document.activeElement.scrollLeft>0'));
+      }
+    }
     await browser.viewport(1440);
     for(const route of ['/posts/python/tqdm/','/posts/ai/supermimic/','/posts/cpp/gcc/','/posts/ai/pion-muon-vla-rlvr/']){
       await browser.navigate(base+route);await browser.evaluate('document.fonts.ready');

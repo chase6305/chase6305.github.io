@@ -1,7 +1,7 @@
 ---
-title: 'libpython3.9.so.1.0: cannot open shared object file: No such file or directory 解决方法'
+title: "如何排查 libpython3.9.so.1.0 加载失败"
 date: 2025-02-28
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["Python", "Shared Libraries", "Troubleshooting"]
 categories: ["编程开发"]
@@ -14,15 +14,19 @@ comments: false
 description: "定位 libpython3.9.so.1.0 缺失的实际依赖程序，检查 ABI 与加载路径，避免跨版本软链接和替换系统 Python。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "Linux 共享库与 Python 环境"
-reading_focus: "区分库未安装和搜索路径错误，最终验证的是原应用而不只是解释器版本。"
+reading_focus: "从原应用的加载路径检查 Python 共享库，回到同一应用验证修复。"
 related_posts:
   - "/posts/python/version"
   - "/posts/cpp/gcc"
 ---
 
+终端能正常启动 Python，点开应用却提示 `libpython3.9.so.1.0: cannot open shared object file`，这两个现象可以同时出现。
+
+<!-- reading-guide -->
+
 ## 先定位谁需要 libpython
 
-`libpython3.9.so.1.0: cannot open shared object file` 表示动态加载器没有找到某个程序要求的 Python 3.9 共享库。报错者可能是嵌入 Python 的 C++ 程序、第三方扩展或独立应用，不一定是当前 shell 的 `python`。
+报错来自动态加载器。需要 Python 3.9 共享库的可能是嵌入 Python 的 C++ 程序、第三方扩展或独立应用。先找出哪一个文件声明了这项依赖，再检查应用启动时实际使用的库搜索路径。
 
 不要把 Python 3.10/3.11 的库重命名成 3.9，也不要通过替换 `/usr/bin/python3` 修复此问题。相邻版本的共享库不能靠软链接获得 ABI 兼容性。
 
@@ -89,20 +93,76 @@ LD_DEBUG=libs ./your_application
 参考：[CPython 嵌入文档](https://docs.python.org/3/extending/embedding.html)、[CPython 构建配置](https://docs.python.org/3/using/configure.html)。
 
 
+## 解释器能启动，嵌入它的应用为什么还缺库？ {#worked-case}
+
+假设终端里的 Python 来自环境 A，报错程序却是单独编译的工具 B。A 能打印版本号，只能证明启动 A 所需的依赖可以找到。B 可能在执行第一行 Python 代码之前就因缺少共享库而退出。
+
+从 B 本身或其加载的扩展追查依赖名。若要求 `libpython3.9.so.1.0`，就核对同一启动环境内可见的对应版本与架构。此时修改 Python 模块搜索目录无法解决动态加载器找不到库的问题。
+
+### 让同一个程序在两种库路径下启动 {#runtime-test}
+
+如果手边已经有带头文件、共享库和 `python3.9-config` 的独立 CPython 3.9 环境，可以用 [runtime_probe.cpp](runtime_probe.cpp) 重做这个对照。没有 3.9 开发环境时直接看下面的记录即可。这个程序只调用版本查询接口，便于把加载器故障和 Python 模块导入分开。
+
+```cpp
+#include <Python.h>
+#include <iostream>
+#include <string_view>
+
+int main() {
+    std::cout << "main entered\n";
+    const std::string_view runtime = Py_GetVersion();
+    std::cout << "headers " << PY_VERSION << '\n'
+              << "runtime " << runtime.substr(0, runtime.find(' ')) << '\n';
+}
+```
+
+在空目录中操作。下面使用 Bash，假设安装前缀不含空格，且配置程序与解释器来自同一套安装。
+
+```bash
+(
+set -eu
+command -v python3.9 python3.9-config
+libdir=$(python3.9 -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')
+test -n "$libdir" && test -d "$libdir" || exit 1
+g++ -std=c++17 $(python3.9-config --includes) runtime_probe.cpp \
+    $(python3.9-config --embed --ldflags) -o runtime_probe
+readelf -d ./runtime_probe | grep -E 'NEEDED|RPATH|RUNPATH'
+env -u LD_LIBRARY_PATH ./runtime_probe || printf '默认路径下启动失败，请核对上一行错误。\n'
+env LD_LIBRARY_PATH="$libdir" ./runtime_probe
+)
+```
+
+我在 Linux x86-64 上用独立的 CPython 3.9.25 构建，系统默认搜索目录没有匹配的共享库。第一次启动时加载器报告缺少 `libpython3.9.so.1.0`，连 `main entered` 都没出现。单次指定库目录后，程序打印的头文件版本与运行时版本都是 `3.9.25`。
+
+如果两次都成功，先看 `RUNPATH`、加载器缓存和实际解析到的库路径，不需要为了复现而移走任何库。两次都失败时，核对首条缺失依赖和配置程序给出的链接参数。这个探针没有初始化解释器，标准库、扩展模块和业务功能仍需在原应用中验收。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 终端里的 Python 3.9 可以启动，本地程序却在启动时报告缺少 libpython3.9.so.1.0。应该先检查谁？</summary>
 
-1. 打印 sys.executable 和实际加载库路径，确认当前 Python 3.9 所属环境；目录名称相似不代表加载的是同一套库。
-2. 用相同入口启动最小导入和实际应用，避免终端可运行而 IDE 或服务仍使用其他解释器。
+先用`readelf -d`查看报错程序声明的依赖和搜索路径。若没有直接列出这个库，再沿依赖链检查。`sys.executable`只能说明已经启动的 Python 进程用了哪个解释器。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. sys.executable 指向实际运行解释器，模块的 __file__ 等信息说明导入来源。即使都显示 Python 3.9，不同环境也可能加载不同依赖；目录名不是充分证据。
-
-2. 在终端、IDE 或服务中使用同一显式入口运行最小导入及应用。若只有终端成功，比较解释器、工作目录和环境变量，而不是继续给另一套环境安装包。
+[回看程序和解释器的来源](#1-确认解释器与程序来源)
 
 </details>
 
-**通过条件：** 实际应用入口的解释器与依赖路径均符合预期，最小导入和应用可重复运行；系统 Python 保持可用。
+<details class="blog-question">
+<summary>2. 磁盘上有同名文件，是否足以说明应用能加载它？</summary>
+
+还要核对架构、版本、访问权限和当前启动环境中的搜索路径。对自己构建且可信的程序，比较依赖解析结果和预期绝对路径。加载器仍报告`not found`时，记录它实际找过的目录。
+
+[回看库文件和搜索路径](#2-区分库不存在和库找不到)
+
+</details>
+
+<details class="blog-question">
+<summary>3. 只在终端里临时设置路径后能运行，从 IDE 启动仍失败，怎样确认修复范围？</summary>
+
+用相同的程序文件、工作目录和参数复现，再比较两边传入进程的环境。分别验证共享库解析、最小模块导入和应用启动，找到第一个出现差异的环节。
+
+[回看启动入口的验收](#4-验收与迁移)
+
+</details>
+
+**动手验收** 在新终端和实际启动入口各运行一次，保存解释器、共享库和模块的解析路径。确认应用加载预期的依赖，系统 Python 的原入口保持可用。

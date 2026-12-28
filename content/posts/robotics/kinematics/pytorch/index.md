@@ -1,7 +1,7 @@
 ---
 title: "PyTorch 机械臂逆运动学：批量求解与可微 FK 验证"
 date: 2025-02-26
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["Kinematics", "PyTorch", "Inverse Kinematics"]
 categories: ["机器人技术"]
@@ -14,18 +14,24 @@ comments: false
 description: "用 pytorch_kinematics 验证 FK–IK–FK、Jacobian 与自动微分，区分批量重试筛选、坐标转换、一阶梯度和高阶导数。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "PyTorch 张量与机器人 FK"
-reading_focus: "先在 CPU 上验证已知可达目标，筛出收敛且合法的重试后再比较性能。"
+reading_focus: "用正解复核批量逆解，逐个检查关节顺序、单位和末端误差。"
 related_posts:
   - "/posts/robotics/kinematics/pinocchio"
   - "/posts/cuda/warp"
 math: true
 ---
 
+同一台机械臂有一批候选关节角。要一次算出这些姿态下夹爪的位置，输入张量里的每一列应该对应哪个关节？
+
+<!-- reading-guide -->
+
 ## 先用小接口验证模型，再封装求解器
 
 [pytorch_kinematics](https://github.com/UM-ARM-Lab/pytorch_kinematics) 提供基于 PyTorch 的 FK、Jacobian 与批量迭代 IK。先用独立的 FK → IK → FK 检查脚本核对模型、关节顺序与返回维度，再接入项目中的求解器封装。
 
-适用范围是具有明确关节限位的串联链。自由浮动基座、mimic 关节、连续关节周期选择、碰撞以及工具偏置需要额外建模，不能自动等同于“任意 URDF 都能解”。
+逆解得到的关节角和原来不同，先把它们分别代回正运动学。多组关节角可能对应同一末端位姿，所以要逐个样本核对位置误差、旋转误差和关节限位。
+
+这里采用有明确关节限位的串联链。自由浮动基座、mimic 关节、连续关节的周期选择、碰撞和工具偏置都需要额外处理。
 
 ## 数据约定
 
@@ -143,7 +149,9 @@ $$
 
 一阶反向传播返回损失对关节的梯度，不会自动给出整个 Jacobian；高阶导数还包含 Jacobian 随关节变化的贡献。忽略后一项得到的是该最小二乘目标的 Gauss–Newton 近似，不是一般情况下的精确 Hessian。
 
-在本文核对的 **pytorch-kinematics 0.10.0** 中，张量 FK 接口默认使用解析 backward 计算关节一阶梯度。上游明确将高阶导数列为标准 autograd 路径的使用场景；应通过 `forward_kinematics_tensor(..., analytical_grad=False)` 显式选择，不能只在外层添加 `create_graph=True` 就假定所有自定义 backward 都支持二阶求导。[v0.10.0 的实现与接口说明](https://github.com/UM-ARM-Lab/pytorch_kinematics/blob/v0.10.0/src/pytorch_kinematics/chain.py)
+在本文核对的 **pytorch-kinematics 0.10.0** 中，张量 FK 接口默认使用解析 backward 计算关节一阶梯度。
+
+上游明确将高阶导数列为标准 autograd 路径的使用场景；应通过 `forward_kinematics_tensor(..., analytical_grad=False)` 显式选择，不能只在外层添加 `create_graph=True` 就假定所有自定义 backward 都支持二阶求导。[v0.10.0 的实现与接口说明](https://github.com/UM-ARM-Lab/pytorch_kinematics/blob/v0.10.0/src/pytorch_kinematics/chain.py)
 
 对本文没有额外分支关节的二连杆模型，下面可接在前面的 chain 初始化后。张量接口返回 `(frame 数, B, 4, 4)`，frame 维在最前面：
 
@@ -181,20 +189,30 @@ print("loss Hessian:", hessian)
 GPU 优势取决于 batch 大小、迭代次数与数据传输。计时时区分首次初始化、预热和稳定执行；CUDA 异步执行还需同步后计时。失败目标、奇异附近目标和实际控制周期都应单独测试。
 
 
+## 两组目标各试三次，应该沿哪一维选解？ {#worked-case}
+
+假设位置误差按“目标 × 初值”排列，第一行是 8、2、5 mm，第二行是 3、7、1 mm。先假定姿态都达标，但第二行最后一个解越过关节限位。
+
+在 4 mm 容差下，先屏蔽越限或未收敛的项，再沿每行选最小值。两个目标应分别取第 2 个初值和第 1 个初值。若全矩阵只取一次最小值，会漏掉一个目标。若整行都无效，应明确返回失败。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 一个目标、20 次重试、7 个关节，候选张量的三个轴各有多长？第一维能直接删掉吗？</summary>
 
-1. 打印 batch、重试维度、关节顺序和 device/dtype，先用 CPU 与已知目标完成一次 FK→IK→FK 对照。
-2. 只选择已收敛且满足限位的候选，再按连续性等任务标准选择解；返回张量的存在不等于每个重试都成功。
+按本文接口应为`(1, 20, 7)`。第一维标识目标，第二维标识重试。保留目标维才能让收敛掩码与解一一对应。先在 CPU 上核对关节顺序、设备和浮点类型。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. batch 表示独立目标，重试轴表示同目标多个初值，关节轴必须与模型顺序一致。先在 CPU 的指定 dtype 上做 FK→IK→FK，再检查 GPU 或其他配置；只比较张量形状不足以验证语义。
-
-2. 先按收敛标记、残差和限位过滤，再按距离当前构型等标准选候选。一个返回张量可包含失败重试；若无候选通过，应报告失败并保留原状态。
+[回看批量数据的维度](#数据约定)
 
 </details>
 
-**通过条件：** 每个目标均能对应到自己的候选与状态；回代误差、限位和选择标准明确，无有效候选时不会任取一行。
+<details class="blog-question">
+<summary>2. 只有第 6 次重试收敛，能在“至少一次收敛”为真时直接取第 0 行吗？</summary>
+
+第 0 行可能仍在容差外。用当前目标的逐次收敛掩码取候选，筛掉违反关节限位或正解回代误差过大的解。剩下多组时再比较与上一姿态的距离，空集时明确报告失败。
+
+[回看候选过滤和回代](#完整检查脚本)
+
+</details>
+
+**动手验收** 用一个已知姿态完成批量正解、逆解和正解回代，保存张量形状。再构造首项失败和全部失败的掩码，检查选解索引与失败分支。

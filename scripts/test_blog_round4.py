@@ -180,6 +180,7 @@ def jacobian():
 
 def qt():
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    import PySide6
     from PySide6.QtCore import QEventLoop, QTimer
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
@@ -235,12 +236,21 @@ def qt():
         QTimer.singleShot(250, loop.quit)
         loop.exec()
         assert plot.phase > phase, "Timer failed to update the plot"
+        plot.resize(336, 256)
+        app.processEvents()
         plot.canvas.draw()
+        renderer = plot.canvas.get_renderer()
+        area = plot.canvas.figure.bbox
+        # Include rendered ticks, not the extra locations returned by the locator
+        # beyond the visible axis limits.
+        bounds = plot.axes.get_tightbbox(renderer)
+        assert area.contains(*bounds.min) and area.contains(*bounds.max), bounds
+        assert (plot.axes.get_xlabel(), plot.axes.get_ylabel()) == ("x", "sin(x + phase)")
         plot.close()
         assert not plot.timer.isActive()
         plot.deleteLater()
         app.processEvents()
-    return {"pyside6": version("PySide6"), "matplotlib": version("matplotlib"),
+    return {"pyside6": PySide6.__version__, "matplotlib": version("matplotlib"),
             "ui_regeneration_and_signals": "passed", "plot_windows": 3,
             "manual_updates_per_window": 50, "timer_events_and_close": "passed",
             "display_mode": "offscreen; not a native desktop display test"}

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Check chapter links, image stability and readable tables, with and without JS.
 // Run serially against an existing loopback Chrome CDP endpoint.
-// node scripts/check_blog_reading.cjs [baseURL] [CDP port] [result directory] [--drafts] [--figures]
+// node scripts/check_blog_reading.cjs [baseURL] [CDP port] [result directory] [--drafts] [--figures] [--guide] [--code]
 const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
@@ -11,6 +11,8 @@ const output = process.argv[4] || "/tmp/blog-reading-browser";
 const root = path.resolve(__dirname, "..");
 const includeDrafts = process.argv.includes("--drafts");
 const includeFigures = process.argv.includes("--figures");
+const checkGuide = process.argv.includes("--guide");
+const checkCode = process.argv.includes("--code");
 const posts = JSON.parse(fs.readFileSync(path.join(root, "docs/blog-editorial-review.json"))).posts
   .filter(post => includeDrafts || !post.draft);
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -71,6 +73,123 @@ async function main() {
             .replace(/\/index\.md$/, "").replace(/\.md$/, "").toLowerCase() + "/";
           await cdp("Page.navigate", {url: base + route});
           await waitFor("location.pathname === " + JSON.stringify(route) + " && document.readyState === 'complete'");
+          if (checkCode) {
+            await evaluate("document.fonts.ready");
+            const results = await evaluate(`(() => {
+              const blocks = [...document.querySelectorAll('.content .hextra-code-block')];
+              const collapsed = [...document.querySelectorAll('.content details:not([open])')]
+                .filter(group => group.querySelector('.hextra-code-block'));
+              collapsed.forEach(group => group.open = true);
+              const checks = blocks.map((block,index) => {
+                const code = [...block.querySelectorAll('pre code')].at(-1);
+                const bar = block.querySelector('.blog-code-tools'), button = bar?.querySelector('button');
+                if (!bar || !button || !code) return {index,issue:'missing tools or snippet'};
+                const rect = bar.getBoundingClientRect(), box = button.getBoundingClientRect();
+                const pre = code.closest('pre');
+                return {index, label:bar.firstElementChild.textContent, active:button.checkVisibility(),
+                  fits:rect.width > 0 && rect.bottom <= pre.getBoundingClientRect().top + 1 &&
+                    bar.scrollWidth <= bar.clientWidth + 1 && box.bottom <= rect.bottom + 1,
+                  height:box.height, native:pre.tabIndex === 0};
+              });
+              collapsed.forEach(group => group.open = false);
+              return checks;
+            })()`);
+            for (const state of results) {
+              const passed = !!(state.label && state.fits && state.active === scripts
+                && (scripts ? width >= 768 || state.height >= 44 : state.native));
+              rows.push({route,kind:"code",width,scripts,passed,...state});
+              if (!passed) failures.push(rows.at(-1));
+            }
+          }
+          if (checkGuide) {
+            await evaluate("document.fonts.ready");
+            // Match visible headings, including articles with legacy self-check IDs.
+            for (const kind of ["case", "exercise"]) {
+              const state = await evaluate(`(() => {
+                const heading = ${kind === "case" ? "document.querySelector('h2#worked-case')" :
+                  "[...document.querySelectorAll('.content h2')].find(h => h.textContent.trim() === '阅读自测与验收')"};
+                if (!heading) return {missing: 'heading'};
+                // The download list can also link to the worked example.
+                // Check the named guide row independently of file citations.
+                const links = [...document.querySelectorAll('.blog-reading-guide > dl dd > a[href^="#"]')]
+                  .filter(a => a.closest('dd').previousElementSibling?.textContent.trim() ===
+                    ${JSON.stringify(kind === "case" ? "案例" : "练习")});
+                if (links.length !== 1) return {links: links.length};
+                const link = links[0];
+                if (decodeURIComponent(link.hash.slice(1)) !== heading.id) return {wrongTarget:link.hash};
+                const label = link.textContent.trim() === heading.textContent.trim();
+                link.click();
+                const top = heading.getBoundingClientRect().top;
+                const navBottom = document.querySelector('.hextra-nav-container nav').getBoundingClientRect().bottom;
+                return {id: heading.id, label, top, navBottom, focused: document.activeElement === heading,
+                  matched: decodeURIComponent(location.hash.slice(1)) === heading.id};
+              })()`);
+              const passed = !!(state.label && state.matched && (!scripts || state.focused)
+                && state.top >= state.navBottom - 1 && state.top < height - 24);
+              rows.push({route, kind, width, scripts, passed, ...state});
+              if (!passed) failures.push(rows.at(-1));
+            }
+            const controls = await evaluate(`(() => {
+              const items = [...document.querySelectorAll(".content details.blog-question")];
+              const others = [...document.querySelectorAll(".content details:not(.blog-question)")];
+              const before = others.map(item => item.open);
+              const toolbars = document.querySelectorAll(".blog-review-tools");
+              const button = toolbars[0]?.querySelector("button");
+              const initial = items.length > 0 && items.every(item => !item.open);
+              if (!button) return {initial, bars:toolbars.length};
+              const box = button.getBoundingClientRect();
+              button.click();
+              const opened = items.every(item => item.open) && button.innerText === "收起全部答案" &&
+                others.every((item, i) => item.open === before[i]);
+              button.click();
+              const closed = items.every(item => !item.open) && button.innerText === "展开全部答案" &&
+                others.every((item, i) => item.open === before[i]);
+              return {initial, opened, closed, bars:toolbars.length, fits:box.height >= 44 &&
+                box.left >= 0 && box.right <= document.documentElement.clientWidth + 1};
+            })()`);
+            const controlsPassed = !!(controls.initial && (scripts ?
+              controls.bars === 1 && controls.opened && controls.closed && controls.fits : controls.bars === 0));
+            rows.push({route, kind:"answers", width, scripts, passed:controlsPassed, ...controls});
+            if (!controlsPassed) failures.push(rows.at(-1));
+            // Each self-test may link back to several different explanations.
+            // Opening an answer must keep the reader in charge of closing it.
+            const reviews = await evaluate(`(() => {
+              const checks = [];
+              for (const group of document.querySelectorAll(".content .blog-question")) {
+                const summary = group.querySelector("summary");
+                if (!summary || group.open) {
+                  checks.push({issue:"missing summary or already open"});
+                  continue;
+                }
+                summary.click();
+                const links = [...group.querySelectorAll('a[href^="#"]')];
+                if (!group.open || !links.length) checks.push({issue:"no visible review links"});
+                for (const link of links) {
+                  const id = decodeURIComponent(link.hash.slice(1));
+                  const heading = document.getElementById(id)?.closest("h2,h3,h4,h5,h6");
+                  if (!heading || link.getBoundingClientRect().height < 44) {
+                    checks.push({id, issue:"missing heading or hidden link"});
+                    continue;
+                  }
+                  link.click();
+                  checks.push({id, top: heading.getBoundingClientRect().top,
+                    navBottom: document.querySelector(".hextra-nav-container nav").getBoundingClientRect().bottom,
+                    matched: group.open && decodeURIComponent(location.hash.slice(1)) === id,
+                    focused: document.activeElement === heading,
+                    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1});
+                }
+                summary.click();
+                if (group.open) checks.push({issue:"answer did not close"});
+              }
+              return checks;
+            })()`);
+            for (const state of reviews) {
+              const passed = !!(!state.issue && state.matched && (!scripts || state.focused)
+                && !state.overflow && state.top >= state.navBottom - 1 && state.top < height - 24);
+              rows.push({route, kind:"review", width, scripts, passed, ...state});
+              if (!passed) failures.push(rows.at(-1));
+            }
+          }
           const ids = await evaluate(`(() => {
             const headings = [...document.querySelectorAll('.content h2,.content h3')];
             const chapter = headings[Math.floor(headings.length * .6)]?.dataset.hextraSearchId;
@@ -123,7 +242,10 @@ async function main() {
     }
     assert.equal(exceptions.length, 0, JSON.stringify(exceptions));
     assert.equal(failures.length, 0, JSON.stringify(failures));
-    console.log(JSON.stringify({cases: rows.length, figureCases: rows.filter(row => row.kind === "figure").length, exceptions: exceptions.length, result: path.join(output, "results.json")}));
+    console.log(JSON.stringify({cases: rows.length, figureCases: rows.filter(row => row.kind === "figure").length,
+      codeBlocks: rows.filter(row => row.kind === "code").length,
+      answerControls: rows.filter(row => row.kind === "answers").length,
+      reviewLinks: rows.filter(row => row.kind === "review").length, exceptions: exceptions.length, result: path.join(output, "results.json")}));
   } finally {
     fs.writeFileSync(path.join(output, "results.json"), JSON.stringify({rows, exceptions}, null, 2));
     for (const task of pending.values()) clearTimeout(task.timer);

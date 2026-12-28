@@ -1,7 +1,7 @@
 ---
 title: "PPO、DPO 与 GRPO 详解：从策略梯度原子模块到可运行 Python 实验"
 date: 2026-09-08
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["Reinforcement Learning", "PPO", "DPO", "GRPO", "RLHF", "PyTorch"]
 categories: ["人工智能"]
@@ -13,16 +13,22 @@ contentLanguage: "zh-CN"
 math: true
 toc: true
 reading_prerequisites: "概率、梯度下降与 PyTorch Tensor 基础"
-reading_focus: "先验证奖励、优势、概率比与梯度方向，再理解三种目标如何组装，以及从小任务迁移到语言模型需要补齐什么。"
+reading_focus: "跟踪两条回答的概率变化，区分 PPO、DPO 和 GRPO 的更新目标。"
 related_posts:
   - "/posts/rl"
   - "/posts/ai/internvl-3-5"
   - "/posts/ai/distributed-training-memory"
 ---
 
+一道题有两份回答，人选出了更好的一份。另一道题有八份回答，程序给每份都打了分。这两种记录能直接拿来做同一种策略更新吗？
+
+<!-- reading-guide -->
+
 **PPO 用交互得到的优势更新策略；DPO 用偏好对直接更新策略；GRPO 用同题多次采样的相对奖励构造优势。** 三者共享概率模型与梯度下降，但数据从哪里来、比较谁、如何控制更新幅度并不相同。
 
-本文把“原子算法”理解为能单独解释、计算和测试的基础模块：log-probability、REINFORCE、baseline、TD/GAE、重要性采样、KL、clipping、Bradley–Terry 偏好模型。先拆解，再组装训练循环。PPO 以原始 **PPO-Clip** 为主，DPO 以原始 sigmoid 目标为主，GRPO 以 DeepSeekMath 的 outcome-supervision 版本为主；后来的变体单独讨论。
+本文把“原子算法”理解为能单独解释、计算和测试的基础模块：log-probability、REINFORCE、baseline、TD/GAE、重要性采样、KL、clipping、Bradley–Terry 偏好模型。
+
+先拆解，再组装训练循环。PPO 以原始 **PPO-Clip** 为主，DPO 以原始 sigmoid 目标为主，GRPO 以 DeepSeekMath 的 outcome-supervision 版本为主；后来的变体单独讨论。
 
 附带的实验在 CPU 上真实执行采样、反向传播和优化器更新。为让读者能逐项核对，它使用**四个上下文、三个动作的一步任务**，不下载语言模型，也不依赖 Gym。另附一个**两步决策树 PPO 实验**，实际调用 GAE 传递延迟奖励，以及一个**变长 token 目标实验**，核对回答概率、EOS/PAD 和归约。三层实验分别检查更新机制、时间边界和序列边界。
 
@@ -318,7 +324,9 @@ $$
 
 要沿这条恒等式得到完整梯度，重要性权重也必须参与求导。有限样本时仍存在方差，裁剪权重会进一步改变目标；这并不是建议给所有 PPO／GRPO 实现机械地添加一个比率。实际算法可能有意采用固定 rollout 的 surrogate，应分别写清目标、采样分布和停止梯度约定。
 
-[kl_gradient_check.py](kl_gradient_check.py) 枚举上述分布，检查解析梯度、中心差分、score-function 两项之和，以及可微重要性权重；它还展示直接改用 old 分布求平均时，连数值也会从 0.233220 变成约 0.826240。[完整结果](assets/kl-gradient-results.json)记录版本和每项梯度。运行 `python kl_gradient_check.py` 只需 PyTorch；绘图另需 Matplotlib，并加 `--figure kl-gradients.png`。
+[kl_gradient_check.py](kl_gradient_check.py) 枚举上述分布，检查解析梯度、中心差分、score-function 两项之和，以及可微重要性权重；它还展示直接改用 old 分布求平均时，连数值也会从 0.233220 变成约 0.826240。[完整结果](assets/kl-gradient-results.json)记录版本和每项梯度。
+
+运行 `python kl_gradient_check.py` 只需 PyTorch；绘图另需 Matplotlib，并加 `--figure kl-gradients.png`。
 
 该实验固定上下文，没有处理语言模型前缀／状态分布随策略变化的问题，也没有复现完整 GRPO 训练。它补充验证的是第 3.6 节的值与梯度区别，原有训练实验仍使用可完整求和的分类 KL。
 
@@ -432,7 +440,9 @@ python -B ppo_chain.py --seed 7 --gae-lambda 1 --output results-chain-lambda1
 
 JSON 的 `first_rollout_trace` 保存第一批前四个完整回合，可以逐项检查状态、动作、奖励、旧价值、边界、优势和 λ-return。λ=0 时，**第一批**中起点优势为零；critic 学到后续价值后，起点仍可通过 TD bootstrap 获得信号，所以不能把“λ=0 永远无法学习”作为验收条件。
 
-训练仍使用 clip=0.2、Adam 学习率 0.08、每批最多 4 次更新，value loss 权重 0.5。这里没有 reference KL、entropy bonus、优势标准化或 value clipping；old→current KL 只用于提前停止后续更新。KL 对 rollout 中出现的状态取平均，对两个动作精确求和。该简化循环对应 [PPO-Clip 的采样、优势估计和价值回归步骤](https://spinningup.openai.com/en/latest/algorithms/ppo.html#pseudocode)，不是论文训练配置的复现。
+训练仍使用 clip=0.2、Adam 学习率 0.08、每批最多 4 次更新，value loss 权重 0.5。这里没有 reference KL、entropy bonus、优势标准化或 value clipping；old→current KL 只用于提前停止后续更新。
+
+KL 对 rollout 中出现的状态取平均，对两个动作精确求和。该简化循环对应 [PPO-Clip 的采样、优势估计和价值回归步骤](https://spinningup.openai.com/en/latest/algorithms/ppo.html#pseudocode)，不是论文训练配置的复现。
 
 评估枚举全部四条路线，计算从起点出发的期望总回报：
 
@@ -700,6 +710,7 @@ Temperature、top-k/top-p、EOS、最大生成长度、chat template 都会影�
 | --- | --- | --- | ---: |
 | chosen | `[0,1,2,4,4]` | `[0,0,1,1,0]` | 2 |
 | rejected | `[0,1,3,3,4]` | `[0,0,1,1,1]` | 3 |
+{.table-readable}
 
 chosen 的倒数第二个 `4` 是真实 EOS，最后一个 `4` 是 PAD；编号相同，是否计分由位置和序列边界决定。如果使用 `mask & (ids != 4)`，两条回答都会漏掉一个有效 EOS。测试会检查这一错误，也会检查追加四个 PAD 后 loss 与**模型参数梯度**均保持不变。
 
@@ -723,7 +734,9 @@ GRPO 使用奖励 `[1,0]`，忽略稳定项时组优势为 `[+1,−1]`。每回�
 
 两个目标分别从相同初始化出发，用学习率 0.1 做一次更新，DPO 的 loss 从 0.693147 降至约 0.668435；GRPO 初始 loss 虽接近零，参数梯度范数约为 0.414997，更新后 loss 约为 −0.017285。`old`、`reference` 固定且不接收梯度。这里的相对偏好间隔也在增大，但这不构成任意模型与学习率下的单步改进保证。
 
-**这个案例验证序列目标的接线，不是完整 GRPO 训练。** 两条回答是预先写好的测试输入，并非 old policy 的在线采样；没有自回归生成循环、Transformer attention mask 或独立质量评测。GRPO 的 KL 在各个已观察前缀上对五个 token 精确求和，替代原始目标中的采样估计。迁移到真实模型时，仍须补齐第 7.2～7.5 节的数据与采样协议，并分别对照 [DPO 序列目标](https://arxiv.org/html/2305.18290v3#S4) 与 [原始 GRPO 的长度归约](https://arxiv.org/html/2402.03300v3#S4.SS1)。
+**这个案例验证序列目标的接线，不是完整 GRPO 训练。** 两条回答是预先写好的测试输入，并非 old policy 的在线采样；没有自回归生成循环、Transformer attention mask 或独立质量评测。
+
+GRPO 的 KL 在各个已观察前缀上对五个 token 精确求和，替代原始目标中的采样估计。迁移到真实模型时，仍须补齐第 7.2～7.5 节的数据与采样协议，并分别对照 [DPO 序列目标](https://arxiv.org/html/2305.18290v3#S4) 与 [原始 GRPO 的长度归约](https://arxiv.org/html/2402.03300v3#S4.SS1)。
 
 ## 8. 本地实验结果与如何解释 {#results}
 
@@ -866,7 +879,9 @@ for n in 0 3 6 12; do
 done
 ```
 
-`--preference-flips` 是整数个数，不是每轮重新抽样的翻转概率。它只作用于 DPO；`--algorithm all` 时其他两种方法保持默认数据。JSON 保存 `flipped_pair_indices`、`clean_preference_pairs` 和 `training_preference_pairs`，三列含义为 context/chosen/rejected，方便核对究竟改了哪条数据。
+`--preference-flips` 是整数个数，不是每轮重新抽样的翻转概率。它只作用于 DPO；`--algorithm all` 时其他两种方法保持默认数据。
+
+JSON 保存 `flipped_pair_indices`、`clean_preference_pairs` 和 `training_preference_pairs`，三列含义为 context/chosen/rejected，方便核对究竟改了哪条数据。
 
 本地 seed=7、120 次更新的实际结果如下。所有 loss 与期望奖励都在最后一次更新**之后**计算；初始两项 loss 均为 0.693147，初始期望奖励为 0.233333。
 
@@ -902,6 +917,7 @@ done
 | PPO / DPO / GRPO | 策略参数及其概率分布 | rollout 奖励、优势或偏好标签 |
 | MPC | 从当前状态出发的一段未来控制与状态序列 | 新状态估计、预测误差、目标变化 |
 | WBC | 当前拍的全身任务协调与关节指令 | 当前构型、速度、接触与执行器边界 |
+{.table-readable}
 
 ### 11.1 MPC 的滚动时域不是 PPO 的多轮更新
 
@@ -913,7 +929,9 @@ MPC 可以使用质心、单刚体或全身模型；某些实现优化接触力�
 
 动力学 WBC 常联合求广义加速度、接触力和关节力矩，满足浮动基动力学、接触与执行器约束；速度级 WBC 则可能仅求关节速度，使各任务的雅可比残差尽量小。后者即使跟踪很好，也不能据此证明摩擦、平衡或力矩可行。加权 QP 也不等于严格任务层级。相关方程见 [WBC 章节](../../planner/to_mpc_wbc/#wbc)。
 
-本文参考的 WholeBodyX 当前实现属于固定基座运动学基线：`JointMPC` 输出关节位置/速度参考，`MPCReferenceManager` 管理时间戳、有效期与重规划，`KinematicWBC` 输出速度命令，`JointIntegrator` 完成积分执行。它尚未把浮动基动力学、真实接触和力矩执行纳入闭环。不具备该源码环境时，可先运行[仅依赖 NumPy 的 MPC/QP 原子算例](../../planner/to_mpc_wbc/#atomic-control)。源码映射与 [WholeBodyX 可运行对照](../../planner/to_mpc_wbc/#run-control)单独展开，避免将框架中的 H1 运动展示误读成动态行走验证。
+本文参考的 WholeBodyX 当前实现属于固定基座运动学基线：`JointMPC` 输出关节位置/速度参考，`MPCReferenceManager` 管理时间戳、有效期与重规划，`KinematicWBC` 输出速度命令，`JointIntegrator` 完成积分执行。
+
+它尚未把浮动基动力学、真实接触和力矩执行纳入闭环。不具备该源码环境时，可先运行[仅依赖 NumPy 的 MPC/QP 原子算例](../../planner/to_mpc_wbc/#atomic-control)。源码映射与 [WholeBodyX 可运行对照](../../planner/to_mpc_wbc/#run-control)单独展开，避免将框架中的 H1 运动展示误读成动态行走验证。
 
 ### 11.3 学习策略接入控制器时，先固定动作契约
 
@@ -923,36 +941,97 @@ MPC 可以使用质心、单刚体或全身模型；某些实现优化接触力�
 | 任务空间参考 | WBC 协调末端、姿态等任务 | 任务权重、参考可达性与约束处理 |
 | 有界残差 | 叠加在已有参考或指令上，再执行约束处理 | 残差尺度、叠加位置与饱和规则 |
 | 优化器示范或偏好数据 | SFT/DPO 学习控制选择 | 标签质量、数据覆盖与独立闭环评测 |
+{.table-readable}
 
-如果 $a_t\sim\pi_\theta(\cdot\mid s_t)$ 经控制器映射为实际命令 $u_t=C(s_t,a_t)$，将 C 视为环境的一部分时，PPO 的概率比仍对应原始采样动作 $a_t$。缓冲区应分别保存原始动作、old logp 和执行命令；不能直接把修正后的 $u_t$ 填回原动作的 log-probability 位置。若要改用执行命令分布，就必须另外定义并计算经过映射后的概率分布。
+如果 $a_t\sim\pi_\theta(\cdot\mid s_t)$ 经控制器映射为实际命令 $u_t=C(s_t,a_t)$，将 C 视为环境的一部分时，PPO 的概率比仍对应原始采样动作 $a_t$。
+
+缓冲区应分别保存原始动作、old logp 和执行命令；不能直接把修正后的 $u_t$ 填回原动作的 log-probability 位置。若要改用执行命令分布，就必须另外定义并计算经过映射后的概率分布。
 
 奖励需要来自整个组合闭环，而不是仅评价控制器修正前的理想动作。应同时记录任务完成度、动作修正幅度、约束余量、规划/WBC 失败次数、参考过期次数与端到端延迟。MPC/WBC 的模型误差、采样周期或执行接口变化，也会改变策略面对的环境。
 
 DPO 可以学习对控制策略或轨迹的偏好，但偏好 loss 不会自动加入物理约束；GRPO 的奖励组也不会替代碰撞、接触或限位检查。前文的[标签翻转对照](#dpo-noise)和[固定采样预算对照](#grpo-budget)仍适用：先确认评估目标和预算，再讨论组合系统是否改善。
 
+## 偏好样本的概率下降，偏好间隔为何仍会增大？ {#worked-case}
+
+假设固定参考模型，当前策略给优选与劣选回答的整段概率分别为 0.20 和 0.10，下一次变成 0.15 和 0.05。两条概率都下降，优选相对劣选的比值却从 2 增至 3。
+
+参考项固定时，这对样本的 DPO 对数间隔在乘温度系数前增加了 ln(3/2)，约 0.405。若目标还要求提高优选答案本身的生成率，就应另外跟踪它的对数概率和实际采样结果。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对本节答案；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 同一批轨迹做四次参数更新，current、old 和 reference 中谁会在每一步改变？</summary>
 
-- 能否区分 current、old、reference 与 reward model、critic，并说明哪些张量应停止梯度？
-- 运行原子模块与测试，解释 PPO 四种 clipping 情况、DPO 的初始梯度方向以及 GAE 的终止/截断边界。
-- 能否正确对齐回答 token 的 log-probability，并解释 DPO 求和与 GRPO 每回答平均的差别？
-- 运行三个 CPU 训练，记录 seed、配置、奖励、KL 与样本成本，说明这些曲线为什么不能构成公平的 LLM 排行榜。
-- 能否解释 GRPO 零方差组、RLOO baseline 与 GSPO 序列概率比，并设计一个只改变单项因素的扩展实验？
+current 每步更新，old 在本批采样后固定，reference 固定在声明的参考阶段。奖励模型负责评分，critic 预测后续回报。计算相应损失时，旧策略与参考策略的对数概率、优势和价值目标都要停止梯度。
 
-<details>
-<summary>展开核对：按上面五个问题逐项验收</summary>
-
-1. **策略、模型与停止梯度**：current 每个 optimizer step 更新；old 固定于本批 rollout；reference 固定于声明的参考阶段。reward model 评分，critic 预测后续回报。old/ref logps、优势和 value targets 在各自损失中都应停止梯度；当前策略和 critic 分别通过自己的损失更新。对应[第 2 节](#notation)与测试中的 frozen 数据检查。
-2. **三类原子计算**：第 4.2 节四行 surrogate 依次为 **1.2、−0.8、−1.5、0.5**；前两行平坦，后两行保留纠正梯度。DPO 在 current=reference、β=0.5 时 loss 为 log 2，对 chosen/rejected logp 的导数为 −0.25/+0.25。真实终止关闭 bootstrap；外部截断保留 final observation 的 bootstrap，但停止 GAE 跨到 reset 回合。分别对照[原子模块](#atoms)和[两步实验](#ppo-chain)。
-3. **token 与长度**：位置 t 的 logits 预测 t+1，mask 应作用于目标 token。真实 EOS 计分，PAD 不计分，即使两者 ID 相同。DPO 先对回答 logps 求和；原始 outcome GRPO 先按各回答有效长度平均，再平均回答。运行[token 案例](#token-lab)，检查长度 `[2,3]`，并确认追加 PAD 不改变 loss 和参数梯度。
-4. **实验与成本**：运行三种一步训练，保存 JSON 配置及 CSV；默认初始奖励约 0.2333，训练后应明显上升。PPO/GRPO 每轮各采样 128 个动作、最多更新 4 次；DPO 每轮访问 12 对固定偏好、更新 1 次，目标和 KL 方式也不同。应一起记录 `sampled_actions`、`pair_presentations`、`optimizer_steps`，不能按相同外层轮数认定成本相同。参考[第 8 节](#results)。
-5. **组优势与扩展**：等值奖励组的奖励优势为零，KL 仍可能有梯度；混合奖励组的平均 loss 为零，也不代表梯度为零。RLOO 用其余 G−1 个回答的均值作 baseline；GSPO 使用 token 概率比的几何平均进行序列层面的更新约束。可只改变 G，并同时记录零方差组比例与采样成本，其余设置固定；解释时说明增加 G 也改变了本实验的动作预算。定义和边界见[第 10 节](#extensions)。
+[回看策略快照与梯度边界](#notation)
 
 </details>
 
-**通过条件：** 用同一组 log-probability 和优势手算 PPO/GRPO 裁剪与 DPO 偏好项；明确奖励模型、critic 和策略各自训练目标，独立生成评估不被偏好对准确率替代。
+<details class="blog-question">
+<summary>2. 概率比为 1.5 或 0.5，裁剪范围是 0.8 到 1.2。对正一与负一的优势，哪两种组合不再推动概率比变化？</summary>
 
+概率比 1.5 配正优势时目标为 1.2，概率比 0.5 配负优势时目标为 −0.8。两者都被截平。交换优势符号再算，目标分别为 −1.5 和 0.5，仍保留纠正梯度。
+
+[回看四行 PPO 裁剪算例](#42-四个数值看清正负优势)
+
+</details>
+
+<details class="blog-question">
+<summary>3. DPO 开始时当前策略与参考策略相同，β 为 0.5，两种回答的对数概率分别收到什么梯度？</summary>
+
+偏好间隔为零，损失为`log(2)`。对选中和拒绝回答的对数概率求导分别得到 −0.25 和 +0.25。梯度下降会推动相对偏好朝选中回答移动。
+
+[回看偏好损失的初始梯度](#53-dpo-loss-与一次梯度更新)
+
+</details>
+
+<details class="blog-question">
+<summary>4. 时间限制触发后环境立即重置，计算 GAE 时该用最后观测还是重置观测？</summary>
+
+外部截断且任务本应继续时，用重置前的最后观测估计剩余价值，同时截断跨回合的 GAE 递推。真正终止时关闭自举。把两种结尾分别交给两步实验核对。
+
+[回看两步轨迹和 GAE 边界](#ppo-chain)
+
+</details>
+
+<details class="blog-question">
+<summary>5. EOS 与 PAD 共用一个 ID，能直接按这个 ID 排除所有位置吗？</summary>
+
+这样会一并删掉真实 EOS。用回答的有效位置作掩码，记住位置 t 的输出预测下一位置。本文 DPO 对回答对数概率求和，原始结果奖励版 GRPO 先按每条回答的有效长度取平均。用长度 2 和 3 的样本追加 PAD，检查损失与梯度。
+
+[回看回答掩码与补齐实验](#token-lab)
+
+</details>
+
+<details class="blog-question">
+<summary>6. 三种方法训练了相同轮数，能据此认为计算预算相同吗？</summary>
+
+PPO 和 GRPO 每轮各采样 128 个动作，最多更新 4 次。DPO 每轮访问 12 对固定偏好，更新 1 次。记录`sampled_actions`、`pair_presentations`和`optimizer_steps`，再比较同一评估协议下的生成结果。默认起始奖励约为 0.2333。
+
+[回看实验记录与成本](#results)
+
+</details>
+
+<details class="blog-question">
+<summary>7. GRPO 一组全对时，奖励优势和总梯度都一定为零吗？</summary>
+
+组内奖励相同，中心化后奖励优势为零。额外的 KL 项仍可能产生梯度。反过来，在有对有错的组里，正负目标平均后即使为零，其梯度也未必抵消。
+
+[回看等值奖励组的梯度](#63-全对全错与没有梯度)
+
+</details>
+
+<details class="blog-question">
+<summary>8. 改变每题回答数 G 来研究零方差组，需要同时记录哪项容易被忽略的成本？</summary>
+
+固定题数时，增加 G 也增加采样动作数。比较时记录总动作数和零方差组比例。RLOO 用其余 G−1 条回答的奖励均值作基线，GSPO 用有效 token 概率比的几何平均约束整条回答，两项改动应分开测试。
+
+[回看 RLOO 和序列比例](#102-沿原子模块理解后续工作)
+
+</details>
+
+**动手验收** 运行原子测试和三个 CPU 训练，保存随机种子、配置、曲线与样本成本。用相同输入手算裁剪和偏好梯度，再对照独立生成结果与偏好对准确率。
 
 ## 参考资料与版本边界
 

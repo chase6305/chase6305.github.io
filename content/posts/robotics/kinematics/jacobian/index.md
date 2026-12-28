@@ -1,7 +1,7 @@
 ---
 title: "机器人雅可比矩阵：从关节速度到末端速度"
 date: 2026-09-03
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["Kinematics", "Jacobian", "Pinocchio", "Python"]
 categories: ["机器人技术"]
@@ -15,15 +15,21 @@ images: ["assets/jacobian-flow.webp"]
 description: "用几何直觉和 Pinocchio 理解关节速度到末端 twist 的映射，解释参考系、奇异与阻尼最小二乘校验。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "FK、矩阵微分与坐标变换"
-reading_focus: "先确认 twist 顺序、参考点和表达坐标系，再用有限差分验证每一列。"
+reading_focus: "选定参考点和坐标系，用一次微小关节运动检查雅可比矩阵的一列。"
 related_posts:
   - "/posts/robotics/kinematics/pinocchio"
   - "/posts/pink"
 ---
 
+固定机械臂的其他关节，只让肘关节转动。手腕会往哪个方向移动？如果把观察点从手腕换到夹爪尖端，同样的转动还会产生相同的线速度吗？
+
+<!-- reading-guide -->
+
 ## 1. 雅可比矩阵解决什么问题？
 
-设机器人关节配置为 $q$，末端位姿为 $x=f(q)$。对运动学方程求时间导数，可以得到局部线性关系：
+把观察点和表达速度的坐标系固定下来，每次只让一个关节以单位速度运动。记下末端的线速度和角速度，就得到雅可比矩阵中对应的一列。
+
+设机器人关节配置为 $q$，末端位姿由正运动学 $x=f(q)$ 决定。将各关节的速度贡献相加，得到当前配置附近的关系
 
 $$
 \xi = J(q)\dot q,
@@ -528,20 +534,30 @@ Pinocchio 可以在完成运动学导数计算后读取 frame Jacobian 的时间
 进一步的接口细节可参考 [Pinocchio 的 frame Jacobian 文档](https://docs.ros.org/en/rolling/p/pinocchio/generated/function_namespacepinocchio_1a10afd10589bb0c0984e504b3685e5910.html) 和 [Pinocchio 项目仓库](https://github.com/stack-of-tasks/pinocchio)。
 
 
+## 角速度相同，两个测点为什么相差 0.4 m/s？ {#worked-case}
+
+刚体绕固定的 z 轴以 +2 rad/s 转动。取轴上的点 A，再取沿世界 x 轴离它 0.2 m 的点 B。此刻 A 的线速度为零，B 的线速度沿正 y 方向，大小为 2 × 0.2 = 0.4 m/s。
+
+若两套雅可比给出的角速度一致，线速度却恰好差了这一项，先核对它们输出的是哪个点的速度。把两者都移到 B、用同一组轴表达，再比较分量。只旋转坐标轴无法补上参考点改变带来的速度。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 只扰动第 3 个关节，步长从百万分之一减到万亿分之一，为什么算出的第 3 列反而更不准？</summary>
 
-1. 用同一 frame 和关节排列进行有限差分对照，逐步缩小扰动观察误差变化；扰动过小时舍入误差也会占优。
-2. 比较 LOCAL 与 WORLD 表达时使用相应的伴随变换，不能直接比较两个不同参考系中的六维数组。
+做差的两个位姿太近时，浮点舍入误差会被除以步长的操作放大。固定关节顺序、参考点和表达系，旋转增量使用一致的对数映射，扫描多个数量级找出误差下降的区间。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 以一致关节顺序扰动 q，比较相同表达系下的位姿增量与 J·δq。旋转增量用匹配约定的对数映射；缩小步长时截断误差先下降，过小后舍入误差可能增加。
-
-2. LOCAL 与 WORLD 的六维速度表达需用匹配的伴随变换，包括参考点变化引起的平移耦合；不能只旋转三维块或直接比较数组。还应核对库的线/角速度排列。
+[回看有限差分实验](#7-用有限差分检查实现)
 
 </details>
 
-**通过条件：** 有限差分误差随合理步长区间收敛，转换到同一表达后两种 Jacobian 一致；记录参考点和六维排列。
+<details class="blog-question">
+<summary>2. 工具原点在转动，LOCAL 和 WORLD 的角速度转到同一组轴后吻合，线速度仍不同，应先查什么？</summary>
+
+先查两者描述的是哪个点的线速度。移动参考点会引入角速度与位移的叉乘项。用匹配方向的伴随变换处理完整六维速度，再核对线速度和角速度的排列。
+
+[回看参考点与坐标轴的变换](#reference-point-duality)
+
+</details>
+
+**动手验收** 给每个关节单独做一次步长扫描，保留各列的误差曲线。再选一个带平移偏置且有角速度的姿态，比较只转轴和完整变换的结果。

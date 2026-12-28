@@ -8,8 +8,10 @@
 
 {{- $pages := where .Site.Pages "Kind" "in" (slice "page" "section") -}}
 {{- $shared := where hugo.Sites.Default.Pages "Section" "posts" -}}
-{{- with hugo.Sites.Default.GetPage "/learning-paths" -}}
-  {{- $shared = $shared | append . -}}
+{{- range slice "/learning-paths" "/experiments" -}}
+  {{- with hugo.Sites.Default.GetPage . -}}
+    {{- $shared = $shared | append . -}}
+  {{- end -}}
 {{- end -}}
 {{- $pages = union $pages $shared -}}
 {{- $pages = where $pages "Params.excludeSearch" "!=" true -}}

@@ -1,20 +1,20 @@
 ---
 title: "RRSI 论文详解：让 Agent 的自我改进跨任务泛化"
 date: 2026-10-15
-lastmod: 2026-11-13
+lastmod: 2026-12-15
 draft: false
 tags: ["RRSI", "LLM Agents", "Agent Harness", "Self-Improvement", "Regularization", "LLM", "Evaluation", "Ablation", "Paper Notes"]
 categories: ["人工智能"]
 authors: ["chase"]
-summary: "详解 RRSI 如何在冻结模型权重时，通过稀疏编辑、演化历史、探索、泄漏审查、噪声下限、成本约束与结构剪枝改进 Agent harness，并核对跨任务结果、消融、置信区间和源码实现细节。"
-description: "详解 RRSI 如何在冻结模型权重时，通过稀疏编辑、演化历史、探索、泄漏审查、噪声下限、成本约束与结构剪枝改进 Agent harness，并核对跨任务结果、消融、置信区间和源码实现细节。"
+summary: "冻结模型权重后，怎样改进智能体的执行程序？沿 RRSI 的编辑和筛选过程，检查评测噪声、数据泄漏与调用成本。"
+description: "冻结模型权重后，怎样改进智能体的执行程序？沿 RRSI 的编辑和筛选过程，检查评测噪声、数据泄漏与调用成本。"
 contentLanguage: "zh-CN"
 math: true
 toc: true
 images: ["assets/frozen-model-evolving-harness.webp"]
 imageZoom: true
-reading_prerequisites: "LLM 工具调用、训练集与测试集、均值和误差的基本概念；公式会逐项解释"
-reading_focus: "把模型权重与外围程序分开，再按候选提议、筛选、独立评估和成本口径阅读，重点检查附录中的完整接受规则。"
+reading_prerequisites: "大模型工具调用、数据集划分与均值误差。"
+reading_focus: "将候选的筛选分数和独立复测分开，核对每轮改进消耗的评估次数。"
 related_posts:
   - "/posts/ai/llm-training-metrics"
   - "/posts/ai/rlhf-rlvr-rlcd"
@@ -23,6 +23,8 @@ related_posts:
 ---
 
 一个 Agent 在反复测试后，自动给自己增加提示、记忆、检查步骤和工具，榜单分数持续上涨，这是否说明它学会了更通用的工作方法？还要看：换一批任务后是否仍然有效，以及它用了多少额外推理。
+
+<!-- reading-guide -->
 
 [《RRSI: Regularized Recursive Self-Improvement of Agent Harnesses》](https://arxiv.org/abs/2609.24972v3)研究的正是这个问题。作者来自 Google Cloud AI Research 等机构，提出 **RRSI，Regularized Recursive Self-Improvement**：让大模型自动修改 Agent 的外围程序，同时约束提议与筛选过程，减少对演化任务的过拟合。
 
@@ -55,7 +57,7 @@ related_posts:
 
 ## 1. “自我改进”具体改了什么 {#what-evolves}
 
-### 1.1 Agent 的能力来自模型与外围程序的组合
+### 1.1 Agent 的能力来自模型与外围程序的组合 {data-short-id="section-1-1"}
 
 论文把 Agent 表示为 $A=(\pi,H)$。模型负责根据上下文生成下一步内容，harness 则决定模型能看到什么、何时调用工具、如何保存记忆、如何压缩长轨迹、遇到失败怎样恢复，以及什么时候结束。
 
@@ -78,7 +80,7 @@ related_posts:
 
 ## 2. 权重不变，为什么仍然会过拟合 {#adaptive-overfitting}
 
-### 2.1 反复使用同一组反馈，相当于在搜索程序
+### 2.1 反复使用同一组反馈，相当于在搜索程序 {data-short-id="section-2-1"}
 
 设任务 $x$ 的执行轨迹为 $\tau$，验证器给出 $r(x,\tau)\in[0,1]$。论文关心两项统计：
 
@@ -152,7 +154,9 @@ $$
 
 外层历史记录每项已测量编辑的轮数、组件、假设、源码 diff、得分变化、成本变化以及是否获胜。它既保留成功，也保留回归和未被选择的证据，避免 proposer 反复提出已被实验否定的机制。
 
-持久化记录与模型上下文要分开看：JSONL ledger 可以保存整个演化过程，`History.render()` 默认只把最近 40 条编辑记录整理给 proposer，并限制没有有效测量的失败记录数量。探索集合、剪枝和已接受组件计数则从完整记录计算；analyst 也保留跨轮失败模式摘要。因此，“参考演化历史”不意味着每轮把所有原始 diff 和轨迹完整重放进模型上下文。[历史摘要](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/rrsi/history.py)、[一轮的上下文准备](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/rrsi/loop.py)
+持久化记录与模型上下文要分开看：JSONL ledger 可以保存整个演化过程，`History.render()` 默认只把最近 40 条编辑记录整理给 proposer，并限制没有有效测量的失败记录数量。
+
+探索集合、剪枝和已接受组件计数则从完整记录计算；analyst 也保留跨轮失败模式摘要。因此，“参考演化历史”不意味着每轮把所有原始 diff 和轨迹完整重放进模型上下文。[历史摘要](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/rrsi/history.py)、[一轮的上下文准备](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/rrsi/loop.py)
 
 这里有两个容易混淆的“历史”：**外层演化记录**帮助搜索器改程序；**harness 的 memory 组件**则是待演化程序的一部分。后者不能因为被称为记忆，就在不同评估 trial 之间保存任务答案、源文件内容或任务身份。官方 critic 会检查这种运行时状态泄漏。
 
@@ -168,7 +172,7 @@ $$
 
 组件标签也不能只凭 proposer 自报：实现会在候选 diff 中寻找对应模式，缺乏信号的声明会重新分类。这是一套启发式检查，不能证明声明的工具、技能或记忆已经被实际调用；合法声明的模式匹配还先于纯文本回退分类，具体例子见[源码对应](#source-map)。实际泄漏和机制有效性仍需 critic 与评估验证。[组件归类](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/rrsi/components.py)
 
-### 4.4 结构剪枝：把长期无用机制交回 proposer 删除
+### 4.4 结构剪枝：把长期无用机制交回 proposer 删除 {data-short-id="section-4-4"}
 
 结构剪枝是论文选择侧的约束，使用的证据同样来自编辑历史：RRSI 跟踪每个组件最近窗口内的最佳已测量得分变化。若一个已经尝试过的组件，在窗口内没有严格正增益，便成为剪枝目标；窗口中没有测量时，其近期收益按负无穷处理。
 
@@ -188,7 +192,7 @@ critic 检查的重点包括任务或实体特化、评分器访问与投机、�
 
 critic 与任务评分器的职责也不同：前者读程序改动，决定候选是否进入完整评估；后者读运行结果，给出任务成绩。公开设置中，Harvey LAB 的 rubric 评审使用 Gemini 3.5 Flash，coding 与 engineering 则使用各自测试或冻结的模拟器。执行任务的 policy、审查 diff 的 critic 和评审产物的 judge 应在复现记录中分别注明。[模型与评审设置](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/README.md)
 
-### 5.2 历史最佳分数下限防止逐轮下滑
+### 5.2 历史最佳分数下限防止逐轮下滑 {data-short-id="section-5-2"}
 
 核算一个候选时，先取三个参照：当前版本用于计算这次增益和成本变化，历史最高分用于确定底线，基础版本用于最终报告。不要拿历史最高分计算本轮 token 增长，也不要因当前版本回退而一起降低底线。
 
@@ -211,7 +215,7 @@ $S^\star$ 只由保留路径更新；被成本或领域规则拒绝的高分候�
 
 这条下限检查的是**聚合得分**，没有要求每个任务都不退步。某些任务的改善可以抵消另一些任务的回归；需要单独保护的行为，应由对应的回归检查或领域 guard 约束。
 
-### 5.3 明确提分的候选，新增 token 要有理由
+### 5.3 明确提分的候选，新增 token 要有理由 {data-short-id="section-5-3"}
 
 相对当前 incumbent 定义：
 
@@ -263,9 +267,11 @@ coding 配置令 $w_s=0$，所以噪声带内的小幅提分不能单独支持�
 
 这条分支也可能允许相对当前略微降分的候选，前提是没有跌破历史最佳下限，并有足够的成本或新颖度补偿。**RRSI 约束的是允许的转移，不保证每一轮分数都单调上升。**
 
-两条成本分支在边界处还可能不连续。代入公开 engineering 参数，构造当前 $S=0.810$、$S^\star=0.820$、成本 1M、$\delta=0.020$、无新颖度且领域约束已满足的情况：候选得分 0.830、成本 2M 时，噪声带内的值为 $244\times0.020-2\times1=2.88>0$，可以通过；把分数提高到 0.831、成本保持 2M，就切到明确提分分支，允许增长仅为 $0.15+24.4\times0.021=66.24\%$，低于实际 100%，因而拒绝。这是公式与公开参数的构造推演，说明跨越分支时，分数更高也不保证更容易通过成本规则。可在[工程边界算例](/labs/rrsi/#engineering-boundary)中分别载入这两个候选，核对分支与阈值；按钮会重置整个实验。[两条分支实现](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/rrsi/selection.py)
+两条成本分支在边界处还可能不连续。代入公开 engineering 参数，构造当前 $S=0.810$、$S^\star=0.820$、成本 1M、$\delta=0.020$、无新颖度且领域约束已满足的情况：候选得分 0.830、成本 2M 时，噪声带内的值为 $244\times0.020-2\times1=2.88>0$，可以通过；把分数提高到 0.831、成本保持 2M，就切到明确提分分支，允许增长仅为 $0.15+24.4\times0.021=66.24\%$，低于实际 100%，因而拒绝。
 
-### 5.5 最后还要通过领域 guard，再按得分选赢家
+这是公式与公开参数的构造推演，说明跨越分支时，分数更高也不保证更容易通过成本规则。可在[工程边界算例](/labs/rrsi/#engineering-boundary)中分别载入这两个候选，核对分支与阈值；按钮会重置整个实验。[两条分支实现](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/rrsi/selection.py)
+
+### 5.5 最后还要通过领域 guard，再按得分选赢家 {data-short-id="section-5-5"}
 
 有些条件不能用更高总分补偿。例如工程实例还限制有效提交率下降和无提交比例增加。最终必须同时满足审查、有效评估、历史分数下限、对应成本分支和领域规则。
 
@@ -385,7 +391,9 @@ Harvey LAB 的 120/40 划分还有数据版本条件：公开生成器固定上�
 
 主实验的执行 policy 为冻结的 Claude Opus 4.8，proposer、analyst 和 critic 也使用这一模型，但职责不同。相同基准上的对比方法使用相同基础 harness、policy、演化集和候选预算，基础版本与演化版本在同一评估窗口比较。
 
-**$H_0$ 是各领域已有的完整 Agent。** Coding 从 Harbor 的 Terminus-2 开始；workspace 与 engineering 从 Archipelago 的 `react_toolbelt` 开始，后者已有 ReAct 工具循环、动态工具目录和 ReSum 式上下文摘要。因此，三领域的 $H_0$ 不是同一份程序；“从相同起点比较”指同一领域内各方法共享起点。分析最终改动时，应检查相对该起点新增、修改或删除了什么机制。[Coding 起点](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/domains/coding/README.md)、[Workspace 起点](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/domains/workspace/README.md)、[Agentic harness](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/third_party/archipelago/harness_eng/README.md)
+**$H_0$ 是各领域已有的完整 Agent。** Coding 从 Harbor 的 Terminus-2 开始；workspace 与 engineering 从 Archipelago 的 `react_toolbelt` 开始，后者已有 ReAct 工具循环、动态工具目录和 ReSum 式上下文摘要。
+
+因此，三领域的 $H_0$ 不是同一份程序；“从相同起点比较”指同一领域内各方法共享起点。分析最终改动时，应检查相对该起点新增、修改或删除了什么机制。[Coding 起点](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/domains/coding/README.md)、[Workspace 起点](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/domains/workspace/README.md)、[Agentic harness](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/third_party/archipelago/harness_eng/README.md)
 
 ### 7.1 不同“分数”的分母不同
 
@@ -435,7 +443,7 @@ TTHE 的演化集为 91.1，高于 RRSI，却在 OOD 平均约 38.0，低于 $H_
 
 这些结论对应论文的相同预算比较，不能据此断言某个基线在任意预算、模型和实现中都不泛化。RRSI 的实验也没有把它的最终机制解释成所有 Agent 的最优结构。
 
-### 8.2 任务不确定性和搜索不确定性分开检查
+### 8.2 任务不确定性和搜索不确定性分开检查 {data-short-id="section-8-2"}
 
 论文附录 E.2 用 **10,000 次任务级配对 bootstrap** 给增益估计 95% 区间：每次对同一批任务重采样，两种 harness 使用相同采样索引，再计算分数差。不是把同一任务的多次 trial 当作相互独立样本。
 
@@ -477,7 +485,7 @@ TTHE 的演化集为 91.1，高于 RRSI，却在 OOD 平均约 38.0，低于 $H_
   <figcaption><span class="article-figure__number">图 5</span><span class="article-figure__text">数据来自论文表 2。横轴在 workspace 演化集上测最终 harness 的平均推理成本，纵轴在三个 OOD 基准上测迁移分数；它们不是同一批任务上的联合测量。表中没有原始试验误差线，因此图中不补造区间。搜索器自身的提议、审查和反复评估成本另算。</span></figcaption>
 </figure>
 
-### 9.1 相对无正则化更省，相对基础版本仍更贵
+### 9.1 相对无正则化更省，相对基础版本仍更贵 {data-short-id="section-9-1"}
 
 按表 2 的舍入值计算，RRSI 相对无正则化的 token 降幅是：
 
@@ -497,7 +505,7 @@ policy tokens 也不是美元、墙钟时间、工具执行成本或评审成本
 
 评价部署开销时，先冻结最终 harness，再在同一批独立留出任务上分别测它与 $H_0$ 的任务成绩、policy tokens 和真实耗时；另列搜索账本。这样可以判断新增机制的使用成本，而不是把“比另一种搜索方法省”直接当成“比原系统省”。这批结果用于最终报告；若据此继续选机制或调阈值，还需新的独立评估。
 
-### 9.2 最终推理成本与搜索总成本分开记录
+### 9.2 最终推理成本与搜索总成本分开记录 {data-short-id="section-9-2"}
 
 workspace 设置为 20 轮、每轮两个候选、120 个演化任务、每任务两次 trial。若每个候选都进入完整评估，仅候选评估部分的名义预算就是 $20\times2\times120\times2=9{,}600$ 次 rollout；尚不含基线、分析、提议、critic、修复和重测。
 
@@ -505,7 +513,7 @@ workspace 设置为 20 轮、每轮两个候选、120 个演化任务、每任�
 
 ## 10. 跨模型实验和具体改动说明了什么 {#transfer-cases}
 
-### 10.1 独立搜索与直接迁移是两种实验
+### 10.1 独立搜索与直接迁移是两种实验 {data-short-id="section-10-1"}
 
 表 3 为两种冻结的执行 policy 分别独立搜索 coding harness：Claude Opus 4.8 和 Gemini 3.5 Flash。后者从 64.6 到 78.7，SWE-bench 从 76.8 到 79.0；它说明方法不限于一种 policy 家族，但每种执行模型都进行了自己的搜索。
 
@@ -560,7 +568,9 @@ print(base.C, partial.C)  # 500000.0 80000.0
 print(relative_cost_change(partial.C, base.C))  # -0.84
 ```
 
-这缺的是 token 记录，不是任务结果，例中的 `missing` 仍为 0。若漏记的成本其实是 920,000，候选平均成本仍为 500,000，并未降本。按 coding 参数、没有结构新颖度时，这两种成本记录甚至会使同一分数的候选分别通过和不通过成本项。因此，复现记录还应保存**有效 token 计数条数与预期 trial 数**，确认比较覆盖相同任务与重复次数，再解释降本；这个例子不表示论文实际运行存在漏记。
+这缺的是 token 记录，不是任务结果，例中的 `missing` 仍为 0。若漏记的成本其实是 920,000，候选平均成本仍为 500,000，并未降本。按 coding 参数、没有结构新颖度时，这两种成本记录甚至会使同一分数的候选分别通过和不通过成本项。
+
+因此，复现记录还应保存**有效 token 计数条数与预期 trial 数**，确认比较覆盖相同任务与重复次数，再解释降本；这个例子不表示论文实际运行存在漏记。
 
 另一个实现边界是 `relative_cost_change`：若任一侧完全没有 token 计数，它返回 0。这与部分缺失时只平均剩余记录不同；两种情况都不能把“未记录的成本”解释为“没有增长”。[评估聚合源码](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/rrsi/evaluate.py)
 
@@ -603,9 +613,11 @@ print(classify_diff(diff), normalize("skill", diff))  # prompt skill
 
 [Coding 配置](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/domains/coding/rrsi.json)、[Workspace 配置](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/domains/workspace/rrsi.json)、[Engineering 配置](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/domains/eng/rrsi.json)。
 
-### 11.2 噪声标定程序与最终结果区间使用不同重采样
+### 11.2 噪声标定程序与最终结果区间使用不同重采样 {data-short-id="section-11-2"}
 
-论文的噪声容忍度来自不改变 harness 时的评估波动。设两次独立基础评估的得分均有方差 $\sigma_S^2$，则二者之差的方差为 $2\sigma_S^2$。所以多次基础评估路径先求分数的样本标准差，再乘 $\sqrt2$，估计 $\mathrm{sd}_{\mathrm{null}}$。只有一次含多 trial 的基础评估时，代码改在每个任务内部重采样 trial，估计固定任务集上得分的标准误，再换算为两次评估之差的尺度。
+论文的噪声容忍度来自不改变 harness 时的评估波动。设两次独立基础评估的得分均有方差 $\sigma_S^2$，则二者之差的方差为 $2\sigma_S^2$。
+
+所以多次基础评估路径先求分数的样本标准差，再乘 $\sqrt2$，估计 $\mathrm{sd}_{\mathrm{null}}$。只有一次含多 trial 的基础评估时，代码改在每个任务内部重采样 trial，估计固定任务集上得分的标准误，再换算为两次评估之差的尺度。
 
 默认取 $\delta=z\,\mathrm{sd}_{\mathrm{null}}$、$z=2$。它标定“同一程序重跑会差多少”，没有因此为未来所有自适应搜索轮次提供显著性保证。
 
@@ -613,7 +625,9 @@ print(classify_diff(diff), normalize("skill", diff))  # prompt skill
 
 论文附录 E.1 对 engineering 的固定噪声带另描述了基础 trial 半分构造 null、读取分位数的过程；公开工具的默认两倍标准差估计不是这一过程的逐步复刻。因此，在新环境运行工具不保证恰好重得 0.020，应该记录估计方法，而不是为了匹配论文常数调整输入。
 
-还有一个配置优先级：`Run.delta()` 先使用非空的 `cfg.delta`，只有它为 `null` 时才读取 `calibration.json`。发布的三个领域配置都带固定值，所以运行 `baseline` 或 `calibrate` 写出了新文件，**并不代表后续搜索自动采用这个新值**。复用论文固定设置时保留原值；在新模型或新任务集上重新标定时，先将该实验配置中的 `delta` 设为 `null`，再记录实际使用值与标定来源。[噪声估计实现](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/rrsi/calibrate.py)、[配置读取优先级](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/rrsi/loop.py)
+还有一个配置优先级：`Run.delta()` 先使用非空的 `cfg.delta`，只有它为 `null` 时才读取 `calibration.json`。发布的三个领域配置都带固定值，所以运行 `baseline` 或 `calibrate` 写出了新文件，**并不代表后续搜索自动采用这个新值**。
+
+复用论文固定设置时保留原值；在新模型或新任务集上重新标定时，先将该实验配置中的 `delta` 设为 `null`，再记录实际使用值与标定来源。[噪声估计实现](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/rrsi/calibrate.py)、[配置读取优先级](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/rrsi/loop.py)
 
 ### 11.3 论文结果与 explorer 轨迹按各自运行配置读取 {#source-versions}
 
@@ -646,7 +660,9 @@ python3 -B tests/test_core.py
 
 ### 12.2 完整 coding 搜索需要另一层环境
 
-主搜索环境需要 Python 3.10 以上；coding 的 benchmark runner 还需要 Docker 与单独的 Harbor 环境。**Harbor 0.18.0 的发行元数据要求 Python ≥3.12**，所以不能把主搜索包的最低版本直接套给 runner。官方要求 `harbor>=0.18`；下面固定为已验证导入和构造的 0.18.0，并用 `python3.12` 创建独立环境。按官方 README 设置 Vertex AI 的模型访问与凭据；后续 `smoke`、`baseline`、`run` 和 OOD 评估会运行任务并调用配置模型。[Harbor 0.18.0 的 Python 要求](https://pypi.org/project/harbor/0.18.0/)
+主搜索环境需要 Python 3.10 以上；coding 的 benchmark runner 还需要 Docker 与单独的 Harbor 环境。**Harbor 0.18.0 的发行元数据要求 Python ≥3.12**，所以不能把主搜索包的最低版本直接套给 runner。
+
+官方要求 `harbor>=0.18`；下面固定为已验证导入和构造的 0.18.0，并用 `python3.12` 创建独立环境。按官方 README 设置 Vertex AI 的模型访问与凭据；后续 `smoke`、`baseline`、`run` 和 OOD 评估会运行任务并调用配置模型。[Harbor 0.18.0 的 Python 要求](https://pypi.org/project/harbor/0.18.0/)
 
 ```bash
 python3 -m venv .venv
@@ -672,7 +688,7 @@ bash domains/coding/scripts/swe_eval.sh
 
 还要区分 CLI 中 `round --t 0 --dry-run` 的含义：它在 proposer 之前停止；若该轮没有缓存的分析报告，仍会运行轨迹分析并可能调用模型，而且会写入分析文件。需要纯离线检查时，使用第 12.1 节的核心测试。[dry-run 的停止位置](https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/rrsi/loop.py)
 
-### 12.3 保留可审计记录，而不是只保存最终提示
+### 12.3 保留可审计记录，而不是只保存最终提示 {data-short-id="section-12-3"}
 
 复现记录应能重建一次完整选择：从候选 commit 与 diff 出发，找到声明编辑、critic 判定、原始 trial、得分与成本覆盖，再按该轮的历史最高分、噪声带和 guard 复算资格与赢家。另存基础版本和留出任务清单，用于最终迁移比较。`runs/<domain>/frontier.json` 记录当前保留版本，轮目录与历史文件说明为什么发生一次转移。
 
@@ -709,54 +725,293 @@ bash domains/coding/scripts/swe_eval.sh
 
 与[大模型训练和指标](/posts/ai/llm-training-metrics)对照，可以把 RRSI 放在“优化什么、拿什么验证”的框架中；与[RLHF、RLVR、RLCD](/posts/ai/rlhf-rlvr-rlcd)对照，可以看到两者都依赖反馈质量，但优化变量不同；[现代 AI 的归纳偏置与泛化](/posts/ai/foundations-modern-ai)提供了理解正则化类比的背景。[Jev 决策层](/posts/ai/jev-decision-layer)则帮助区分任务运行时的协调，与这里跨评估轮次修改协调程序的外层搜索。
 
+## 选出最高分候选后，为什么还要重新评估？ {#worked-case}
+
+假设两个候选能力相同，在开发集上的测量误差各自独立，等概率为 +2 或 −2 分。每次都选开发集得分较高的候选，四种等可能组合中有三种会选到 +2，一种选到 −2，平均高估 1 分。
+
+把选中的程序固定下来，换未参与筛选的样本重新打分。若又根据这次结果回头改候选，新的样本也进入开发流程。记录每轮使用的数据和选择次数，才看得出最后的独立评估保留在哪一步。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对本节答案；实践结果以实际记录为准。
+### 改动发生在哪一层 {#review-1}
 
-**方法与搜索**
+<details class="blog-question">
+<summary>1. RRSI 更新模型权重吗？</summary>
 
-- **RRSI 更新模型权重吗？** 不更新；演化提示、控制流、工具、上下文等外围程序。
-- **为什么 evolve set 不能继续当作独立测试集？** 后续候选反复适配它的反馈，它已经参与优化。
-- **$L_0$、$L_1$、$L_2$ 是实际的范数惩罚损失吗？** 不是；分别类比编辑数量、离散结构删除与聚合资源增长控制。
-- **官方代码末轮一定只允许一个编辑吗？** 不一定；该提交使用向上取整和 0 到 T−1 的轮次，20 轮示例末轮预算仍是 2。
-- **提议侧未探索类型和选择侧新颖度有什么区别？** 前者未有有效测量，后者是四类结构中未进入过获胜路径的类型。
-- **剪枝目标会立即从当前程序中删除吗？** 不会；删除作为后续候选提出，并继续通过评估与筛选。
-- **三个领域的基础 harness H0 是同一份空白程序吗？** 不是；coding 从 Terminus-2 开始，workspace 与 engineering 从已有 ReAct、动态工具与上下文摘要的 react_toolbelt 开始；同起点比较发生在各领域内部。
-- **审查候选 diff 的 critic 和给任务产物计分的 judge 是同一职责吗？** 不是；critic 在完整评估前审查改动，任务 verifier/judge 在执行后计分。公开 Harvey LAB 评审使用 Gemini 3.5 Flash，policy 与外层搜索角色另有设置。
-- **纯字符串修改一定会被归成 prompt 吗？** 不一定；`normalize()` 会先保留有模式证据的合法声明，之后才回退分类，不能仅凭返回标签证明真实机制已实现。
+权重保持固定。外层迭代可以改变提示、控制流、上下文选择和工具调用。要归因一次得分提升，可以在同一底模和评测集上重放两个版本的外围程序。
 
-**筛选与跨轮状态**
+[回看模型与外围程序](#section-1-1)
 
-- **历史下限为什么使用最高保留分数而非当前分数？** 防止多轮小回归逐步降低允许的底线。
-- **噪声带内的小幅提分会自动被接受吗？** 不会；还要满足 shaped rule、历史下限和领域 guard，coding 中 w_s 为零。
-- **合格候选是否都会进入最终 harness？** 不会；只选合格候选中得分最高者，其他有效测量仍进入历史。
-- **合格却落选的 skill 编辑会消耗下一轮新颖度吗？** 不会；有效落选测量进入历史，但只有获胜并接受的结构类型进入新颖度已用集合。
-- **只有一个略低分但合格的候选时，会保留原版本吗？** 不会；原版本只是没有合格候选时的回退；采用候选后历史最高分仍取此前与新分数的最大值。
-- **候选分数稍微提高，就一定更容易通过成本规则吗？** 不一定；跨过噪声带会切换分支，公开 engineering 参数下两条规则并不连续，应按实际分支计算。
-- **候选的成本变化与历史最高分对应的版本比较吗？** 不比较；$\Delta S$、$\Delta C$ 以当前 $H_t$ 为参照，历史最高分只确定分数下限。
-- **聚合分数通过历史下限，是否保证每个任务都不退步？** 不保证；不同任务的增减可以抵消，需要保留逐任务结果并单独检查关键回归。
+</details>
 
-**结果与统计**
+<details class="blog-question">
+<summary>2. 为什么 evolve set 不能继续当作独立测试集？</summary>
 
-- **八个基准为什么有九个主结果分项？** Harvey LAB 同时报告演化与 ID 留出；另有五个 OOD 基准。
-- **workspace OOD Avg. 平均了哪些指标？** JobBench、GDPval、APEX-Agents 三个分数，不是全部五个 OOD 基准。
-- **RRSI 的 2.42M tokens 比基础版本更省吗？** 没有；比 1.56M 约高 55.1%，比无正则化 3.80M 约低 36.3%。
-- **任务级 bootstrap 能覆盖演化搜索随机性吗？** 不能；固定最终 harness 的任务重采样，与重新进行搜索是不同实验。
-- **Gemini 两组实验有什么区别？** 一组为每个 policy 独立搜索，另一组把已演化 harness 直接交给未参与搜索的较小模型。
-- **只有两个版本的总分，能重建任务级配对 bootstrap 吗？** 不能；必须保留相同任务在两个版本下的结果与原计分权重。
-- **trial 得分完整，是否就能确认 token 降本可信？** 不能；token 可能部分漏记，成本均值只使用已有的正数记录，需另查成本覆盖条数和对应 trial。
+每轮候选都会根据这里的反馈被提出或筛掉。即使没有更新模型参数，最终选中的外围程序也已利用过这组任务。独立验收要换成没有参与提议和筛选的留出任务。
 
-**源码与复现**
+[回看演化集上的重复搜索](#section-2-1)
 
-- **生成新的 calibration 文件后，搜索一定采用新的噪声带吗？** 不一定；非空的 `cfg.delta` 优先，只有设为 `null` 才读取标定文件。
-- **可以用论文固定参数直接重算 explorer 的所有决策吗？** 不可以；部分轨迹有不同的噪声带、候选预算或预筛阶段，应先读取那条运行的元数据。
-- **只通过离线核心测试说明什么？** 数学和状态规则的相应实现通过测试，不能证明模型搜索、critic 和完整基准结果已复现。
-- **RRSI 的 round --dry-run 保证不调用模型吗？** 不保证；它在 proposer 之前停止，未缓存的轨迹分析仍可能调用模型并写入报告。
-- **继续轮次、重测与重新裁决有何区别？** 继续轮次会复用测量缓存；重测重新运行候选并触发裁决；单独裁决复用测量，但会更新赢家、历史与分支，且不能保留依赖旧赢家的后续轮次。
-- **35／178 与 36／178 个缺失 trial 在默认 coding 配置中怎样处理？** 前者未超过 20% 门槛，仍补零计分；后者重试一次，若仍超限则标为无效评估。
+</details>
 
-**通过条件：** 逐题核对候选筛选、历史最高分、新颖度及成本覆盖；复算一个噪声带内/外决策，区分离线规则、真实模型调用与留出基准，配对统计保留逐任务结果。
+<details class="blog-question">
+<summary>3. L₀、L₁、L₂ 是实际的范数惩罚损失吗？</summary>
 
+不是。分别类比编辑数量、离散结构删除与聚合资源增长控制。
+
+[回看三种累积风险](#22-三种风险会一起积累)
+
+</details>
+
+<details class="blog-question">
+<summary>4. 官方代码末轮一定只允许一个编辑吗？</summary>
+
+不一定。该提交使用向上取整和 0 到 T−1 的轮次，20 轮示例末轮预算仍是 2。
+
+[回看编辑预算的退火](#41-退火编辑预算限制独立改动数)
+
+</details>
+
+<details class="blog-question">
+<summary>5. 提议侧未探索类型和选择侧新颖度有什么区别？</summary>
+
+前者未有有效测量，后者是四类结构中未进入过获胜路径的类型。
+
+[回看未探索组件的定义](#43-停滞后探索未测量过的组件)
+
+</details>
+
+<details class="blog-question">
+<summary>6. 剪枝目标会立即从当前程序中删除吗？</summary>
+
+选中一个组件作为剪枝目标后，系统先提出删除它的候选程序。候选还要通过评估与筛选，表现不佳时，当前程序仍可保留原组件。
+
+[回看结构剪枝的提议](#section-4-4)
+
+</details>
+
+<details class="blog-question">
+<summary>7. 三个领域的基础 harness H0 是同一份空白程序吗？</summary>
+
+不是。coding 从 Terminus-2 开始，workspace 与 engineering 从已有 ReAct、动态工具与上下文摘要的 react_toolbelt 开始。同起点比较发生在各领域内部。
+
+[回看三个领域的基础版本](#evaluation-protocol)
+
+</details>
+
+<details class="blog-question">
+<summary>8. 审查候选 diff 的 critic 和给任务产物计分的 judge 是同一职责吗？</summary>
+
+不是。critic 在完整评估前审查改动，任务 verifier/judge 在执行后计分。公开 Harvey LAB 评审使用 Gemini 3.5 Flash，policy 与外层搜索角色另有设置。
+
+[回看差异审查与任务评分](#51-critic-审查实际-diff并先于完整评估)
+
+</details>
+
+<details class="blog-question">
+<summary>9. 纯字符串修改一定会被归成 prompt 吗？</summary>
+
+不一定。`normalize()` 会先保留有模式证据的合法声明，之后才回退分类，不能仅凭返回标签证明真实机制已实现。
+
+[回看实际编辑类型的判断](#source-map)
+
+</details>
+
+### 候选筛选与历史记录 {#review-10}
+
+<details class="blog-question">
+<summary>10. 历史下限为什么使用最高保留分数而非当前分数？</summary>
+
+假设历史最佳为 80 分，每轮允许比参照低 1 分。若参照跟着当前版本下移，就可能连续接受 79、78、77 分。把参照固定在历史最高保留分数上，第二次回退到 78 分时就会被拦下。
+
+[回看历史最佳分数下限](#section-5-2)
+
+</details>
+
+<details class="blog-question">
+<summary>11. 噪声带内的小幅提分会自动被接受吗？</summary>
+
+不会。还要满足 shaped rule、历史下限和领域 guard，coding 中 w_s 为零。
+
+[回看噪声带内的成本比较](#54-噪声带内使用另一条规则)
+
+</details>
+
+<details class="blog-question">
+<summary>12. 合格候选是否都会进入最终 harness？</summary>
+
+不会。只选合格候选中得分最高者，其他有效测量仍进入历史。
+
+[回看最终候选选择](#section-5-5)
+
+</details>
+
+<details class="blog-question">
+<summary>13. 合格却落选的 skill 编辑会消耗下一轮新颖度吗？</summary>
+
+不会。有效落选测量进入历史，但只有获胜并接受的结构类型进入新颖度已用集合。
+
+[回看选择结果与下一轮状态](#multi-round-state)
+
+</details>
+
+<details class="blog-question">
+<summary>14. 只有一个略低分但合格的候选时，会保留原版本吗？</summary>
+
+不会。原版本只是没有合格候选时的回退。采用候选后历史最高分仍取此前与新分数的最大值。
+
+[回看选择结果与下一轮状态](#multi-round-state)
+
+</details>
+
+<details class="blog-question">
+<summary>15. 候选分数稍微提高，就一定更容易通过成本规则吗？</summary>
+
+不一定。跨过噪声带会切换分支，公开 engineering 参数下两条规则并不连续，应按实际分支计算。
+
+[回看新增成本的允许范围](#section-5-3)
+
+</details>
+
+<details class="blog-question">
+<summary>16. 候选的成本变化与历史最高分对应的版本比较吗？</summary>
+
+不比较。$\Delta S$、$\Delta C$ 以当前 $H_t$ 为参照，历史最高分只确定分数下限。
+
+[回看当前版本和历史分数的分工](#section-5-2)
+
+</details>
+
+<details class="blog-question">
+<summary>17. 聚合分数通过历史下限，是否保证每个任务都不退步？</summary>
+
+不保证。不同任务的增减可以抵消，需要保留逐任务结果并单独检查关键回归。
+
+[回看逐任务的不确定性](#section-8-2)
+
+</details>
+
+### 跨任务结果和资源成本 {#review-18}
+
+<details class="blog-question">
+<summary>18. 八个基准为什么有九个主结果分项？</summary>
+
+Harvey LAB 同时报告演化与 ID 留出。另有五个 OOD 基准。
+
+[回看主结果与基准名称](#evaluation-protocol)
+
+</details>
+
+<details class="blog-question">
+<summary>19. workspace OOD Avg. 平均了哪些指标？</summary>
+
+这里取 JobBench、GDPval 和 APEX-Agents 三个分数的算术平均。复算时先逐列核对分项，再用 3 作分母。其余两个分布外基准不在这项平均中。
+
+[回看不同平均分的分母](#71-不同分数的分母不同)
+
+</details>
+
+<details class="blog-question">
+<summary>20. RRSI 的 2.42M tokens 比基础版本更省吗？</summary>
+
+以 1.56M 的基础版本为分母，2.42M 约增加 55.1%。换成 3.80M 的无正则化版本作参照，则约减少 36.3%。两项都描述最终推理用量，演化搜索的成本另记。
+
+[回看最终推理成本的两个参照](#section-9-1)
+
+</details>
+
+<details class="blog-question">
+<summary>21. 任务级 bootstrap 能覆盖演化搜索随机性吗？</summary>
+
+不能。固定最终 harness 的任务重采样，与重新进行搜索是不同实验。
+
+[回看配对抽样的单位](#section-8-2)
+
+</details>
+
+<details class="blog-question">
+<summary>22. Gemini 两组实验有什么区别？</summary>
+
+一组为每个 policy 独立搜索，另一组把已演化 harness 直接交给未参与搜索的较小模型。
+
+[回看重新搜索与直接迁移](#section-10-1)
+
+</details>
+
+<details class="blog-question">
+<summary>23. 只有两个版本的总分，能重建任务级配对 bootstrap 吗？</summary>
+
+要把同一道任务在两个版本上的结果配成一对，再对这些配对重复抽样。仅有总分，看不出成功任务是否重合，也就无法还原差值的波动。
+
+[回看配对抽样的单位](#section-8-2)
+
+</details>
+
+<details class="blog-question">
+<summary>24. trial 得分完整，是否就能确认 token 降本可信？</summary>
+
+不能。token 可能部分漏记，成本均值只使用已有的正数记录，需另查成本覆盖条数和对应 trial。
+
+[回看资源使用量的覆盖范围](#section-9-2)
+
+</details>
+
+### 固定源码的运行边界 {#review-25}
+
+<details class="blog-question">
+<summary>25. 生成新的 calibration 文件后，搜索一定采用新的噪声带吗？</summary>
+
+不一定。非空的 `cfg.delta` 优先，只有设为 `null` 才读取标定文件。
+
+[回看噪声带的标定与读取](#section-11-2)
+
+</details>
+
+<details class="blog-question">
+<summary>26. 可以用论文固定参数直接重算 explorer 的所有决策吗？</summary>
+
+不可以。部分轨迹有不同的噪声带、候选预算或预筛阶段，应先读取那条运行的元数据。
+
+[回看公开轨迹与论文参数](#source-versions)
+
+</details>
+
+<details class="blog-question">
+<summary>27. 只通过离线核心测试说明什么？</summary>
+
+数学和状态规则的相应实现通过测试，不能证明模型搜索、critic 和完整基准结果已复现。
+
+[回看离线测试的覆盖范围](#121-离线核心测试)
+
+</details>
+
+<details class="blog-question">
+<summary>28. RRSI 的 round --dry-run 保证不调用模型吗？</summary>
+
+不保证。它在 proposer 之前停止，未缓存的轨迹分析仍可能调用模型并写入报告。
+
+[回看完整搜索的调用条件](#122-完整-coding-搜索需要另一层环境)
+
+</details>
+
+<details class="blog-question">
+<summary>29. 继续轮次、重测与重新裁决有何区别？</summary>
+
+继续轮次会复用测量缓存。重测重新运行候选并触发裁决。单独裁决复用测量，但会更新赢家、历史与分支，且不能保留依赖旧赢家的后续轮次。
+
+[回看继续搜索与重新评估](#section-12-3)
+
+</details>
+
+<details class="blog-question">
+<summary>30. 35／178 与 36／178 个缺失 trial 在默认 coding 配置中怎样处理？</summary>
+
+前者约为 19.66%，没有超过 20% 门槛，缺失项补零。后者约为 20.22%，需要重试一次，若仍超限则记为无效评估。记录总数和缺失数，避免先四舍五入到整数百分比再比较。
+
+[回看缺失试验的计分规则](#source-map)
+
+</details>
+
+**动手验收** 复算噪声带内和带外各一次选择，保留历史最高分、当前参照、新颖度和成本覆盖。用同一批留出任务保存逐题配对结果，把离线规则检查和真实模型调用分别记账。
 
 ## 参考资料
 

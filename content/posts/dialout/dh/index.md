@@ -1,7 +1,7 @@
 ---
-title: Python优化控制大寰PGC夹具的串口通信程序
+title: "用 Python 和 Modbus RTU 管理大寰 PGC 夹爪串口事务"
 date: 2025-03-01
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["Serial Communication", "Python", "Robot Gripper"]
 categories: ["系统与工具"]
@@ -14,15 +14,19 @@ comments: false
 description: "把 Modbus RTU 请求与响应封装为串口事务，增加 CRC、异常帧、超时和并发检查，并以线程桥接异步调用。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "Python、串口与 Modbus 基础"
-reading_focus: "先用假串口测试协议，再按设备手册接入；示例不自动初始化或移动夹爪。"
+reading_focus: "用假串口检查应答是否匹配当前请求，接入前核对设备手册。"
 related_posts:
   - "/posts/dialout/udev"
   - "/posts/queue"
 ---
 
+任务 A 发完请求，正在等应答。此时任务 B 也发了一条请求。即使每次 `write` 和 `read` 都单独加锁，A 仍可能读到 B 的应答。
+
+<!-- reading-guide -->
+
 ## 先把一次请求—响应作为不可分割的事务
 
-半双工串口同一时刻只应有一个在途事务。仅分别给 `write` 和 `read` 加锁，仍可能出现 A 写、B 写、A 读到 B 响应的串包。
+这里把“发送请求、接收应答、核对内容”放进同一把锁。前一个事务结束后，下一个任务才能使用这条半双工串口。
 
 `async def` 不会把 pySerial 的阻塞调用自动变成异步。这里采用“同步事务 + 工作线程”的结构：整个发包、收包和校验都在同一个线程锁内完成，异步调用方通过 `asyncio.to_thread` 等待，不阻塞事件循环。
 
@@ -30,7 +34,7 @@ related_posts:
 
 ## 环境与协议约定
 
-Python 3.9+ 自带 `asyncio`，不需要从 pip 安装同名包：
+用 Python 3.9 以上版本就能跑本文的[离线练习](#offline-replay)，它只依赖标准库。连接串口时才需要在对应环境中安装 pySerial。
 
 ```bash
 python -m pip install pyserial
@@ -44,6 +48,7 @@ python -m pip install pyserial
 
 ```python
 import asyncio
+import math
 import threading
 import time
 
@@ -62,32 +67,38 @@ def with_crc(body: bytes) -> bytes:
 
 
 class ModbusRegisterBus:
-    def __init__(self, port, unit=1, timeout=0.5, frame_gap=0.004):
-        if not 1 <= unit <= 247 or timeout <= 0 or frame_gap <= 0:
+    def __init__(self, port, unit=1, timeout=0.5, frame_gap=0.004, *, clock=time):
+        if (type(unit) is not int or not 1 <= unit <= 247 or
+                not all(type(t) in (int, float) and math.isfinite(t) and t > 0
+                        for t in (timeout, frame_gap))):
             raise ValueError("Invalid unit, timeout, or frame gap")
+        self.clock = clock
         self.port = port
         self.unit = unit
         self.timeout = timeout
         self.frame_gap = frame_gap
         self.lock = threading.Lock()
         self.failed = False
-        self.last_end = 0.0
-        # 限制单次 read/write 阻塞时间；总接收时间另由 deadline 控制。
-        self.port.timeout = min(timeout, 0.05)
+        self.last_end = None
         self.port.write_timeout = timeout
 
     def _read_exact(self, length, deadline):
         data = bytearray()
         while len(data) < length:
-            if time.monotonic() >= deadline:
+            remaining = deadline - self.clock.monotonic()
+            if remaining <= 0:
                 raise TimeoutError("Incomplete Modbus response")
-            data.extend(self.port.read(length - len(data)))
+            self.port.timeout = min(remaining, 0.05)
+            chunk = self.port.read(length - len(data))
+            if self.clock.monotonic() >= deadline:
+                raise TimeoutError("Modbus response deadline exceeded")
+            data.extend(chunk)
         return bytes(data)
 
     def _exchange(self, function, register, value):
         if function not in (0x03, 0x06):
             raise ValueError("Only single-register 0x03/0x06 are implemented")
-        if not 0 <= register <= 0xFFFF or not 0 <= value <= 0xFFFF:
+        if not all(type(n) is int and 0 <= n <= 0xFFFF for n in (register, value)):
             raise ValueError("Register and value must fit uint16")
         request = with_crc(
             bytes([self.unit, function])
@@ -98,12 +109,13 @@ class ModbusRegisterBus:
             if self.failed:
                 raise RuntimeError("Bus faulted; inspect and resynchronize before reuse")
             try:
-                delay = self.frame_gap - (time.monotonic() - self.last_end)
-                if delay > 0:
-                    time.sleep(delay)
+                if self.last_end is not None:
+                    delay = self.frame_gap - (self.clock.monotonic() - self.last_end)
+                    if delay > 0:
+                        self.clock.sleep(delay)
                 if self.port.write(request) != len(request):
                     raise IOError("Incomplete serial write")
-                deadline = time.monotonic() + self.timeout
+                deadline = self.clock.monotonic() + self.timeout
                 header = self._read_exact(3, deadline)
                 if header[0] != self.unit:
                     raise ValueError("Unexpected device address")
@@ -130,7 +142,7 @@ class ModbusRegisterBus:
                 self.failed = True
                 raise
             finally:
-                self.last_end = time.monotonic()
+                self.last_end = self.clock.monotonic()
 
     def read_register(self, register):
         response = self._exchange(0x03, register, 1)
@@ -150,6 +162,8 @@ class ModbusRegisterBus:
             self.failed = True
             self.port.close()
 ```
+
+这里的 `timeout` 有两个用途。写操作用它限制阻塞时间，成功写完才开始计算整帧应答的截止时间。排队等待锁和帧间隔会再增加调用耗时。每次读取前用剩余时间收紧串口超时，返回后还要检查时钟。最后一个字节即使带着正确的 CRC，只要本程序读完它时已到截止时间，就按超时处理。这里测的是应用拿到字节的时刻，无法据此还原线上的精确到达时刻。
 
 `frame_gap` 是事务间的保守等待值，不是通用波特率配置；应按设备手册、字符时间、RS-485 方向切换和适配器行为调整。这里没有实现完整的 RTU 帧间隔接收器或自动重新同步，不能直接替代经过验证的工业协议栈。
 
@@ -181,20 +195,47 @@ print("CRC test passed")
 参考：[pySerial API 与超时语义](https://pyserial.readthedocs.io/en/latest/pyserial_api.html)、[Modbus 官方规范入口](https://www.modbus.org/modbus-specifications)。
 
 
+## 校验通过的应答也可能已经过期？ {#worked-case}
+
+在假串口里让请求 A 读寄存器 10，请求 B 读寄存器 11。两次都向同一设备读一个保持寄存器。让 A 超时，等 B 发出后才送回 A 的正常应答。
+
+功能码 `0x03` 的正常应答包含字节数和数据，没有回显起始寄存器地址。即使设备号、长度和 CRC 都正确，B 仍可能读到 A 的值。互斥锁只能阻止主动交错。超时后还要按设备时序恢复帧同步，在确认通道可复用前暂停下一次事务。
+
+### 在假串口重放一条迟到的正常应答 {#offline-replay}
+
+下载 [事务实现、原始帧与离线测试](modbus-replay.zip)，解压后进入 `modbus-replay`。用 `python crc_check.py` 检查校验向量，再用 `python serial_replay.py` 观察事件顺序。包内的 `Replay` 只从内存取字节，无需串口权限和 pySerial。
+
+| 事件 | 模拟帧，十六进制 | 能分辨什么 |
+| --- | --- | --- |
+| A 请求 | `01 03 00 0a 00 01 a4 08` | 起始地址为 10 |
+| B 请求 | `01 03 00 0b 00 01 f5 c8` | 起始地址为 11 |
+| A 的应答 | `01 03 02 12 34 b5 33` | 值为 `0x1234`，帧中没有 10 |
+| B 本应收到的应答 | `01 03 02 56 78 87 c6` | 值为 `0x5678`，帧中没有 11 |
+
+先看 `test_stale_frame`。把 A 的应答直接喂给一个刚发出 B 的全新解析器，它会接受 `0x1234`。再看真正出现超时的那个实例，发包日志里只有 A。即使完整的 A 应答随后到达，B 也没有发出去。
+
+`test_response_deadline` 用虚拟时钟把读取截止时间定在 10 ms。读完末字节若在第 9 ms，返回 `0x1234`。若刚好第 10 ms 或已经第 11 ms，抛出 `TimeoutError`。三次用的是同一条应答。
+
+最后看 `test_cancel`。在 A 的工作线程进入读取后取消等待它的协程，再让 B 尝试拿锁。脚本等到 B 确实遇到锁才继续放行字节。日志应依次出现取消、B 等待、读完 A 的七个字节、发送 B。这里用线程事件决定先后，不依赖机器恰好调度得够快。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 模拟串口已经收到了写请求，调用端却等不到完整应答。为什么不能马上重发？</summary>
 
-1. 在假串口中依次注入短帧、错误 CRC、异常码和错误地址；失败后应禁止继续自动发送，尤其不能自动重试运动写入。
-2. 两个并发调用必须共享同一个总线对象，检查请求和响应不交错；取消协程后仍需等待正在运行的工作线程结束。
+命令可能已经执行，只是应答迟到或丢失。重发有重复动作的风险。本文总线对象会记录故障，停止自动发送。测试时分别注入短帧、错误 CRC、错误地址与异常响应，核对每种故障怎样上报。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 短帧、CRC 错、地址不符和 Modbus 异常响应都应被识别并上报；失败后不得继续自动发运动写入。响应超时也不能证明设备未执行写入，盲目重试可能重复动作。
-
-2. 同一物理总线上的调用共用串行化对象，完整请求—响应事务不得交错。取消等待协程不等于工作线程已停止，必须等后台事务结束后再复用或关闭总线。
+[回看事务的校验和故障处理](#同步事务实现)
 
 </details>
 
-**通过条件：** 假串口日志中故障可区分、事务不交错，取消后无遗留访问；这只验证通信处理，不证明真实设备运动安全。
+<details class="blog-question">
+<summary>2. 两个协程都在用同一串口。取消第一个协程的等待后，第二个能立刻接管串口吗？</summary>
+
+取消等待不会强制终止已在运行的工作线程。两次调用应共享同一个总线对象，锁要覆盖请求、应答和校验全过程。等待后台事务结束并确认总线状态后，才可复用或关闭端口。
+
+[回看线程锁覆盖的代码范围](#同步事务实现)
+
+</details>
+
+**动手验收** 只用假串口重放四种故障和并发取消，保留按时间排序的收发日志。检查事务没有交错、故障后没有自动重发、关闭后没有残余访问。此测试只覆盖通信逻辑。

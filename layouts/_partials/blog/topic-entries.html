@@ -1,0 +1,14 @@
+{{- /* Assign stages before excluding drafts. A draft can start a stage whose
+  first published article is further down the list. Number visible posts only. */ -}}
+{{- $topic := . -}}
+{{- $entries := slice -}}
+{{- $stage := dict -}}
+{{- range .posts -}}
+  {{- with where $topic.stages "first" . -}}
+    {{- $stage = index . 0 -}}
+  {{- end -}}
+  {{- with site.GetPage . -}}
+    {{- $entries = $entries | append (dict "page" . "stage" $stage "position" (add 1 (len $entries))) -}}
+  {{- end -}}
+{{- end -}}
+{{- return $entries -}}

@@ -4,6 +4,7 @@ import argparse
 import ast
 import json
 import os
+import posixpath
 import re
 import subprocess
 import textwrap
@@ -14,6 +15,7 @@ from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
+ARTICLE_FILE_TYPES = {".zip", ".txt", ".py", ".cpp", ".ui", ".urdf", ".yaml", ".json", ".csv"}
 
 
 def image_dimension_matches(value, attribute):
@@ -94,8 +96,29 @@ class Page(HTMLParser):
         self.unrendered_math = []
         self._math_literal_depth = 0
         self.filter_data = None
+        self.experiment_links = []
+        self.experiment_targets = []
+        self.experiment_shortcodes = {}
+        self._pending_experiment = None
+        self._in_experiments = False
+        self.file_references = {}
+        self.downloads = []
+        self._in_guide = False
+        self._download = None
+        self._current_chapter = ""
+        self.case_title = ""
+        self._in_case = False
+        self.exercises = []
+        self.practical_goals = []
+        self._heading = None
+        self._chapter_ids = set()
+        self._exercise = None
+        self._exercise_part = None
+        self._paragraph = None
         self.has_draft_notice = False
         self.topic_links = []
+        self.recommendations = []
+        self._card_description = False
         self.taxonomy_cards = []
         self.has_ungrouped_tags = False
         self._in_topic_nav = False
@@ -106,6 +129,24 @@ class Page(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         classes = attrs.get("class", "").split()
+        if tag == "aside" and "blog-reading-guide" in classes:
+            self._in_guide = True
+        if tag == "div" and self._in_guide and attrs.get("id") == "article-experiments":
+            self._in_experiments = True
+        if tag == "div" and "blog-experiment" in classes:
+            self._pending_experiment = attrs.get("id", "")
+            self.experiment_targets.append(self._pending_experiment)
+        if tag == "section" and self._pending_experiment:
+            # Shortcodes expose the component name as a class, a data
+            # attribute, or both. Match it to the precise enclosing fragment.
+            self.experiment_shortcodes[self._pending_experiment] = set(classes) | {
+                key[5:] for key in attrs if key.startswith("data-")}
+            self._pending_experiment = None
+        if tag == "a" and (self._in_experiments or "experiment-index__open" in classes):
+            self.experiment_links.append(attrs.get("href"))
+        if tag == "div" and self._in_guide and "blog-file" in classes:
+            self._download = dict(href="", name="", chapter="")
+            self.downloads.append(self._download)
         if tag == "meta":
             key = attrs.get("property", attrs.get("name"))
             self.meta.setdefault(key, []).append(attrs.get("content", ""))
@@ -127,10 +168,36 @@ class Page(HTMLParser):
             self._in_topic_nav = "blog-topic-nav" in attrs.get("class", "").split()
         if tag == "a" and self._in_topic_nav:
             self.topic_links.append(attrs)
+        if tag == "a" and "blog-related__card" in classes:
+            self.recommendations.append(dict(href=attrs.get("href", ""), case=""))
+        if tag == "span" and "blog-related__description" in classes and self.recommendations:
+            self._card_description = True
         if tag == "script" and attrs.get("type") == "application/ld+json":
             self._schema_text = ""
         if tag == "script" and attrs.get("id") == "blog-filter-data":
             self._filter_text = ""
+        if tag == "h2" and attrs.get("id") == "worked-case":
+            self._in_case = True
+        # Allow a review link to use either the original heading fragment
+        # or a short, printable alias inside that same heading.
+        if tag in ("h2", "h3", "h4", "h5", "h6"):
+            self._heading = tag
+            if attrs.get("data-hextra-search-id"):
+                self._current_chapter = attrs.get("id", "")
+        if self._heading and attrs.get("id") and self._exercise is None:
+            self._chapter_ids.add(attrs["id"])
+        if tag == "p":
+            self._paragraph = ""
+        if tag == "details" and "blog-question" in classes:
+            self._exercise = dict(summary="", answer="", review="", linked=True, collapsed="open" not in attrs)
+            self._exercise_part = "answer"
+        if self._exercise is not None:
+            if tag == "summary":
+                self._exercise_part = "summary"
+            elif tag == "a" and attrs.get("href", "").startswith("#"):
+                self._exercise_part = "review"
+                if unquote(attrs["href"][1:]) not in self._chapter_ids:
+                    self._exercise["linked"] = False
         if "blog-draft-notice" in attrs.get("class", "").split():
             self.has_draft_notice = True
         if attrs.get("id"):
@@ -139,6 +206,17 @@ class Page(HTMLParser):
             self.ids.add(attrs["id"])
         if tag == "a" and attrs.get("href"):
             self.links.append(attrs["href"])
+            href = attrs["href"]
+            if self._download is not None:
+                if "download" in attrs:
+                    self._download.update(href=href, name=attrs["download"], anchor=attrs.get("id"))
+                elif href.startswith("#"):
+                    self._download["chapter"] = unquote(href[1:])
+            elif not self._in_guide:
+                url = urlsplit(href)
+                if not (url.scheme or url.netloc or url.path.startswith("/")) and (
+                        posixpath.splitext(url.path)[1].lower() in ARTICLE_FILE_TYPES):
+                    self.file_references.setdefault(posixpath.normpath(unquote(url.path)), self._current_chapter)
         if tag in ("img", "script", "source") and attrs.get("src"):
             self.links.append(attrs["src"])
         if tag == "img":
@@ -149,6 +227,14 @@ class Page(HTMLParser):
                     self.links.append(candidate.strip().split()[0])
 
     def handle_data(self, data):
+        if self._card_description:
+            self.recommendations[-1]["case"] += data
+        if self._paragraph is not None:
+            self._paragraph += data
+        if self._exercise is not None:
+            self._exercise[self._exercise_part] += data
+        if self._in_case:
+            self.case_title += data
         if self._figure_label_depth:
             self._figure_label_text += data
         # Goldmark attributes may consume a TeX line beginning with {} while
@@ -161,6 +247,30 @@ class Page(HTMLParser):
             self._filter_text += data
 
     def handle_endtag(self, tag):
+        if tag in ("span", "a"):
+            self._card_description = False
+        if tag == "aside":
+            self._in_guide = False
+        if tag in ("aside", "div"):
+            self._download = None
+            self._in_experiments = False
+            self._pending_experiment = None
+        if tag == self._heading:
+            self._heading = None
+        if tag == "p" and self._paragraph is not None:
+            label = "动手验收"
+            if self._paragraph.strip().startswith(label):
+                self.practical_goals.append(self._paragraph.strip()[len(label):].strip())
+            self._paragraph = None
+        if self._exercise is not None:
+            if tag == "details":
+                self.exercises.append(self._exercise)
+                self._exercise = None
+            elif tag in ("a", "summary"):
+                self._exercise_part = "answer"
+        if tag == "h2" and self._in_case:
+            self._in_case = False
+            self.case_title = self.case_title.strip()
         if tag == "span" and self._figure_label_depth:
             self._figure_label_depth -= 1
             if not self._figure_label_depth:
@@ -185,6 +295,167 @@ class Page(HTMLParser):
             except json.JSONDecodeError:
                 self.filter_data = "invalid JSON"
             self._filter_text = None
+
+
+def same_content(left, right):
+    """Compare fresh bytes, including same-size updates within a filesystem tick."""
+    with left.open("rb") as a, right.open("rb") as b:
+        while True:
+            chunk = a.read(128 * 1024)
+            if chunk != b.read(128 * 1024):
+                return False
+            if not chunk:
+                return True
+
+
+def article_file_errors(page, source_root, output_root, route):
+    """Verify the guide against independent body links and the bytes served by Hugo."""
+    errors = []
+    refs = page.file_references
+    if ("article-files" in page.ids) != bool(refs):
+        errors.append("Incorrect article-files fragment")
+    if Counter(d["href"] for d in page.downloads) != Counter(refs.keys()):
+        errors.append("Download list differs from article links")
+    for item in page.downloads:
+        url = item["href"]
+        if url not in refs:
+            continue
+        if (item["name"] != posixpath.basename(url) or item["chapter"] != refs[url]
+                or item.get("anchor") != "article-file-" + item["name"]):
+            errors.append(f"Incorrect download filename or chapter for {url}")
+        src = (source_root / route / url).resolve()
+        # Hugo lowercases the page URL, while the source bundle may retain
+        # capitals (e.g. ExternalProject_Add). Preserve the filename itself.
+        dest = (output_root / route.lower() / url).resolve()
+        if not src.is_relative_to(source_root / "posts") or not dest.is_relative_to(output_root / "posts"):
+            errors.append(f"Download outside article tree: {url}")
+        elif not src.is_file() or not dest.is_file() or not same_content(src, dest):
+            errors.append(f"Missing or changed download: {url}")
+    return errors
+
+
+def recommendation_errors(page, current, neighbors, related, published_cases):
+    """Keep each distinct next read in topic order, then editorial order."""
+    errors = []
+    expected = list(dict.fromkeys(neighbors + related))
+    actual = [row["href"] for row in page.recommendations]
+    if current in actual or actual != expected:
+        errors.append(f"Incorrect or duplicate recommendations: {actual}, expected {expected}")
+    for card in page.recommendations:
+        if not card["case"].strip() or card["case"].strip() != published_cases.get(card["href"]):
+            errors.append(f"Missing or stale case for {card['href']}")
+    return errors
+
+
+def shared_search_errors(discovery):
+    """Shared landing pages have the same title and chapters in both menus."""
+    errors = []
+    for route in ("/posts/", "/learning-paths/", "/experiments/"):
+        first = None
+        for language, pages in discovery.items():
+            item = pages.get(route)
+            if not isinstance(item, dict) or not item.get("title") or not item.get("data"):
+                errors.append(f"Missing shared search page for {language}: {route}")
+            elif first is None:
+                first = item
+            elif first != item:
+                errors.append(f"Shared search page differs for {language}: {route}")
+    return errors
+
+
+def experiment_errors(groups, pages, hub, visible):
+    """Match every guide to its source, exercise target, public index and filter."""
+    errors = []
+    listed = []
+    per_post = {}
+    ids = set()
+    for group in groups:
+        for item in group["items"]:
+            key = item["id"]
+            source = item["post"]
+            if key in ids or not re.fullmatch("[a-z0-9-]+", key):
+                errors.append(f"Duplicate or invalid experiment id: {key}")
+            ids.add(key)
+            if source not in pages:
+                errors.append(f"Unknown experiment article: {source}")
+                continue
+            if source not in visible:
+                continue
+            route, page = pages[source]
+            if not page:
+                errors.append(f"Missing experiment article: {source}")
+                continue
+            standalone = item.get("standalone")
+            if standalone:
+                if not re.fullmatch(r"/labs/[a-z0-9-]+/", standalone) or standalone not in page.links:
+                    errors.append(f"Invalid standalone experiment: {key}")
+            elif item.get("shortcode") not in page.experiment_shortcodes.get("try-" + key, set()):
+                errors.append(f"Missing experiment markup: {key}")
+            href = standalone or "#try-" + key
+            listed.append(standalone or route + href)
+            per_post.setdefault(source, []).append(href)
+    if hub is None or hub.experiment_links != listed:
+        errors.append("Incorrect experiment index order, destination or draft visibility")
+    targets = {}
+    for source in visible:
+        route, page = pages[source]
+        if not page:
+            continue
+        expected = per_post.get(source, [])
+        fragments = [href[1:] for href in expected if href.startswith("#")]
+        if (page.experiment_links != expected or ("article-experiments" in page.ids) != bool(expected)
+                or sorted(page.experiment_targets) != sorted(fragments)):
+            errors.append(f"Incorrect experiment guide or targets: {route}")
+        if len(expected) > 1:
+            targets[route] = route + "#article-experiments"
+        elif expected:
+            targets[route] = route + expected[0] if fragments else expected[0]
+    return errors, targets
+
+
+def exercise_errors(page, checks):
+    """Match rendered questions and the final practical task to the article inventory."""
+    def compact(text):
+        return re.sub(r"[\s`]+", "", text)
+
+    if not page.exercises or len(page.exercises) + 1 != len(checks):
+        return ["Exercise count differs from the inventory"]
+    errors = []
+    for index, item in enumerate(page.exercises, start=1):
+        if compact(item["summary"]) != compact(f"{index}. {checks[index - 1]}"):
+            errors.append(f"Unexpected question {index}")
+        if not item["collapsed"] or not item["answer"].strip():
+            errors.append(f"Missing or initially exposed answer {index}")
+        if not item["linked"] or not item["review"].strip():
+            errors.append(f"Missing chapter review link {index}")
+    if list(map(compact, page.practical_goals)) != [compact(checks[-1])]:
+        errors.append("Missing, duplicated or altered practical task")
+    return errors
+
+
+def topic_stage_ids(topic):
+    """Map each source path to its group before dropping unpublished entries."""
+    starts = {}
+    anchors = set()
+    for stage in topic.get("stages", []):
+        key, first = stage.get("id", ""), stage.get("first")
+        anchor = f"{topic['id']}-{key}"
+        if (not re.fullmatch("[a-z0-9-]+", key) or anchor in anchors or
+                not stage.get("title", "").strip() or not stage.get("goal", "").strip()):
+            raise ValueError(f"Invalid or duplicated stage: {anchor}")
+        if first not in topic["posts"] or first in starts:
+            raise ValueError(f"Invalid stage start: {anchor} -> {first}")
+        starts[first] = anchor
+        anchors.add(anchor)
+    if not starts or list(starts) != [path for path in topic["posts"] if path in starts] or (
+            topic["posts"][0] not in starts):
+        raise ValueError(f"Stages must follow the article order from the start of {topic['id']}")
+    result = {}
+    for path in topic["posts"]:
+        if path in starts:
+            current = starts[path]
+        result[path] = current
+    return result
 
 
 def check_html_pages(public, html, *, strict_math=None):
@@ -300,6 +571,8 @@ def main():
                 route = path.relative_to(ROOT / "content").as_posix()
                 route = re.sub(r"/index\.md$|\.md$", "", route).lower()
                 built = (args.public / route / "index.html").exists()
+                if draft and not args.include_drafts and any(p.is_file() for p in (args.public / route).rglob("*")):
+                    errors.append(f"Unexpected files for unpublished article: {route}")
                 if built != (not draft or args.include_drafts):
                     errors.append(f"Unexpected published/draft output: {route}")
         try:
@@ -346,6 +619,32 @@ def main():
         return "/" + re.sub(r"/index\.md$|\.md$", "", value).lower() + "/"
     shared_articles = {article_route(path) for path, record in records.items()
                        if not record["draft"] or args.include_drafts}
+    cases = {}
+    ids_by_path = {article_route(path): record["id"] for path, record in records.items()}
+    for route in shared_articles:
+        target = html.get(public / route.lstrip("/") / "index.html")
+        if target is not None:
+            cases[route] = target.case_title
+    experiment_pages = {
+        path.relative_to(ROOT / "content").as_posix():
+            (article_route(path), html.get(public / article_route(path).lstrip("/") / "index.html"))
+        for path in records
+    }
+    hub = html.get(public / "experiments/index.html")
+    groups = json.loads((ROOT / "data/blog_experiments.json").read_text())
+    issues, experiments = experiment_errors(
+        groups, experiment_pages, hub,
+        {path for path, (route, _) in experiment_pages.items() if route in shared_articles})
+    errors.extend(issues)
+    lab_questions = {}
+    for group in groups:
+        for item in group["items"]:
+            if item["post"] in experiment_pages:
+                route, _ = experiment_pages[item["post"]]
+                lab_questions.setdefault(route, []).append({
+                    "label": item["label"], "question": item["question"],
+                    "jump": item.get("standalone") or "#try-" + item["id"],
+                })
     latest_links = None
     for relative in ("index.html", "zh-cn/index.html"):
         home = html.get(public / relative)
@@ -355,7 +654,7 @@ def main():
             errors.append("Language home pages must link to the same latest canonical articles")
         else:
             latest_links = home.latest_links
-    search_indexes = 0
+    discovery = {}
     for language in ("en", "zh-cn"):
         files = list(public.glob(f"{language}.search-data*.json"))
         if len(files) != 1:
@@ -365,13 +664,24 @@ def main():
         indexed_articles = {route for route in index if route.startswith("/posts/") and route != "/posts/"}
         if indexed_articles != shared_articles:
             errors.append(f"Search inventory mismatch or draft leak for {language}")
-        search_indexes += 1
+        discovery[language] = {key: item for key, item in index.items() if key not in indexed_articles}
+    errors.extend(shared_search_errors(discovery))
+    published_stages = set()
     for topic in topics:
+        try:
+            stages = {ROOT / "content" / p: anchor for p, anchor in topic_stage_ids(topic).items()}
+        except ValueError as error:
+            errors.append(str(error))
+            continue
         paths = [ROOT / "content" / path for path in topic["posts"]]
         visible = [path for path in paths if args.include_drafts or not records[path]["draft"]]
+        stage_ids = {stages[path] for path in visible}
+        published_stages.update(stage_ids)
         if learning is not None:
             if topic["id"] not in learning.ids:
                 errors.append(f"Missing topic anchor: {topic['id']}")
+            if learning.ids.intersection(stages.values()) != stage_ids:
+                errors.append(f"Missing or empty stages in {topic['id']}")
             for path in paths:
                 count = learning.links.count(article_route(path))
                 if count != (1 if path in visible else 0):
@@ -380,6 +690,8 @@ def main():
             page = html.get(public / article_route(path).lstrip("/") / "index.html")
             if page is None:
                 continue
+            if "/learning-paths/#" + stages[path] not in page.links:
+                errors.append(f"Missing link to learning group: {path}")
             expected_links = [("", "/learning-paths/#" + topic["id"])]
             if index > 0:
                 expected_links.append(("prev", article_route(visible[index-1])))
@@ -388,18 +700,33 @@ def main():
             actual_links = [(a.get("rel", ""), a.get("href")) for a in page.topic_links]
             if actual_links != expected_links:
                 errors.append(f"Incorrect topic neighbors: {path}: {actual_links}")
+            record = records[path]
+            related = [url.rstrip("/").lower() + "/" for url in record["related_posts"]]
+            if [ids_by_path.get(url) for url in related] != record["related"]:
+                errors.append(f"Editorial article IDs and related URLs disagree: {path}")
+            neighbors = [target for rel, target in expected_links if rel]
+            errors.extend(f"{path}: {issue}" for issue in recommendation_errors(
+                page, article_route(path), neighbors, related, cases))
     schema_count = 0
     sharing_image_count = 0
+    exercise_count = 0
+    download_count = 0
     for path, record in records.items():
         if record["draft"] and not args.include_drafts:
             continue
         route = path.relative_to(ROOT / "content").as_posix()
-        route = re.sub(r"/index\.md$|\.md$", "", route).lower()
+        source_route = re.sub(r"/index\.md$|\.md$", "", route)
+        route = source_route.lower()
         page = html.get(public / route / "index.html")
         if page is None:
             continue  # Missing output is already reported above.
         if page.has_draft_notice != record["draft"]:
             errors.append(f"Incorrect draft preview notice: {route}")
+        errors.extend(f"{problem}: {route}" for problem in exercise_errors(page, self_checks.get(path, [])))
+        exercise_count += len(page.exercises)
+        errors.extend(f"{problem}: {route}" for problem in
+                      article_file_errors(page, ROOT / "content", public, source_route))
+        download_count += len(page.downloads)
         schemas = [s for s in page.schemas if isinstance(s, dict)
                    and s.get("@type") == "BlogPosting"]
         if (len(schemas) != 1 or schemas[0].get("inLanguage") != "zh-CN"
@@ -463,14 +790,39 @@ def main():
                 for row in data:
                     if row.get("draft") != visible[row["url"]]["draft"]:
                         errors.append(f"Incorrect filter draft flag: {relative}: {row['url']}")
+                    if row.get("lab") != experiments.get(row["url"], ""):
+                        errors.append(f"Incorrect experiment filter: {relative}: {row['url']}")
+                    expected_labs = lab_questions.get(row["url"], [])
+                    if row.get("labs", []) != expected_labs:
+                        errors.append(f"Incorrect experiment questions: {relative}: {row['url']}")
+                    for lab in expected_labs:
+                        jump = lab["jump"]
+                        page.links.append(row["url"] + jump if jump.startswith("#") else jump)
+                    article = html.get(public / row["url"].lstrip("/") / "index.html")
+                    if article and row.get("caseTitle") != article.case_title:
+                        errors.append(f"Incorrect filter case: {relative}: {row['url']}")
+                    if article:
+                        filenames = [d["name"] for d in article.downloads]
+                        if row.get("files") != filenames:
+                            errors.append(f"Incorrect download filter: {relative}: {row['url']}")
+                        for name in filenames:
+                            page.links.append(row["url"] + "#article-file-" + name)
+                        if article.file_references:
+                            page.links.append(row["url"] + "#article-files")
+                    if row.get("caseTitle"):
+                        page.links.append(row["url"] + "#worked-case")
                     page.links.append(row["url"])
                     page.links.extend(tag["url"] for tag in row.get("tags", []))
     page_checks = check_html_pages(public, html, strict_math=args.strict_math)
     errors.extend(page_checks["errors"])
     math_warnings.extend(page_checks["unrendered_math_warnings"])
-    print(json.dumps({"reviewed_posts": len(expected), "learning_paths": len(topics), "acceptance_checks": sum(map(len, self_checks.values())),
+    print(json.dumps({"reviewed_posts": len(expected), "learning_paths": len(topics), "learning_groups": len(published_stages),
+                      "acceptance_checks": sum(map(len, self_checks.values())),
+                      "rendered_questions": exercise_count,
+                      "rendered_downloads": download_count,
+                      "interactive_experiments": len(hub.experiment_links) if hub else 0,
                       "blog_posting_schemas": schema_count, "sharing_images": sharing_image_count,
-                      "shared_search_indexes": search_indexes,
+                      "shared_search_indexes": len(discovery),
                       "classified_tags": tag_count, "code_blocks": block_count,
                       "syntax_checked_by_language": dict(sorted(syntax_counts.items())),
                       "html_pages": len(html), "html_pages_checked": page_checks["html_pages_checked"],

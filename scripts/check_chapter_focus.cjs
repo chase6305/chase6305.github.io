@@ -42,6 +42,41 @@ report.legacyAnchor=legacy;
 const first=await b.evaluate('location.hash');const second=await b.evaluate('('+holdClick+')(1)');assert(second.focused&&second.closed);
 await b.evaluate('history.back()');for(let i=0;i<100;i++){if(await b.evaluate('location.hash==='+JSON.stringify(first)))break;await b.pause(30)}assert(await b.evaluate('location.hash==='+JSON.stringify(first)));
 await b.evaluate('history.forward()');for(let i=0;i<100;i++){if(await b.evaluate('location.hash==='+JSON.stringify(second.hash)))break;await b.pause(30)}assert(await b.evaluate('location.hash==='+JSON.stringify(second.hash)));report.fragmentHistory=true;
+// Follow a real answer by keyboard, then return to the open answer.
+report.answerHistory=[];
+for (const scripts of [true, false]) {
+ await b.cdp('Emulation.setScriptExecutionDisabled',{value:!scripts});
+ await b.viewport(320,844);
+ await b.navigate(base + '/posts/ai/diffusion-models/');
+ await b.evaluate(`(() => {
+   [...document.querySelectorAll('.blog-reading-guide a')].find(a=>a.textContent.trim()==='阅读自测与验收').click();
+   document.querySelector('.blog-question summary').focus();
+ })()`);
+ await b.key('Enter','Enter',13);
+ await b.key('Tab','Tab',9);
+ const before=await b.evaluate(`(() => {
+   const link=document.querySelector('.blog-question a[href^="#"]');
+   return {linkFocused:document.activeElement===link, open:link.closest('details').open,
+     hash:location.hash, target:link.hash};
+ })()`);
+ assert(before.linkFocused && before.open && before.hash && before.target!==before.hash,JSON.stringify(before));
+ await b.key('Enter','Enter',13);
+ const arrived=await b.evaluate(`(() => {
+   const heading=document.querySelector(':target');
+   return {hash:location.hash,focused:document.activeElement===heading,tag:heading?.tagName};
+ })()`);
+ assert.equal(arrived.hash,before.target);
+ assert(arrived.tag==='H3' && (!scripts || arrived.focused), JSON.stringify(arrived));
+ await b.evaluate('history.back()');
+ for (let i=0;i<80;i++) {
+   if (await b.evaluate('location.hash==='+JSON.stringify(before.hash))) break;
+   await b.pause(30);
+ }
+ assert.equal(await b.evaluate('location.hash'),before.hash);
+ assert(await b.evaluate('document.querySelector(".blog-question").open'));
+ report.answerHistory.push({scripts,...before,arrived});
+}
+await b.cdp('Emulation.setScriptExecutionDisabled',{value:false});
 if(process.argv.includes('--all-posts')) {
  const inventory=JSON.parse(fs.readFileSync(path.join(__dirname,'../docs/blog-editorial-review.json'))).posts;
  const posts=inventory.filter(post=>process.argv.includes('--drafts')||!post.draft);

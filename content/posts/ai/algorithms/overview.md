@@ -1,7 +1,7 @@
 ---
-title: "智能算法概述"
+title: "从代价函数到消融实验，如何比较智能算法"
 date: 2024-04-01
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: true
 authors: ["chase"]
 tags: ["Artificial Intelligence", "Machine Learning", "Deep Learning"]
@@ -12,15 +12,19 @@ summary: "按图搜索、强化学习和生成模型梳理算法学习路线，�
 description: "按图搜索、强化学习和生成模型梳理算法学习路线，说明状态、目标、约束与评价指标的区别。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "Python 与基础线性代数"
-reading_focus: "从一个可验证的小问题开始，再沿对应专题深入。"
+reading_focus: "用同一张地图比较首条路径的耗时、代价和可行性。"
 related_posts:
   - "/posts/ai/algorithms/Astar/Astar-cpp"
   - "/posts/rl"
 ---
 
+让机器人走到房间另一端，已知地图时可以直接搜索路径。如果机器人只能观察局部环境，还要决定怎样根据观测选动作。目标相同，可用的信息变了，算法要解决的问题也随之改变。
+
+<!-- reading-guide -->
+
 ## 从问题定义选择算法
 
-算法不是按名字堆叠的工具箱。先写清输入、输出、状态、目标与约束，再决定使用搜索、优化还是学习方法。本文以机器人任务为线索，把“系统要做什么”“怎样获得行为”和“模型内部怎样计算”分开理解。
+选方法前，先写下输入、输出、状态、目标和约束，再给出一条能检验结果的标准。
 
 | 问题 | 一个入门起点 | 先验证什么 |
 | --- | --- | --- |
@@ -63,11 +67,56 @@ S --1--> A --100--> G             2 条边，总成本 101
 S --2--> B --2--> C --2--> G       3 条边，总成本   6
 ```
 
-BFS 在无权图上寻找边数最少的路径，因此会优先得到第一条；Dijkstra 在非负边权图上按累计成本扩展，应得到第二条。两者没有互相矛盾，它们优化的是不同目标。只有所有边权相同，边数最少才等价于总成本最小。
+BFS 在无权图上寻找边数最少的路径，因此会优先得到第一条；Dijkstra 在非负边权图上按累计成本扩展，应得到第二条。两者没有互相矛盾，它们优化的是不同目标。所有边的代价都等于同一个正数时，总成本与步数成正比，两个目标一定给出相同的最优路径集合。边权不同时，在特定图上两者也可能恰好选中同一条路。
 
 A* 进一步加入到目标的启发下界。启发函数恒为零时，它退化为 Dijkstra 的搜索顺序；使用可采纳且一致的启发函数，或正确处理不一致启发函数的节点重开，才能讨论对应条件下的最优性。实验中还应固定邻接方式、障碍处理和代价单位，详见 [三维 A* 原理]({{< relref "/posts/ai/algorithms/Astar/Astar-introduction" >}})与[可运行 C++ 实现]({{< relref "/posts/ai/algorithms/Astar/Astar-cpp" >}})。
 
 这个例子也说明，不能只报告“算法返回了路径”。还应验证路径是否存在、是否合法、代价是多少；要比较速度，再统计扩展节点和实际运行时间。
+
+### 让一条边从 100 降到 4 {#path-boundary}
+
+把 `A → G` 的成本记为 `x`，其他边保持原样。上路总成本是 `1+x`，下路恒为 6。在 `x=5` 时两条路同为最优，单凭总成本无法判断程序返回了哪条。在 `x=4` 时，即使边权不相等，最少步数和最低成本也选同一条路。
+
+[下载路径选择练习](path_choice.py)，运行 `python path_choice.py`。这个小图只有两条候选路径，可以直接枚举出标准答案。下面再用同一个优先队列，分别给每条边计 1 步或按实际权重计价。这样改变的是目标函数，避免拿两套代码的运行速度解释路径差异。
+
+```python
+from heapq import heappop, heappush
+
+
+def choose(graph, by_cost):
+    queue = [(0, "S")]
+    settled = set()
+    while queue:
+        score, path = heappop(queue)
+        node = path[-1]  # 每个节点名只有一个字符
+        if node in settled:
+            continue
+        settled.add(node)
+        if node == "G":
+            return path, score
+        for child, cost in graph[node]:
+            heappush(queue, (score + (cost if by_cost else 1), path + child))
+    raise ValueError("unreachable goal")
+
+
+def check():
+    for x in (100, 6, 5, 4, 0):
+        graph = {"S": [("A", 1), ("B", 2)], "A": [("G", x)],
+                 "B": [("C", 2)], "C": [("G", 2)]}
+        costs = {"SAG": 1 + x, "SBCG": 6}
+        steps = choose(graph, False)
+        path, value = choose(graph, True)
+        best = min(costs.values())
+        if steps != ("SAG", 2) or costs[path] != best or value != best:
+            raise AssertionError((x, steps, path, value))
+        print(x, "fewest edges:", steps, "minimum cost:", path, value)
+
+
+if __name__ == "__main__":
+    check()
+```
+
+在 `x=5` 这一行，测试同时接受 `SAG` 和 `SBCG`。若业务需要在成本相同时优先选步数少的路线，必须把这个次要目标也写进队列排序和验收条件。此处只验证非负边权的小图，没有测 BFS 与 Dijkstra 的实际用时。
 
 ## 学习算法需要另一个验证闭环
 
@@ -106,20 +155,30 @@ A* 进一步加入到目标的启发下界。启发函数恒为零时，它退�
 | 区分规划、轨迹与底层控制 | [TO、MPC 与 WBC]({{< relref "/posts/planner/to_mpc_wbc" >}}) |
 
 
+## 更快找到第一条路，值得换算法吗？ {#worked-case}
+
+设规划器甲在 20 ms 找到代价 14 的路径，100 ms 时降到 9。乙到 60 ms 才有解，代价为 8。两者用同一张地图、同一代价函数，返回的路径均通过相同检查。
+
+如果必须在 40 ms 内交付，只有甲合格。若给足 100 ms 再选代价最低的路径，乙更合适。记录每次改进的时间与代价，就能从一份日志回答两个问题。只保存最后一条路径会丢掉第一个答案。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 图中两条路分别走 2 步和 3 步。把所有边权都改成 1 后，BFS、Dijkstra 和 A* 会选哪条？</summary>
 
-1. 为同一张小地图分别运行 BFS、Dijkstra 与 A*：先说明边权与启发条件，再解释哪些结果应该相同。
-2. 在笔记中区分算法保证、实现测试与实验性能；草稿中的学习路线不是已经完成的性能对比。
+三者都应选 2 步的路。恢复图中的权重后，短路按边数计只有 2 步，代价却是 101。另一条路代价为 6，Dijkstra 与正确实现的 A* 会选它。这里假设边权非负，A* 的启发函数可采纳，必要时允许节点重新打开。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 单位非负边权下，BFS、Dijkstra 与正确启发的 A* 应返回相同最短步数，具体路径可不同。边权不等时 BFS 只最小化边数；Dijkstra 处理非负权，A* 还依赖启发的可采纳性及相应的重开节点规则。
-
-2. 算法保证来自明确假设与证明，实现测试来自选定输入，性能来自指定机器与数据。小地图测试成功只能支持这些测试用例，不能当作所有地图的正确性或速度排名。
+[回看代价和目标的选择](#从问题定义选择算法)
 
 </details>
 
-**通过条件：** 给出一张等权地图和一张不等权地图的路径代价，解释 BFS 何时不适用，并将理论条件、测试结果和耗时分开记录。
+<details class="blog-question">
+<summary>2. 在一张地图上 A* 只用了 Dijkstra 一半的时间，下一次实验怎样检验这个优势？</summary>
+
+固定地图、起终点、邻接和代价，只切换启发函数。先核对最优代价，再在多张地图上重复计时，报告扩展节点数与用时分布。最优性依赖算法假设，一次计时只描述这次运行。
+
+[回看消融实验的设计](#设计一次能说明问题的消融)
+
+</details>
+
+**动手验收** 保存等权和带权两组输入，把预期结果、实际代价和耗时分栏记录。对每个结论标明依据是算法条件、测试用例还是计时样本。

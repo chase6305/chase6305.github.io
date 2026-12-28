@@ -58,6 +58,8 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   document.querySelectorAll('.hextra-code-copy-btn').forEach(function (button) {
+    const block = button.closest('.hextra-code-block');
+    if (!block) return;
     // Add copy and success icons
     button.querySelector('.hextra-copy-icon')?.appendChild(getCopyIcon());
     button.querySelector('.hextra-success-icon')?.appendChild(getSuccessIcon());
@@ -65,13 +67,18 @@ document.addEventListener('DOMContentLoaded', function () {
     const chinese = (button.closest('[lang]')?.lang || document.documentElement.lang).startsWith('zh');
     const originalLabel = chinese ? '复制代码' : button.getAttribute('aria-label') || 'Copy code';
     const copiedLabel = chinese ? '已复制' : button.dataset.copiedLabel || 'Copied!';
-    button.setAttribute('aria-label', originalLabel);
+    const action = button.querySelector('.blog-code-action');
+    const showLabel = (label) => {
+      button.setAttribute('aria-label', label);
+      if (action) action.textContent = label;
+    };
+    showLabel(originalLabel);
     const status = document.createElement('div');
     status.className = 'blog-code-copy-status';
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
     status.setAttribute('aria-atomic', 'true');
-    button.closest('.hextra-code-block')?.before(status);
+    block.before(status);
     let resetTimer;
     let copyPending = false;
 
@@ -80,18 +87,12 @@ document.addEventListener('DOMContentLoaded', function () {
       if (copyPending) return;
       clearTimeout(resetTimer);
       button.classList.remove('copied');
-      button.setAttribute('aria-label', originalLabel);
+      showLabel(originalLabel);
+      status.classList.remove('blog-code-success');
       status.textContent = '';
-      // Get the code target
-      const target = button.parentElement.previousElementSibling;
-      let codeElement;
-      if (target?.tagName === 'CODE') {
-        codeElement = target;
-      } else if (target) {
-        // Select the last code element in case line numbers are present
-        const codeElements = target.querySelectorAll('code');
-        codeElement = codeElements[codeElements.length - 1];
-      }
+      // With table-style line numbers the actual snippet is in the last cell.
+      const codeElements = block.querySelectorAll('pre code');
+      const codeElement = codeElements[codeElements.length - 1];
       if (!codeElement) {
         status.textContent = chinese ? '未找到代码，请手动选择。' : 'Code not found. Please select it manually.';
         return;
@@ -112,12 +113,14 @@ document.addEventListener('DOMContentLoaded', function () {
         // Preserve blank lines, indentation and multiline string contents exactly.
         await navigator.clipboard.writeText(codeElement.textContent);
         button.classList.add('copied');
-        button.setAttribute('aria-label', copiedLabel);
+        showLabel(copiedLabel);
+        status.classList.add('blog-code-success');
         status.textContent = copiedLabel;
         resetTimer = setTimeout(() => {
           button.classList.remove('copied');
-          button.setAttribute('aria-label', originalLabel);
+          showLabel(originalLabel);
           status.textContent = '';
+          status.classList.remove('blog-code-success');
         }, 1500);
       } catch {
         // Permission denial and non-secure origins still allow manual copying.
@@ -147,5 +150,6 @@ document.addEventListener('DOMContentLoaded', function () {
         button.removeAttribute('aria-busy');
       }
     });
+    button.hidden = false;
   });
 });

@@ -46,6 +46,6 @@
     card.addEventListener('input', update);
     window.addEventListener('pageshow', update);
     update();
-    card.hidden = false;
+    card.querySelector('fieldset').hidden = false;
   }
 })();

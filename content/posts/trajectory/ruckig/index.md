@@ -1,7 +1,7 @@
 ---
 title: 'Ruckig 轨迹生成：jerk 约束下的最短时间推导与多轴同步'
 date: 2025-03-15
-lastmod: 2026-12-21
+lastmod: 2026-12-27
 draft: false
 tags: ["Trajectory Generation", "Ruckig", "Motion Planning"]
 categories: ["机器人技术"]
@@ -15,12 +15,16 @@ images: ["assets/ruckig-synchronization.png"]
 description: "从七段 jerk 积分推导 Ruckig 三阶位置 Step 1 的最短时间，用倒车算例解释不可行时间区间，再用 Python 验证多轴同步和终点状态。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "位置、速度、加速度与离散采样"
-reading_focus: "从速度曲线的面积求分段时间，再看单轴可行时长如何决定多轴同步。"
+reading_focus: "用速度曲线的面积核对位移，再找出各轴都能达到的同步时长。"
 related_posts:
   - "/posts/trajectory/toppra"
   - "/posts/robotics/control/robot-filters"
 math: true
 ---
+
+机械臂还在向前运动，目标突然改到了身后。要先减速再折返，怎样安排每一刻的位置和速度，让加速度也平稳地变化？
+
+<!-- reading-guide -->
 
 ## 先分清输入是什么
 
@@ -74,6 +78,7 @@ python -m pip install "ruckig==0.19.4" numpy matplotlib
 | 保持速度上限 | 匀速时间 $t_3$ | `time_all_vel` |
 | 无匀速段，两侧都有加速度平台 | 中间速度 $W$ | `time_acc0_acc1` |
 | 无匀速段，至多一侧有加速度平台 | 某段斜坡的时长 | `time_all_none_acc0_acc1` |
+{.table-readable}
 
 下文依次求解匀速时间、中间速度和斜坡时长。实际搜索还要看目标速度和加速度是否为零，具体顺序见[多轴同步算例](#step1-block)。
 
@@ -205,7 +210,15 @@ D(W)&=D(W_c)+k(W-W_c)^2.
 \end{aligned}
 $$
 
-$D(W_c)$ 是代数式在顶点的值，即使顶点对应的平台时间为负，也可以用它配方。若 $d\ge D(W_c)$，记 $h_1=\sqrt{(d-D(W_c))/k}$，则两根为 $W_c\pm h_1$。记把 $W_c$ 代入两侧平台公式的结果为 $h_2,h_3$，代入每个根后得到
+$D(W_c)$ 是抛物线顶点的函数值。即使这个顶点对应的平台时间为负，配方仍然成立。要找到位移为 $d$ 的解，可以想象在高度 $d$ 处画一条水平线。
+
+当 $d\ge D(W_c)$ 时，交点到对称轴的水平距离为
+
+$$
+h_1=\sqrt{\frac{d-D(W_c)}{k}}.
+$$
+
+所以候选速度为 $W_c\pm h_1$。若水平线恰好经过顶点，两根重合。把 $W_c$ 代入两侧平台时间公式，分别记结果为 $h_2,h_3$。再代入候选速度，得到
 
 $$
 t_1=h_2\pm h_1/A,\qquad
@@ -395,9 +408,9 @@ D_1(t)&=2t^4+2t^3+2.5t^2+2t+0.75.
 \end{aligned}
 $$
 
-令 $D_0(t)=d$ 得 $t_2=0.75$ s，令 $D_1(t)=d$ 得 $t_0=0.25$ s。把根放回各自的槽位：
+令 $D_0(t)=d$ 得 $t_2=0.75$ s，令 $D_1(t)=d$ 得 $t_0=0.25$ s。下表按程序下标从 0 到 6 列出各段的持续时间，单位为秒。例如“段 2”对应 $t_2$。数值为 0 表示该段没有持续时间。
 
-| 分支 | $t_0$ | $t_1$ | $t_2$ | $t_3$ | $t_4$ | $t_5$ | $t_6$ |
+| 分支 | 段 0 | 段 1 | 段 2 | 段 3 | 段 4 | 段 5 | 段 6 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | ACC0 | 0.5 | 0.625 | 0.75 | 0 | 0 | 0 | 0.25 |
 | ACC1 | 0.25 | 0 | 0.75 | 0 | 0 | 0.625 | 0.5 |
@@ -824,7 +837,9 @@ $$
 <figcaption><span class="article-figure__number">图 6</span><span class="article-figure__text">两种设置的时长均约为 3.1748 s。Phase 在关节平面形成直线，但右图 TCP 路径偏离起终点连线；改变时间规律和改变空间路径是两件事。</span></figcaption>
 </figure>
 
-[图 6](#fig-ruckig-synchronization) 取 $q_0=(0,0)$，因此直线方程是 $q_2=0.4q_1$。在 1001 个等间隔采样点上，Time 的最大 $|q_2-0.4q_1|$ 约为 0.03484 rad，而 Phase 为数值舍入量级。Phase 对应的 TCP 到起终点连线的最大采样距离仍约为 0.262 m。这个反例说明“到达时间相同”不自动推出“中间路径相同”，并不表示每一条 Time 轨迹都会偏离关节直线。官方同步选项可查[输入参数说明](https://github.com/pantor/ruckig#input-parameter)。
+[图 6](#fig-ruckig-synchronization) 取 $q_0=(0,0)$，因此直线方程是 $q_2=0.4q_1$。在 1001 个等间隔采样点上，Time 的最大 $|q_2-0.4q_1|$ 约为 0.03484 rad，而 Phase 为数值舍入量级。Phase 对应的 TCP 到起终点连线的最大采样距离仍约为 0.262 m。
+
+这个反例说明“到达时间相同”不自动推出“中间路径相同”，并不表示每一条 Time 轨迹都会偏离关节直线。官方同步选项可查[输入参数说明](https://github.com/pantor/ruckig#input-parameter)。
 
 ## 非零终点速度与 Finished 的时间含义
 
@@ -836,7 +851,9 @@ $$
 | Discrete | 2.700000 s | 2.710 s | 1.003000 rad |
 {.table-readable}
 
-`trajectory.at_time(T)` 在两种情况下都返回目标状态 $[1,0.3,0]$。离散循环到达 $T+\varepsilon$ 后，零目标加速度下的位置继续按 $1+0.3\varepsilon$ 推进。`Discrete` 约束规划时长为周期的整数倍，但这个版本的累计浮点时间可能在数学上相等的 tick 略小于 $T$，于是下一 tick 才报告 `Finished`；表中的具体 tick 不应当被写成跨版本保证。
+`trajectory.at_time(T)` 在两种情况下都返回目标状态 $[1,0.3,0]$。离散循环到达 $T+\varepsilon$ 后，零目标加速度下的位置继续按 $1+0.3\varepsilon$ 推进。
+
+`Discrete` 约束规划时长为周期的整数倍，但这个版本的累计浮点时间可能在数学上相等的 tick 略小于 $T$，于是下一 tick 才报告 `Finished`；表中的具体 tick 不应当被写成跨版本保证。
 
 因此，“目标状态已到达”“当前循环拿到 Finished”“目标要求静止”是三个不同条件。若要在非零速度的边界衔接下一段，需明确边界时刻与状态传递；若任务要求停止，应把目标速度与加速度设为零，并另外验证执行器反馈。
 

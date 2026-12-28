@@ -1,0 +1,35 @@
+{{- /* Only list files the article already links to. Include hand-written
+  figure captions as well as Markdown, and keep the first explaining chapter.
+  No directory walk, external resources or binary reads are needed. */ -}}
+{{- $items := slice -}}
+{{- $seen := slice -}}
+{{- $chapter := "" -}}
+{{- /* Standalone .md posts publish beside a same-named resource directory. */ -}}
+{{- $directory := .File.Dir -}}
+{{- if ne .File.LogicalName "index.md" -}}
+  {{- $directory = path.Join $directory .File.BaseFileName -}}
+{{- end -}}
+{{- $types := dict ".zip" 1 ".txt" 2 ".py" 3 ".cpp" 3 ".ui" 3 ".urdf" 3 ".yaml" 3 ".json" 4 ".csv" 4 -}}
+{{- $pattern := `(?is)<!--.*?-->|<script\b[^>]*>.*?</script\s*>|<h[2-6]\s+data-hextra-search-id="([^"]+)"|<a\s+href="([\w.-]+(?:/[\w.-]+)*\.[\w]+)"` -}}
+{{- range findRESubmatch $pattern (string .Content) -}}
+  {{- with index . 1 -}}{{- $chapter = . -}}{{- end -}}
+  {{- with index . 2 -}}
+    {{- $href := path.Clean . -}}
+    {{- $group := index $types (lower (path.Ext $href)) -}}
+    {{- $src := path.Join $directory $href -}}
+    {{- if and $group (hasPrefix $src "posts/") (not (in $seen $src)) -}}
+      {{- with os.Stat (path.Join "content" $src) -}}
+        {{- $seen = $seen | append $src -}}
+        {{- $size := printf "%d B" .Size -}}
+        {{- if ge .Size 1048576 -}}
+          {{- $size = printf "%.1f MiB" (div (float .Size) 1048576.0) -}}
+        {{- else if ge .Size 1024 -}}
+          {{- $size = printf "%.1f KiB" (div (float .Size) 1024.0) -}}
+        {{- end -}}
+        {{- $items = $items | append (dict "url" $href "name" (path.Base $href) "size" $size
+            "chapter" $chapter "group" $group) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- return (sort $items "group") -}}

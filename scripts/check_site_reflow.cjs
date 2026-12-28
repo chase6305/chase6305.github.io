@@ -37,7 +37,7 @@ styles['text-200-spacing'] = styles['text-200'] + styles.spacing;
     }
   };
   try {
-    const routes = new Set(['/', '/zh-cn/', '/posts/', '/posts/page/2/', '/projects/', '/learning-paths/',
+    const routes = new Set(['/', '/zh-cn/', '/posts/', '/posts/page/2/', '/projects/', '/learning-paths/', '/experiments/',
       '/archives/', '/tags/', '/categories/', '/404.html', '/zh-cn/404.html',
       '/posts/ai/supermimic/', '/posts/robotics/kinematics/six-dof-kinematics/']);
     if (full) {

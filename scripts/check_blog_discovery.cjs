@@ -10,6 +10,7 @@ const port = process.argv[3] || "9229";
 const output = process.argv[4] || "/tmp/chase-blog-round5-discovery";
 const drafts = process.argv.includes("--include-drafts");
 const inventory = JSON.parse(fs.readFileSync(path.join(__dirname, "../docs/blog-editorial-review.json"))).posts;
+const topics = JSON.parse(fs.readFileSync(path.join(__dirname, "../data/blog_topics.json")));
 const draftCount = drafts ? inventory.filter(post => post.draft).length : 0;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let ws;
@@ -56,29 +57,88 @@ let ws;
     const {data} = await cdp("Page.captureScreenshot", {format:"png"});
     fs.writeFileSync(path.join(output,name+".png"), Buffer.from(data,"base64"));
   };
-  const apply = async (q="", topic="", sort="newest") => {
+  const apply = async (q="", topic="", sort="newest", material="") => {
     await evaluate("document.getElementById('blog-query').value=" + JSON.stringify(q) +
       ";document.getElementById('blog-topic').value=" + JSON.stringify(topic) +
+      ";document.getElementById('blog-material').value=" + JSON.stringify(material) +
       ";document.getElementById('blog-sort').value=" + JSON.stringify(sort) +
       ";document.querySelector('[data-blog-filter]').requestSubmit()");
     await sleep(40);
   };
   const resultUrls = () => evaluate("Array.from(document.querySelectorAll('#blog-filter-results h2 a')).map(a=>a.getAttribute('href'))");
+  const checkCases = async (selector, showLabs = false) => {
+    const links = await evaluate(`Array.from(document.querySelectorAll('${selector} .blog-card'), card => {
+      const example = card.querySelector('.blog-card__case a');
+      const files = card.querySelector('.blog-card__files');
+      return [card.querySelector('h2 a').getAttribute('href'), example?.getAttribute('href'), example?.textContent,
+        files ? [files.getAttribute('href'),files.textContent] : null,
+        card.querySelector('.blog-card__lab')?.getAttribute('href') || '',
+        Array.from(card.querySelectorAll('.blog-card__experiment'), link =>
+          [link.getAttribute('href'), link.querySelector('strong').textContent])];
+    })`);
+    assert(links.length, "No cards: " + selector);
+    for (const [route, href, title, files, lab, questions] of links) {
+      assert.equal(href, route + "#worked-case");
+      const article = articles.find(article => article.url === route);
+      assert.equal(title, article.caseTitle);
+      assert.equal(lab, showLabs ? "" : article.lab);
+      assert.deepEqual(questions, showLabs ? article.labs.map(item =>
+        [item.jump.startsWith("#") ? route + item.jump : item.jump, item.question]) : []);
+      assert.deepEqual(files, article.files.length ? [route + "#article-files", "随文文件 (" + article.files.length + ")"] : null);
+    }
+  };
   const checkState = async state => {
-    await apply(state.q, state.topic, state.sort);
+    await apply(state.q, state.topic, state.sort, state.material);
     assert.deepEqual(await resultUrls(), selectArticles(articles,state).map(a=>a.url));
   };
   await cdp("Page.enable");
   await cdp("Runtime.enable");
+  // A local preview can switch between published and draft builds on one origin.
+  await cdp("Network.enable");
+  await cdp("Network.setCacheDisabled", {cacheDisabled:true});
   await cdp("Page.bringToFront");
   await viewport(1440, 1000);
   await navigate("/posts/");
   const articles = await evaluate("JSON.parse(document.getElementById('blog-filter-data').textContent)");
+  for (const article of articles) article.topicTitle = topics.find(t=>t.id === article.topic)?.title;
+  const checkLearningGroups = async () => {
+    const expected = [];
+    for (const topic of topics) {
+      let start = 1;
+      for (const [i, stage] of topic.stages.entries()) {
+        const next = topic.stages[i + 1];
+        const paths = topic.posts.slice(topic.posts.indexOf(stage.first),
+          next ? topic.posts.indexOf(next.first) : undefined);
+        const urls = paths.map(p => "/" + p.toLowerCase().replace(/\/index\.md$|\.md$/, "") + "/")
+          .filter(url => articles.some(article => article.url === url));
+        if (!urls.length) continue;
+        const readings = urls.map(url => articles.find(article => article.url === url));
+        const sample = readings.find(article => !article.draft && article.caseTitle);
+        const labs = readings.flatMap(article => (article.labs || []).map(lab =>
+          [lab.jump.startsWith("#") ? article.url + lab.jump : lab.jump, lab.question]));
+        expected.push({id: topic.id + "-" + stage.id, title: stage.title, start, urls,
+          labs,
+          question: sample ? [sample.url + "#worked-case", sample.caseTitle] : null});
+        start += urls.length;
+      }
+    }
+    const groups = await evaluate(`Array.from(document.querySelectorAll(".blog-path-stage"), group => {
+      const heading = group.querySelector("h3"), sample = group.querySelector(".blog-path-stage__case a");
+      return {id: heading.id, title: heading.textContent, start: group.querySelector("ol").start,
+        urls: Array.from(group.querySelectorAll("li a"), a => a.getAttribute("href")),
+        labs: Array.from(group.querySelectorAll(".blog-path-stage__labs a"), a =>
+          [a.getAttribute("href"),a.textContent]),
+        question: sample ? [sample.getAttribute("href"), sample.textContent] : null};
+    })`);
+    assert.deepEqual(groups, expected, "Wrong sequence, numbering or example in a learning group");
+    return groups.length;
+  };
   assert.equal(articles.length, inventory.filter(post => drafts || !post.draft).length);
   assert.equal(articles.filter(a=>a.draft).length, draftCount);
   assert(await evaluate("!document.querySelector('[data-blog-filter]').hidden"));
   const original = await evaluate("Array.from(document.querySelectorAll('[data-blog-original-list] h2 a')).map(a=>a.getAttribute('href'))");
   assert.equal(original.length, 10);
+  await checkCases("[data-blog-original-list]");
   const oldest = [...articles].sort((a,b)=>a.date.localeCompare(b.date))[0];
   assert(!original.includes(oldest.url), "Cross-page fixture is on the first page");
   await apply(oldest.title);
@@ -86,22 +146,42 @@ let ws;
   const shared = await evaluate("location.pathname + location.search");
   await navigate(shared);
   assert((await resultUrls()).includes(oldest.url), "URL state did not survive reload");
+  await apply(oldest.caseTitle);
+  assert((await resultUrls()).includes(oldest.url), "Missing cross-page example match");
+  await checkCases("#blog-filter-results");
+  await apply("OpenGL", "", "oldest", "zip");
+  const packageQuery = await evaluate("location.pathname + location.search");
+  assert(packageQuery.includes("material=zip"));
+  await navigate(packageQuery);
+  assert.equal(await evaluate("document.getElementById('blog-material').value"), "zip");
+  assert((await resultUrls()).includes("/posts/opengl/"));
+  await checkCases("#blog-filter-results");
+  await evaluate("document.querySelector('[data-blog-reset]').click()");
+  assert(await evaluate("!document.getElementById('blog-material').value && !location.search"));
 
   const states = [
     {q:"C++",topic:"cpp",sort:"newest"},
     {q:"Ｐｙｔｈｏｎ",topic:"",sort:"oldest"},
     {q:"",topic:"",sort:"shortest"},
     {q:"Jacobian Pinocchio",topic:"",sort:"newest"},
+    ...["files", "code", "python", "cpp", "zip", "data", "text", "lab"].map(material => ({q:"", topic:"", sort:"oldest", material})),
     ...Array.from(new Set(articles.map(a=>a.topic))).map(topic=>({q:"",topic,sort:"newest"}))
   ];
   for (const state of states) {
     await checkState(state);
-    if (state.sort === "shortest") assert.equal(await evaluate("document.querySelectorAll('#blog-filter-results .blog-draft-label').length"), draftCount);
+    if (state.material === "lab") {
+      assert(await evaluate("document.querySelector('[data-blog-filter-status]').textContent.includes('交互实验')"));
+      await checkCases("#blog-filter-results", true);
+    }
+    if (state.sort === "shortest") {
+      assert.equal(await evaluate("document.querySelectorAll('#blog-filter-results .blog-draft-label').length"), draftCount);
+      await checkCases("#blog-filter-results");
+    }
   }
   await apply("C++", "cpp");
   assert(!(await evaluate("document.getElementById('blog-filter-results').textContent")).includes("&#43;"), "HTML entities leaked into visible card text");
   await evaluate("document.getElementById('blog-query').focus()");
-  for (const next of ["blog-topic", "blog-sort", "reset"]) {
+  for (const next of ["blog-topic", "blog-material", "blog-sort", "reset"]) {
     await cdp("Input.dispatchKeyEvent", {type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
     await cdp("Input.dispatchKeyEvent", {type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
     assert(await evaluate(next === "reset" ? "document.activeElement.hasAttribute('data-blog-reset')" : "document.activeElement.id===" + JSON.stringify(next)));
@@ -155,7 +235,28 @@ let ws;
   await navigate("/posts/page/2/");
   assert(await evaluate("document.querySelector('[data-blog-filter]').hidden && document.querySelectorAll('[data-blog-original-list] .blog-card').length===10 && !document.querySelector('[data-blog-original-pager]').hidden"));
   assert(await evaluate("document.querySelector('noscript').textContent.includes('完整归档')"));
+  await checkCases("[data-blog-original-list]");
   await screenshot("no-javascript-page-2");
+  await viewport(320, 844);
+  await navigate("/learning-paths/");
+  const learningGroups = await checkLearningGroups();
+  for (const size of [100, 200]) {
+    await evaluate(`document.documentElement.style.fontSize='${size}%' ; document.fonts.ready`);
+    await evaluate("document.querySelector('.blog-topic-index__steps a[href=\"#embodied-ai-agents\"]').click()");
+    await sleep(100);
+    const header = await evaluate(`(() => {
+      const heading = document.getElementById("embodied-ai-agents");
+      return {hash:location.hash, top:heading.getBoundingClientRect().top,
+        nav:document.querySelector(".hextra-nav-container nav").getBoundingClientRect().bottom,
+        overflow:document.documentElement.scrollWidth>innerWidth+1};
+    })()`);
+    assert.equal(header.hash, "#embodied-ai-agents");
+    assert(!header.overflow && header.top >= header.nav && header.top < 844, JSON.stringify(header));
+    await screenshot("group-no-javascript-" + size);
+    await evaluate("document.querySelector('#embodied-ai .blog-topic-index__back a').click()");
+    await sleep(100);
+    assert.equal(await evaluate("location.hash"), "#topics");
+  }
   await cdp("Emulation.setScriptExecutionDisabled", {value:false});
 
   // Malformed metadata must fail open to native pagination, not a blank page.
@@ -164,7 +265,7 @@ let ws;
   await navigate("/posts/");
   assert(await evaluate("document.querySelector('[data-blog-filter]').hidden && !document.querySelector('[data-blog-original-list]').hidden"));
   // Use the current page's native links to cover taxonomy and archive views.
-  const collections = ["/tags/","/categories/","/archives/","/learning-paths/", "/", "/zh-cn/", "/projects/", "/zh-cn/projects/"];
+  const collections = ["/tags/","/categories/","/archives/","/learning-paths/", "/experiments/", "/", "/zh-cn/", "/projects/", "/zh-cn/projects/"];
   const tagURL = articles.flatMap(a=>a.tags)[0].url;
   collections.push(tagURL);
   const tagLayouts = [];
@@ -172,6 +273,8 @@ let ws;
     await navigate(route);
     await viewport(390,844);
     assert(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"), route);
+    if (route === tagURL) await checkCases("main");
+    if (route === "/learning-paths/") assert.equal(await checkLearningGroups(), learningGroups);
     await evaluate("document.querySelector('.hextra-hamburger-menu').click()");
     assert(await evaluate("document.querySelector('.hextra-hamburger-menu').getAttribute('aria-expanded')==='true' && document.querySelector('.hextra-sidebar-container').getAttribute('aria-hidden')==='false'"), route);
     await cdp("Input.dispatchKeyEvent", {type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
@@ -203,7 +306,7 @@ let ws;
     await screenshot("draft-preview-notice");
   }
   assert.equal(exceptions.length,0,JSON.stringify(exceptions));
-  const report = {articles:articles.length,drafts:draftCount,crossPageSearch:true,
+  const report = {articles:articles.length,drafts:draftCount,learningGroups,crossPageSearch:true,
     shareableURL:true,queryStates:states.length,ime:true,history:true,literalQuery:true,
     noJavaScript:true,malformedDataFallback:true,keyboardControls:true,collections,layouts,tagLayouts,exceptions};
   fs.writeFileSync(path.join(output,"results.json"),JSON.stringify(report,null,2));

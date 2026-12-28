@@ -1,0 +1,17 @@
+frame,expected_id,region,reference_u,status,decoded_id,u
+1,A,center,300,ok,A,300.0
+2,A,center,300,ok,A,300.1
+3,A,center,300,ok,A,300.2
+4,A,center,300,missing,,
+5,A,right,540,ok,A,540.7
+6,A,right,540,ok,A,540.8
+7,A,right,540,ok,A,540.9
+8,A,right,540,ok,B,540.0
+9,B,center,300,ok,B,299.7
+10,B,center,300,ok,B,299.8
+11,B,center,300,ok,B,299.9
+12,B,center,300,uncertain,,
+13,B,right,540,ok,B,540.4
+14,B,right,540,ok,B,540.5
+15,B,right,540,ok,B,540.6
+16,B,right,540,missing,,

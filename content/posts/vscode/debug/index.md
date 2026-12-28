@@ -1,7 +1,7 @@
 ---
 title: "VS Code Python 调试：解释器、断点与附加调试"
 date: 2026-01-27
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["VS Code", "Python", "Debugging"]
 categories: ["系统与工具"]
@@ -14,11 +14,15 @@ comments: false
 description: "从最小 debugpy 配置讲解 VS Code 断点、模块入口、参数与附加调试，补充解释器核对及调试端口保护。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "Python 执行入口与 VS Code"
-reading_focus: "先跟随最小循环观察断点前后的变量，再连接解释器、模块入口与附加调试。"
+reading_focus: "在断点前后各走一步，核对当前指令、变量值和实际运行的解释器。"
 related_posts:
   - "/posts/vscode/two-env"
   - "/posts/process/pid"
 ---
+
+同一个 Python 文件，在终端里能读到数据，按下调试键却找不到文件。断点还没派上用场，两个进程启动时的条件可能就不同了。
+
+<!-- reading-guide -->
 
 ## 先用最小调试配置定位问题
 
@@ -28,7 +32,7 @@ related_posts:
 
 ## 1. 当前文件调试
 
-在项目的 `.vscode/launch.json` 中保存：
+下载 [Python 断点练习工程](python-breakpoints.zip)，解压后用 VS Code 打开包含 `debug_demo.py` 的整个目录。先用终端运行 `python debug_demo.py`，再打开这个文件并选“Python: 当前文件”。工程的 `.vscode/launch.json` 已收录下文三种配置。如果你只想调试当前文件，保留下面这一项就够了。
 
 ```jsonc
 {
@@ -91,7 +95,7 @@ print(corrected)  # [12, 22, 32]
   "type": "debugpy",
   "request": "launch",
   "module": "my_package.train",
-  "args": ["--config", "configs/debug.yaml", "--steps", "10"],
+  "args": ["--config", "configs/debug.json", "--steps", "10"],
   "cwd": "${workspaceFolder}",
   "console": "integratedTerminal",
   "env": {
@@ -101,7 +105,13 @@ print(corrected)  # [12, 22, 32]
 }
 ```
 
-这是一项 configuration，放入完整文件的 `configurations` 数组。`my_package.train` 和配置路径都是项目占位示例。凭据不要提交到 `launch.json`，环境文件也需按项目规则排除敏感内容。
+这是一项 configuration，放入完整文件的 `configurations` 数组。练习工程里已经有 `my_package/train.py` 和 `configs/debug.json`。在工程根目录执行同一入口，确认两种启动方式读取的是同一个配置。
+
+```bash
+python -m my_package.train --config configs/debug.json --steps 10
+```
+
+这个模块只做累加，方便把注意力放在断点上。配置文件给出 `[2, 4, 6]`，程序循环读取 10 个数，总和是 38。调试窗口里 `PYTHONUNBUFFERED` 应为 `1`，终端里的值取决于启动环境。示例只打印这一个环境变量，避免把包含凭据的环境整份写进日志。
 
 ## 3. 条件断点、日志点与异常断点
 
@@ -154,20 +164,40 @@ python -m debugpy --listen 127.0.0.1:5678 --wait-for-client your_script.py
 参考：[VS Code Python 调试](https://code.visualstudio.com/docs/python/debugging)、[debugpy 使用说明](https://github.com/microsoft/debugpy)。
 
 
+## 断点停在加法这一行，为什么总和还没变？ {#worked-case}
+
+设循环依次把 2、4、6 累加到初值为零的变量。把断点放在累加语句上，第二次停住时当前元素是 4，总和仍是 2。单步越过这条语句后，总和才变为 6。
+
+若想捕捉总和第一次超过 5 的那次加法，可以在加法前用“当前总和加当前元素大于 5”作条件。若只判断当前总和大于 5，等停住时已经轮到元素 6。判断条件要和断点所在的执行时刻配对。
+
+在 `my_package/train.py` 的 `total += value` 行分别试两次条件断点。每次都从头启动“Python: 模块入口”，只记录首次命中。
+
+| 条件 | step | value | 执行前 total | 单步后 total |
+| --- | ---: | ---: | ---: | ---: |
+| `total + value > 5` | 2 | 4 | 2 | 6 |
+| `total > 5` | 3 | 6 | 6 | 12 |
+{.table-readable}
+
+把启动参数中的步数改成 `2` 再试。第二个条件一次也不会命中，但程序最后照样打印 `total=6`。如果断点已绑定，先查这一行有没有在满足条件后再次执行。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 同一行在终端运行时会输出日志，从编辑器启动却不停在断点，怎样确认两边执行了同一份代码？</summary>
 
-1. 从调试控制台打印解释器或程序路径，并核对启动目录、参数和环境变量，避免断点落在另一份源文件上。
-2. 先验证断点、单步和异常中断，再配置远程 attach；调试端口只绑定本机，通过受控隧道访问。
+在实际进程中核对`sys.executable`、模块的`__file__`、工作目录与参数。若入口相同但加载的模块来自安装目录，就需要先对齐源码路径，再验证断点。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 打印解释器或可执行路径，核对 cwd、参数、环境与源文件映射。断点不命中可能是运行了另一份程序、未加载该模块或缺少调试信息，应按实际进程定位。
-
-2. 先在本机验证断点、单步和异常中断，再做远程 attach；远端与本地源码版本及路径映射要匹配。端口限于 loopback 并通过受控隧道访问，连接建立后再次核对进程。
+[回看断点未命中的检查顺序](#6-断点不生效时的检查表)
 
 </details>
 
-**通过条件：** 目标源码断点能命中、变量与异常可观察；远程 attach 指向正确实例，路径映射与版本明确。
+<details class="blog-question">
+<summary>2. 远程调试器已连上，本地断点仍是空心的。连接成功说明了什么？</summary>
+
+连接只说明调试通道已建立。核对目标进程、源码版本与本地路径映射，确认相关模块确实加载。用仅监听回环地址的调试端口和受控隧道保留访问边界。
+
+[回看附加调试与源码路径](#4-本机与-ssh-附加调试)
+
+</details>
+
+**动手验收** 在本地先验证断点、单步和异常暂停。切换到附加模式后，再次记录解释器和源码路径，在同一输入下核对两次暂停时的变量值。

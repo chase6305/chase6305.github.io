@@ -1,7 +1,7 @@
 ---
-title: 'ExternalProject_Add 使用手册与文档详解'
+title: "用 CMake ExternalProject_Add 管理外部项目的构建依赖"
 date: 2025-04-08
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["CMake", "ExternalProject", "Build Systems"]
 categories: ["编程开发"]
@@ -14,17 +14,23 @@ comments: false
 description: "讲解 ExternalProject 的构建期行为、依赖与产物声明，用离线示例验证首次构建、源码修改和增量链接，并梳理 ABI 与安装路径问题。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "CMake target、编译与链接"
-reading_focus: "先完成全新目录构建，确认消费者依赖外部产物，再接入真实第三方库。"
+reading_focus: "在空目录构建，验证依赖库生成后使用它的目标才开始编译。"
 related_posts:
   - "/posts/cpp/gccs"
   - "/posts/cpp/gcc"
 ---
 
+主工程已经配置成功，为什么还看不到第三方库的文件？先弄清外部项目在哪一步下载、编译和安装，才能判断主工程何时可以使用它。
+
+<!-- reading-guide -->
+
 ## 关键区别：在构建期运行外部项目
 
 `ExternalProject_Add` 来自 `ExternalProject` 模块，先 `include(ExternalProject)` 才能使用。它为下载、配置、构建、安装等步骤创建目标，但不会像 `add_subdirectory` 那样把外部库的 CMake target 自动带进当前作用域。
 
-因此，“调用 ExternalProject 后立刻 find_package”通常会在第一次配置时失败：那时依赖还没有安装。需要选择 superbuild、显式 imported target，或更适合配置期集成的 FetchContent。
+如果在同一次配置中紧接着调用 `find_package`，它会立刻查找安装文件。这时外部项目的构建步骤还没执行。旧目录里残留的安装文件可能掩盖这个问题，换一个干净目录就会暴露出来。
+
+可以把两个项目放进 superbuild，也可以在配置期用 FetchContent 集成。下面的示例走第三条路，显式定义导入目标 `hello_imported`，再用 `add_dependencies` 指明它依赖外部构建目标 `hello_ep`。
 
 ## 目录与步骤速查
 
@@ -43,6 +49,8 @@ related_posts:
 ## 可在本地复现的最小示例
 
 以下是 Linux、单配置 Ninja/Makefiles 下的四个文件，不需要下载第三方仓库。演示库使用自己的源代码，实际外部项目需核对安装布局和编译选项。
+
+[下载完整工程](external-project-demo.zip)。解压后进入 `external-project-demo`，主项目和 `external/hello` 已按下面的目录关系放好。先运行一次，再将外部库的返回值从 42 改成 43，观察哪一步触发了重新链接。
 
 ### 主项目 CMakeLists.txt
 
@@ -164,20 +172,30 @@ Git 源尽量固定提交；使用 `GIT_SHALLOW TRUE` 时不能任意指定历�
 参考：[CMake ExternalProject 官方文档](https://cmake.org/cmake/help/latest/module/ExternalProject.html)、[GCC dual ABI 说明](https://gcc.gnu.org/onlinedocs/libstdc++/manual/using_dual_abi.html)。
 
 
+## 第二次构建成功，第一次为什么会失败？ {#worked-case}
+
+假设应用编译时包含外部库安装出的头文件。全新目录里，应用先开始编译，头文件还没安装，编译失败。等外部项目完成后重试，文件已经在磁盘上，错误就消失了。
+
+从失败的编译命令追到它读取的具体路径，再查哪个步骤负责生成这个文件。若头文件来自安装步骤，只等待外部库编译结束仍可能太早。修正依赖后要换一个空目录验证，旧文件会掩盖缺失的顺序约束。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 库里的返回值已从 42 改成 43，应用却还打印 42。如何定位停在哪一步？</summary>
 
-1. 使用全新构建目录和第二次增量构建分别运行 app；只有增量构建成功时，应检查是否依赖了旧库产物。再将外部源码中的 `42` 改为 `43`，确认主程序输出也随之变化。
-2. 切换编译器、构建类型或生成器时使用独立目录，核对导入库路径和 BUILD_BYPRODUCTS，不能只看头文件是否可找到。
+先确认外部构建步骤重新检查了修改过的源码，再核对库文件是否更新，最后看应用有没有重新链接正确的库。示例用 `BUILD_ALWAYS` 让外部构建系统重新检查依赖。只有第二次构建才成功，还要查第一次是否缺少依赖边。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 新目录构建应先产生外部库再链接 app，首次运行输出 42；按正文修改为 43 并触发正确的外部构建后，app 应输出 43。若只有第二次构建成功，常见原因是依赖关系或产物声明遗漏。
-
-2. 编译器、生成器、构建类型分别用独立构建目录。导入目标的实际库位置和 BUILD_BYPRODUCTS 应指向生成的文件；找到头文件只验证包含路径，没有证明链接库存在或 ABI 匹配。
+[回看外部源码变更的传播过程](#editable-source-rebuild)
 
 </details>
 
-**通过条件：** 全新构建、增量构建和 42→43 的传播均符合预期；不能依赖手工预先编译或另一个目录残留的库。
+<details class="blog-question">
+<summary>2. 头文件能找到，干净目录里的 Ninja 却说生成库文件没有规则。要对照哪两条路径？</summary>
+
+比较导入目标声明的实际库位置和 `BUILD_BYPRODUCTS` 列出的产物，确认它们指向外部构建真正写出的文件。再查消费者是否依赖外部目标。不同配置、生成器或工具链应各用独立目录，避免旧库掩盖缺失的依赖。
+
+[回看导入目标与构建产物的声明](#主项目-cmakeliststxt)
+
+</details>
+
+**动手验收** 从空目录完成首次构建和一次无改动的增量构建，再改动外部库。保留三次的编译、链接记录和程序输出，复核 42 到 43 的变化。

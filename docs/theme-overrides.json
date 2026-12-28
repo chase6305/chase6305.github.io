@@ -56,9 +56,25 @@
       "upstream": "assets/json/search-data.json",
       "local": "assets/json/search-data.json",
       "changes": [
-        "Include the shared canonical blog and learning path in both language search indexes",
+        "Include the shared canonical blog, learning paths and experiment directory in both language search indexes",
         "Retain language-specific pages, exclusion rules and glossary handling",
         "Emit each page’s declared content language, falling back to its site locale"
+      ]
+    },
+    {
+      "upstream": "layouts/_markup/render-codeblock.html",
+      "local": "layouts/_markup/render-codeblock.html",
+      "changes": [
+        "Place the language and copy action in normal flow ahead of the scrolling snippet",
+        "Hide the action until its listener is ready and give plain blocks native keyboard access"
+      ]
+    },
+    {
+      "upstream": "assets/js/core/toc-scroll.js",
+      "local": "assets/js/core/toc-scroll.js",
+      "changes": [
+        "Mark the chapter at the reading edge after scrolling, fragment navigation or layout changes",
+        "Keep the current desktop chapter visible inside its own list while preserving independent pointer and keyboard navigation"
       ]
     },
     {
@@ -68,7 +84,8 @@
         "Recheck code overflow after font loading, text sizing and disclosure changes with batched measurements",
         "Keep the pending copy control focusable and suppress duplicate activation without native disabling",
         "Offer exact manual selection on failure only when the reader has retained focus and selection",
-        "Retain manual-selection focus on short blocks until blur, then remove the temporary tab stop"
+        "Retain manual-selection focus on short blocks until blur, then remove the temporary tab stop",
+        "Resolve the snippet within its block and show localized feedback in the copy action without moving the snippet"
       ]
     },
     {

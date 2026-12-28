@@ -1,25 +1,29 @@
 ---
 title: "视觉 Transformer 全景：从 ViT、Swin、CMT 到 DiT 与 SiT"
 date: 2026-10-12
-lastmod: 2026-11-13
+lastmod: 2026-12-27
 draft: false
 tags: ["Transformer", "Attention", "Computer Vision", "Diffusion Models", "Generative Models", "Pretraining", "VLM"]
 categories: ["人工智能"]
 authors: ["chase"]
-summary: "从图像 patch 与注意力复杂度出发，比较 ViT、Swin、PVT、CMT 等视觉骨干，梳理 MAE、DINO、I-JEPA/V-JEPA、CLIP/SigLIP 等表征路线，介绍 SAM 系统，并区分 DiT、SiT 与视频 Transformer 的职责。"
+summary: "从一张图像切成多少个 token 算起，比较 ViT 与分层骨干的计算成本，再看预训练、分割和视频生成怎样使用视觉表征。"
 math: true
 toc: true
 images: ["assets/vision-transformer-map.webp"]
 imageZoom: true
-description: "从图像 patch 与注意力复杂度出发，比较 ViT、Swin、PVT、CMT 等视觉骨干，梳理 MAE、DINO、I-JEPA/V-JEPA、CLIP/SigLIP 等表征路线，介绍 SAM 系统，并区分 DiT、SiT 与视频 Transformer 的职责。"
+description: "从一张图像切成多少个 token 算起，比较 ViT 与分层骨干的计算成本，再看预训练、分割和视频生成怎样使用视觉表征。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "神经网络、矩阵乘法和基本注意力机制；无需预先阅读相关论文"
-reading_focus: "先区分模型架构、预训练目标和下游任务，再比较 token 数、多尺度特征、注意力范围、数据条件与实际计算代价。"
+reading_focus: "从图像尺寸推算视觉词元数，再比较全局注意力和窗口注意力的开销。"
 related_posts:
   - "/posts/ai/transformer-attention"
   - "/posts/ai/diffusion-models"
   - "/posts/ai/internvl-3-5"
 ---
+
+把一张照片切成小块交给 Transformer，可以让它判断照片里是什么，也可以让它从噪声里逐步画出图像。两种任务分别要模型交出什么结果？
+
+<!-- reading-guide -->
 
 “Vision Transformer”有时指一类视觉模型，有时特指 2020 年提出的 ViT；DiT 则是把 Transformer 用作扩散去噪器的模型家族。Swin、CMT、SiT 也常被放在同一张模型清单里，但它们解决的问题并不相同。
 
@@ -52,9 +56,9 @@ related_posts:
 - [从图像到 token](#2-为什么图像能用-transformer-处理)
 - [注意力模式与复杂度](#25-几种注意力模式的复杂度)
 - [ViT 与训练数据效率](#3-vit简单通用但依赖训练条件)
-- [预训练与表征学习](#4-数据效率与预训练改变训练信号不一定改变骨干)
+- [预训练与表征学习](#pretraining)
 - [层级骨干与卷积融合](#5-从全局注意力到层级视觉骨干)
-- [下游视觉任务](#6-识别任务之外视觉骨干如何接入下游系统)
+- [下游视觉任务](#downstream)
 - [CLIP 与视觉语言模型](#7-clipsiglip-与视觉语言模型中的-vit)
 - [DiT、SiT 与生成模型](#8-生成模型dit-与-sit-是另一条问题线)
 - [比较、选型与误解](#9-一个统一的比较框架)
@@ -87,18 +91,23 @@ $$
 N=\frac{H W}{P^2}, \qquad z_i = \operatorname{Flatten}(x_i) E + e_i
 $$
 
-`N` 是图像 patch 数。每块展平为长度 $P^2C$ 的行向量，再右乘 $E\in\mathbb R^{(P^2C)\times D}$；位置向量 $e_i\in\mathbb R^D$ 与结果相加。RGB 图像中 $C=3$，同一个 $E$ 用于所有 patch，位置由不同的 $e_i$ 区分。比如 224×224 图像、Patch 16，先得到 14×14=196 个图像 token，再加一个分类 token，序列长 197。这里的 token 是连续向量，不是 NLP 的词表 ID。
+`N` 是图像 patch 数。每块展平为长度 $P^2C$ 的行向量，再右乘 $E\in\mathbb R^{(P^2C)\times D}$；位置向量 $e_i\in\mathbb R^D$ 与结果相加。
+
+RGB 图像中 $C=3$，同一个 $E$ 用于所有 patch，位置由不同的 $e_i$ 区分。比如 224×224 图像、Patch 16，先得到 14×14=196 个图像 token，再加一个分类 token，序列长 197。这里的 token 是连续向量，不是 NLP 的词表 ID。
 
 这个计数假设图像高宽都能被 `P` 整除，且 patch 不重叠。实际预处理若遇到非整除尺寸，可能先缩放、裁剪或填充；重叠 patch 则会改变 token 数。
 
 ### 2.2 用张量形状核对 Patch Embedding
 
-下面用 `Conv2d` 实现不重叠的 patch 投影。卷积核大小和步长都设为 `P`，因此每个卷积位置恰好读取一个 patch；这与展平后使用同一个线性投影等价。例中还包含所有空间位置共用的偏置，前式为简洁而略去。
+用 `Conv2d` 做不重叠的 patch 投影时，把卷积核大小和步长都设为 `P`。每个卷积位置恰好读取一个 patch，等价于先展平再用同一组权重和偏置做线性投影。前式为简洁略去了偏置。
+
+[下载 patch_tokens.py](patch_tokens.py)，在安装 PyTorch 的环境中运行 `python patch_tokens.py`。设行列从 0 开始，图像每行有 14 个 patch，第 1 行第 3 列的序号应为 $1\times14+3=17$。下面独立裁出这个小块，直接乘权重，逐元素核对第 17 号 token。行列放反时，序列形状仍然正确，这项数值检查却会失败。
 
 ```python
 import torch
 from torch import nn
 
+torch.manual_seed(42)
 batch, channels, height, width = 2, 3, 224, 224
 patch_size, embed_dim = 16, 768
 image = torch.randn(batch, channels, height, width)
@@ -108,6 +117,10 @@ patch_embed = nn.Conv2d(
 
 feature_map = patch_embed(image)                 # [2, 768, 14, 14]
 tokens = feature_map.flatten(2).transpose(1, 2)  # [2, 196, 768]
+patch = image[:, :, 16:32, 48:64].reshape(batch, -1)
+weight = patch_embed.weight.flatten(1)
+reference = patch @ weight.T + patch_embed.bias
+torch.testing.assert_close(tokens[:, 17], reference, rtol=1e-5, atol=1e-5)
 print(tokens.shape)
 ```
 
@@ -123,7 +136,9 @@ $$
 
 `Q`、`K`、`V` 分别是查询、键和值；图像 Transformer 的主要变化在于 token 如何构造、位置如何编码、允许哪些 token 交互，以及如何形成多尺度特征。计算细节可参阅站内 [Transformer Attention 指南](/posts/ai/transformer-attention)。
 
-若批量大小为 `B`、头数为 `h`、每头维度为 `d`，总宽度为 `D=hd`，则 `Q,K,V` 的常见形状是 `[B,h,N,d]`。每个头先将 `[N,d]` 与 `[d,N]` 相乘，得到 `[N,N]` 分数；对每个 Query 的 Key 维做 softmax，再乘 `[N,d]` 的 V，输出仍为 `[B,h,N,d]`。拼回头维后恢复 `[B,N,D]`，因此残差相加不改变序列形状。两次注意力乘法各按 `N²d` 计数，所有头合计才得到 `N²D` 主项。
+若批量大小为 `B`、头数为 `h`、每头维度为 `d`，总宽度为 `D=hd`，则 `Q,K,V` 的常见形状是 `[B,h,N,d]`。
+
+每个头先将 `[N,d]` 与 `[d,N]` 相乘，得到 `[N,N]` 分数；对每个 Query 的 Key 维做 softmax，再乘 `[N,d]` 的 V，输出仍为 `[B,h,N,d]`。拼回头维后恢复 `[B,N,D]`，因此残差相加不改变序列形状。两次注意力乘法各按 `N²d` 计数，所有头合计才得到 `N²D` 主项。
 
 ### 2.3 Patch 大小为何重要
 
@@ -153,7 +168,9 @@ FlashAttention 一类内核通过分块和 IO 感知减少中间注意力矩阵�
 | 通道交叉协方差（XCiT） | 在通道维交互 | `O(ND²)` 量级 | 通道矩阵约 `O(D²)` |
 {.table-readable}
 
-Swin 的 `M` 在本表中是**每窗 token 数**。忽略填充时共有 `N/M` 个窗口，每窗计算 `M²` 个位置对，合计 `(N/M)M²=NM`；乘每次匹配的通道成本，便得到 `O(NMD)`。窗口面积固定时，增加图像大小只增加窗口数。PVT 则保留 `N` 个 Query，把 Key/Value 网格每边缩小 `r` 倍，位置对数变成 `N×(N/r²)`。XCiT 改在通道轴计算交互，因此不再形成全局的 `N×N` 分数矩阵。
+Swin 的 `M` 在本表中是**每窗 token 数**。忽略填充时共有 `N/M` 个窗口，每窗计算 `M²` 个位置对，合计 `(N/M)M²=NM`；乘每次匹配的通道成本，便得到 `O(NMD)`。
+
+窗口面积固定时，增加图像大小只增加窗口数。PVT 则保留 `N` 个 Query，把 Key/Value 网格每边缩小 `r` 倍，位置对数变成 `N×(N/r²)`。XCiT 改在通道轴计算交互，因此不再形成全局的 `N×N` 分数矩阵。
 
 这些是帮助理解设计取舍的主项，不是完整模型 FLOPs。Q/K/V 投影与 MLP 通常仍包含 `O(ND²)` 项；不同分辨率阶段、头数、内核与硬件也会改变真实延迟。因此“理论注意力复杂度更低”不自动等于端到端推理更快。[XCiT 原论文](https://arxiv.org/abs/2106.09681)
 
@@ -167,7 +184,7 @@ ViT 也不等同于完整视觉系统。用于检测或分割时，通常还需�
 
 ### 3.1 一个最小 ViT 分类器的数据流
 
-下面把 patch 投影、CLS token、位置嵌入、Transformer Encoder 和分类头连起来。为便于展示，它固定输入分辨率，不包含训练循环、数据增强、预训练权重或位置嵌入插值；这不是某个论文配置的复现。
+[下载 tiny_vit.py](tiny_vit.py)，运行 `python tiny_vit.py` 就能串起 patch 投影、CLS token、位置嵌入、Transformer Encoder 和分类头。这个小模型从随机权重开始，固定输入分辨率，只检查数据流。输出的数值不能用来评价分类能力。
 
 ```python
 import torch
@@ -177,6 +194,9 @@ from torch import nn
 class TinyViT(nn.Module):
     def __init__(self, image_size=224, patch_size=16, num_classes=10):
         super().__init__()
+        if any(isinstance(v, bool) or not isinstance(v, int) or v <= 0
+               for v in (image_size, patch_size, num_classes)):
+            raise ValueError("sizes and class count must be positive integers")
         if image_size % patch_size != 0:
             raise ValueError("image_size must be divisible by patch_size")
 
@@ -216,6 +236,8 @@ class TinyViT(nn.Module):
         self.head = nn.Linear(embed_dim, num_classes)
 
     def forward(self, image):
+        if image.ndim != 4 or image.shape[1] != 3:
+            raise ValueError("expected [batch, 3, height, width]")
         if image.shape[-2:] != (self.image_size, self.image_size):
             raise ValueError("input resolution does not match configured image_size")
         tokens = self.patch_embed(image).flatten(2).transpose(1, 2)
@@ -225,13 +247,19 @@ class TinyViT(nn.Module):
         return self.head(self.norm(encoded[:, 0]))
 
 
-model = TinyViT().eval()
-with torch.inference_mode():
-    logits = model(torch.randn(2, 3, 224, 224))
-print(logits.shape)  # [2, 10]
+if __name__ == "__main__":
+    torch.manual_seed(42)
+    model = TinyViT().eval()
+    with torch.inference_mode():
+        logits = model(torch.randn(2, 3, 224, 224))
+    if logits.shape != (2, 10) or not torch.isfinite(logits).all():
+        raise RuntimeError("unexpected classifier output")
+    print(logits.shape)  # [2, 10]
 ```
 
-前向路径为 `[2,3,224,224] → [2,196,192] → [2,197,192] → [2,10]`。加入 CLS 后，四个 Encoder block 都保持 `[2,197,192]`；其中 3 个头各占 `192/3=64` 维，注意力将不同位置的信息混入 CLS，逐 token MLP 则在同一位置变换通道。最终取 `encoded[:,0]` 得到 `[2,192]`，分类头才把它变成 `[2,10]`。因此最后的 10 是类别数，196/197 是空间序列长度，二者不沿同一个轴变化。
+前向路径为 `[2,3,224,224] → [2,196,192] → [2,197,192] → [2,10]`。加入 CLS 后，四个 Encoder block 都保持 `[2,197,192]`；其中 3 个头各占 `192/3=64` 维，注意力将不同位置的信息混入 CLS，逐 token MLP 则在同一位置变换通道。
+
+最终取 `encoded[:,0]` 得到 `[2,192]`，分类头才把它变成 `[2,10]`。因此最后的 10 是类别数，196/197 是空间序列长度，二者不沿同一个轴变化。
 
 示例显式使用 GELU 和 Pre-Norm，并关闭 dropout 便于核对前向计算；训练配方需要另行设置。`eval()` 切换模块行为，`inference_mode()` 关闭推理时的梯度记录，两者职责不同。最后输出的是尚未归一化的类别 logits，不是概率；做单标签分类训练时可直接交给 `CrossEntropyLoss`，不要先做 softmax 再传入该损失。
 
@@ -243,7 +271,7 @@ print(logits.shape)  # [2, 10]
   </figcaption>
 </figure>
 
-## 4. 数据效率与预训练：改变训练信号，不一定改变骨干
+## 4. 数据效率与预训练：改变训练信号，不一定改变骨干 {data-short-id="pretraining"}
 
 ### 4.1 DeiT：让数据效率成为架构之外的设计问题
 
@@ -259,7 +287,9 @@ DeiT（Data-efficient Image Transformers）研究如何在 ImageNet 规模数据
 
 预训练完成后，常把编码器迁移到分类或密集预测任务。预训练目标提供的是学习信号，不自动保证每个下游任务都更好。
 
-沿用 224×224、Patch 16 的 196 个图像 patch，遮挡 75% 后剩下 $196(1-0.75)=49$ 个可见 patch。重型 Encoder 只处理这些可见表示及可选 CLS；轻量 Decoder 再按原空间位置补入 mask token，重建被遮挡 patch 的像素，损失也只在遮挡部分计算。49 描述的是这次预训练的可见 patch 数；常规分类迁移使用完整图像，并通常移除重建 Decoder。[MAE 原论文](https://arxiv.org/html/2111.06377#S3)
+沿用 224×224、Patch 16 的 196 个图像 patch，遮挡 75% 后剩下 $196(1-0.75)=49$ 个可见 patch。
+
+重型 Encoder 只处理这些可见表示及可选 CLS；轻量 Decoder 再按原空间位置补入 mask token，重建被遮挡 patch 的像素，损失也只在遮挡部分计算。49 描述的是这次预训练的可见 patch 数；常规分类迁移使用完整图像，并通常移除重建 Decoder。[MAE 原论文](https://arxiv.org/html/2111.06377#S3)
 
 ### 4.3 DINO / DINOv2：不依赖人工类别标签的视觉表征
 
@@ -326,9 +356,11 @@ Swin 不是唯一控制注意力复杂度的办法。MaxViT 交替使用块内�
 
 [EfficientFormer](https://arxiv.org/abs/2206.01191)、[MobileViT](https://arxiv.org/abs/2110.02178)、[LeViT](https://arxiv.org/abs/2104.01136) 等则重点考虑移动端延迟、内存访问和算子实现。轻量模型选型不能只看参数量或 FLOPs：实际设备上的延迟、批量、量化支持、算子融合和运行时常常更关键。
 
-检索论文时注意 **EfficientViT 是重名家族**：**EfficientViT-M** 用 sandwich block 和 Cascaded Group Attention，重点压低注意力与内存操作的开销；**EfficientViT-L** 用多尺度线性注意力面向高分辨率密集预测。它们来自两篇独立论文，引用或比较时应同时核对副标题、型号后缀和任务定位。[EfficientViT-M 论文](https://arxiv.org/abs/2305.07027)、[EfficientViT-L 论文](https://arxiv.org/abs/2205.14756)
+检索论文时注意 **EfficientViT 是重名家族**：**EfficientViT-M** 用 sandwich block 和 Cascaded Group Attention，重点压低注意力与内存操作的开销；**EfficientViT-L** 用多尺度线性注意力面向高分辨率密集预测。
 
-### 5.5 其他常见骨干：按设计问题认识它们
+它们来自两篇独立论文，引用或比较时应同时核对副标题、型号后缀和任务定位。[EfficientViT-M 论文](https://arxiv.org/abs/2305.07027)、[EfficientViT-L 论文](https://arxiv.org/abs/2205.14756)
+
+### 5.5 其他常见骨干：按设计问题认识它们 {data-short-id="section-5-5"}
 
 | 家族 | 代表想法 | 放在路线图中的位置 |
 |---|---|---|
@@ -344,7 +376,7 @@ Swin 不是唯一控制注意力复杂度的办法。MaxViT 交替使用块内�
 
 名称列表只是地图，不代表这些模型在所有任务上都比前述骨干更优。Vision Mamba、VMamba 与 MambaVision 属于状态空间或混合骨干，不能统称为窗口注意力 Transformer。理论复杂度也不能直接推出设备吞吐量；阅读时先问作者在解决什么瓶颈：局部性、全局交互、层级特征、深层优化、训练数据还是设备延迟。
 
-## 6. 识别任务之外：视觉骨干如何接入下游系统
+## 6. 识别任务之外：视觉骨干如何接入下游系统 {data-short-id="downstream"}
 
 视觉 Transformer 通常作为骨干，不是任务本身。常见组合包括：
 
@@ -391,15 +423,21 @@ SigLIP 改用成对的 sigmoid 二分类目标：每个图文组合判断匹配�
 
 ## 8. 生成模型：DiT 与 SiT 是另一条问题线
 
-分类骨干处理相对固定的输入图像并输出表征或类别。扩散模型则在多个噪声时间步反复运行去噪器：输入包含带噪图像/潜变量、时间条件和可选条件，输出噪声、速度或其他训练目标。二者可以共用 Transformer 构件，但输入分布、条件注入和训练目标不同。文本等条件常通过交叉注意力注入：图像 token 作 Query，条件 token 提供 Key 和 Value；AdaLN（Adaptive Layer Normalization）则用时间步或类别条件生成归一化的缩放、偏移或门控参数。
+分类骨干处理相对固定的输入图像并输出表征或类别。扩散模型则在多个噪声时间步反复运行去噪器：输入包含带噪图像/潜变量、时间条件和可选条件，输出噪声、速度或其他训练目标。二者可以共用 Transformer 构件，但输入分布、条件注入和训练目标不同。
+
+文本等条件常通过交叉注意力注入：图像 token 作 Query，条件 token 提供 Key 和 Value；AdaLN（Adaptive Layer Normalization）则用时间步或类别条件生成归一化的缩放、偏移或门控参数。
 
 ### 8.1 DiT：Transformer 作为扩散去噪器
 
-DiT（Diffusion Transformer）将扩散模型潜空间中的表示切成 patch token，用 Transformer block 取代传统 U-Net 去噪骨干。时间步和类别条件可通过 AdaLN 等调制方式注入；模型规模、深度、宽度与 token 数可系统扩展。原论文在 ImageNet 条件生成中研究模型计算量和生成质量的关系。[DiT 原论文](https://arxiv.org/abs/2212.09748) 这里的潜空间通常由变分自编码器（VAE）编码器把图像压缩而来，去噪后的潜变量再由 VAE 解码成像素图像；因此潜变量 patch 数受图像尺寸、VAE 压缩率和 DiT patch 大小共同影响。
+DiT（Diffusion Transformer）将扩散模型潜空间中的表示切成 patch token，用 Transformer block 取代传统 U-Net 去噪骨干。时间步和类别条件可通过 AdaLN 等调制方式注入；模型规模、深度、宽度与 token 数可系统扩展。
+
+原论文在 ImageNet 条件生成中研究模型计算量和生成质量的关系。[DiT 原论文](https://arxiv.org/abs/2212.09748) 这里的潜空间通常由变分自编码器（VAE）编码器把图像压缩而来，去噪后的潜变量再由 VAE 解码成像素图像；因此潜变量 patch 数受图像尺寸、VAE 压缩率和 DiT patch 大小共同影响。
 
 要点是：**DiT 改的是扩散模型的去噪网络，不是把扩散过程本身换成 Transformer。** 噪声调度、训练目标、采样器与去噪骨干是可以分别设计的组件。DiT 中常见的 patch token 也不应与输入 RGB 图像的 ViT patch 无条件混为一谈：DiT 经常在 VAE 潜空间而非像素空间操作。
 
-原论文的 256×256 图像经 VAE 压成 32×32×4 潜变量，再在这张潜网格上切 Patch 2，序列长度为 $(32/2)^2=256$。每个 token 先读取 $2\times2\times4$ 个潜变量数值，再投影到 Transformer 宽度。512×512 图像对应 64×64×4 潜变量，同一 Patch 2 得到 $(64/2)^2=1,024$ 个 token。**DiT-XL/2 的 /2 指潜变量 patch 边长，不是 RGB 像素块边长。** 这是一次去噪调用的输入长度；完整生成还需累计采样器的多次网络调用。[DiT 第 3 节](https://arxiv.org/html/2212.09748#S3)
+原论文的 256×256 图像经 VAE 压成 32×32×4 潜变量，再在这张潜网格上切 Patch 2，序列长度为 $(32/2)^2=256$。每个 token 先读取 $2\times2\times4$ 个潜变量数值，再投影到 Transformer 宽度。
+
+512×512 图像对应 64×64×4 潜变量，同一 Patch 2 得到 $(64/2)^2=1,024$ 个 token。**DiT-XL/2 的 /2 指潜变量 patch 边长，不是 RGB 像素块边长。** 这是一次去噪调用的输入长度；完整生成还需累计采样器的多次网络调用。[DiT 第 3 节](https://arxiv.org/html/2212.09748#S3)
 
 ### 8.2 SiT：基于 DiT 骨干研究插值与生成动力学
 
@@ -413,7 +451,9 @@ DiT（Diffusion Transformer）将扩散模型潜空间中的表示切成 patch t
 | 读论文时的重点 | Transformer 如何替代 U-Net 承担去噪 | 固定骨干时，改变生成路径与学习/采样选择会带来什么影响 |
 {.table-readable}
 
-原论文在条件 ImageNet 256/512 的比较中控制网络结构、参数量和 GFLOPs，重点隔离建模选择的影响；结果应按该实验设置理解，不能推成 SiT 在所有任务都优于 DiT。Flow Matching（FM）是训练连续正规化流的一类方法：给定噪声到数据的概率路径，模型回归路径对应的速度场，生成时再沿学到的场积分。[Flow Matching 原论文](https://arxiv.org/abs/2210.02747) 该框架可使用扩散型或非扩散型路径；它描述训练动力学，不是固定网络架构。站内 [扩散模型指南](/posts/ai/diffusion-models) 已更细致推导 DDPM、DDIM、CFG 与 DiT 的位置。
+原论文在条件 ImageNet 256/512 的比较中控制网络结构、参数量和 GFLOPs，重点隔离建模选择的影响；结果应按该实验设置理解，不能推成 SiT 在所有任务都优于 DiT。
+
+Flow Matching（FM）是训练连续正规化流的一类方法：给定噪声到数据的概率路径，模型回归路径对应的速度场，生成时再沿学到的场积分。[Flow Matching 原论文](https://arxiv.org/abs/2210.02747) 该框架可使用扩散型或非扩散型路径；它描述训练动力学，不是固定网络架构。站内 [扩散模型指南](/posts/ai/diffusion-models) 已更细致推导 DDPM、DDIM、CFG 与 DiT 的位置。
 
 ### 8.3 U-ViT、PixArt、MMDiT：生成 Transformer 的不同方向
 
@@ -497,9 +537,15 @@ DiT（Diffusion Transformer）将扩散模型潜空间中的表示切成 patch t
 
 这一阶段先画出**一次去噪调用**的输入和输出，再把它放回多步采样循环。用第 8.1 节的数值核对：256×256 图像经 VAE 后是 32×32 潜网格，Patch 2 得到 256 个 token。若把 `/2` 误读成 RGB patch，或把一次网络调用当成整次生成，应先回到潜空间与采样器的边界。
 
+## 图像每边放大两倍，注意力矩阵会大多少？ {#worked-case}
+
+输入从 224 × 224 放大到 448 × 448。固定 16 × 16 的无重叠图块，忽略额外标记，网格就从 14 × 14 变为 28 × 28，图块数从 196 增至 784。
+
+全局自注意力每个头的两两配对数从 38,416 增至 614,656，变为 16 倍。若只在固定的 7 × 7 图块窗口内计算，窗口数从 4 增至 16，配对数只增至 4 倍。这里数的是配对，实际显存还取决于实现是否显式保存分数矩阵。
+
 ## 阅读自测与验收
 
-先完成上面的分阶段练习，再用[第 13 节](#13-自测)逐项核对。入门阶段应能手算 token 和张量形状；进一步要能区分训练目标与任务接口；进入生成后，还需把一次网络调用放回完整采样流程。
+先用下面的速查表核对图像表示、训练目标与生成流程。接着到[第 13 节](#13-自测)逐题检验。
 
 ### 关键结论速查
 
@@ -510,20 +556,97 @@ DiT（Diffusion Transformer）将扩散模型潜空间中的表示切成 patch t
 - **生成 Transformer 属于另一条路线**：DiT 是扩散去噪骨干；SiT 基于可扩展插值 Transformer 研究生成过程。噪声过程、目标、条件注入和采样应分开看。
 - **理论成本不能替代实测**：参数量、FLOPs 和注意力复杂度不能单独预测端到端或移动端延迟。
 
-**通过条件：** 手算图像 token 数，能区分骨干结构、训练目标和下游系统；效率比较附分辨率、硬件及计时边界，不把理论注意力复杂度当作实测延迟。
+**动手验收** 手算图像 token 数，标出每个模型的骨干、训练目标和下游接口。比较速度时固定分辨率与硬件，注明计时是否覆盖预处理及多步采样。
 
 
 ## 13. 自测
 
-1. **224×224 图像使用 Patch 16 时有多少 token？TinyViT 为什么多出一个？** 图像网格为 14×14，共 196 个 patch token；拼接 CLS 后，Encoder 接收 197 个 token。CLS 是可学习向量，不对应额外图像块。
-2. **Patch 边长减半，计算量都会变为 16 倍吗？** 图像 token 数变为 4 倍，全局注意力的位置对约变为 16 倍；固定通道宽度时，逐 token 投影与 MLP 主项约为 4 倍，整层成本要分别相加。
-3. **窗口固定时，Swin 的哪些成本近似随 token 数线性增长？** 表中窗口注意力交互项是 `O(NMD)`，固定 `M`、`D` 后随 `N` 线性增长；完整模型还包括投影、MLP 和各阶段宽度。窗口移位改变交互对象，Patch Merging 才降低分辨率。
-4. **ViT、MAE、分割头可以同时出现在一个系统里吗？** 可以；它们分别描述骨干、预训练目标和下游输出接口。DeiT 的蒸馏、DINOv2 的教师表示对齐与 CLIP 的图文对齐也主要改变学习信号。
-5. **CLIP 的正配对在哪里？SigLIP 改了什么？** 在按配对顺序组织的 `B×B` 相似度矩阵中，对角线是正配对。CLIP 用行列 softmax 的对称交叉熵；SigLIP 用成对 sigmoid 目标，不对整行或整列做 softmax。
-6. **密集任务为什么需要空间特征？CMT 的卷积又做什么？** 检测和分割需要定位对象与边界，任务头必须得到足够的空间细节及尺度信息；CMT 在层级骨干中用卷积补充局部交互，再与注意力结合。分类 CLS 向量不能直接当逐像素输出。
-7. **DiT-XL/2 的 `/2`、时间条件与多步调用各指什么？** `/2` 是潜变量 patch 边长；原版 DiT 每次读取带噪潜变量与时间／类别条件，预测噪声及方差参数；速度预测属于其他生成参数化选择。采样器据此更新潜变量，经过多步后再解码图像。SiT 基于 DiT 骨干研究插值路径与生成动力学，不是另一种分类注意力层。
-8. **U-ViT 的 U 形是否等于空间金字塔？** 不是；原论文以浅层和深层 block 的长跳跃连接融合特征，不依赖 U-Net 式空间下采样与上采样。跨层融合和多尺度特征是不同设计。
-9. **EfficientViT-M 与 EfficientViT-L 可以仅凭名称比快慢吗？** 不可以；前者使用级联分组注意力，后者使用多尺度线性注意力面向高分辨率密集预测。应先对齐任务与输入，再在目标设备上测延迟；参数量和 FLOPs 不能替代内存、算子及运行时的实测。
+### 图块、序列与计算量 {#review-1}
+
+<details class="blog-question">
+<summary>1. 本文的 TinyViT 输入一张 224 × 224 图像，用 16 × 16 的图块。为什么编码器收到 197 个位置？</summary>
+
+每边有 14 个图块，网格共有 196 个图像位置。本文这段最小示例还在序列中拼接一个可学习的 CLS 向量，合计 197 个位置。
+
+[回看最小 ViT 代码](#31-一个最小-vit-分类器的数据流)
+
+</details>
+
+<details class="blog-question">
+<summary>2. Patch 边长减半，计算量都会变为 16 倍吗？</summary>
+
+分辨率固定，图块边长减半，每边的图块数翻倍，图像 token 总量变为四倍。忽略特殊位置时，全局注意力矩阵的元素数变为十六倍。逐位置的线性投影在隐藏维度不变时只随位置数增长。
+
+[回看图块大小的影响](#23-patch-大小为何重要)
+
+</details>
+
+<details class="blog-question">
+<summary>3. 窗口固定时，Swin 的哪些成本近似随 token 数线性增长？</summary>
+
+表中窗口注意力交互项是 `O(NMD)`，固定 `M`、`D` 后随 `N` 线性增长。完整模型还包括投影、MLP 和各阶段宽度。窗口移位改变交互对象，Patch Merging 才降低分辨率。
+
+[回看 Swin 的窗口注意力](#51-swin-transformer窗口注意力与移位窗口)
+
+</details>
+
+### 预训练目标和空间特征 {#review-4}
+
+<details class="blog-question">
+<summary>4. ViT、MAE、分割头可以同时出现在一个系统里吗？</summary>
+
+可以。它们分别描述骨干、预训练目标和下游输出接口。DeiT 的蒸馏、DINOv2 的教师表示对齐与 CLIP 的图文对齐也主要改变学习信号。
+
+[回看 MAE 的预训练目标](#42-beit-与-mae遮住图像再学习恢复)
+
+</details>
+
+<details class="blog-question">
+<summary>5. CLIP 的正配对在哪里？SigLIP 改了什么？</summary>
+
+在按配对顺序组织的 `B×B` 相似度矩阵中，对角线是正配对。CLIP 用行列 softmax 的对称交叉熵。SigLIP 用成对 sigmoid 目标，不对整行或整列做 softmax。
+
+[回看图文配对和对比目标](#7-clipsiglip-与视觉语言模型中的-vit)
+
+</details>
+
+<details class="blog-question">
+<summary>6. 密集任务为什么需要空间特征？CMT 的卷积又做什么？</summary>
+
+检测和分割需要定位对象与边界，任务头必须得到足够的空间细节及尺度信息。CMT 在层级骨干中用卷积补充局部交互，再与注意力结合。分类 CLS 向量不能直接当逐像素输出。
+
+[回看 CMT 的局部建模](#53-cmtcvtcoatnet卷积与-transformer-的融合路线)
+
+</details>
+
+### 生成过程与速度对照 {#review-7}
+
+<details class="blog-question">
+<summary>7. DiT-XL/2 的 /2、时间条件与多步调用各指什么？</summary>
+
+`/2` 是潜变量 patch 边长。原版 DiT 每次读取带噪潜变量与时间／类别条件，预测噪声及方差参数。速度预测属于其他生成参数化选择。采样器据此更新潜变量，经过多步后再解码图像。SiT 基于 DiT 骨干研究插值路径与生成动力学，不是另一种分类注意力层。
+
+[回看 DiT 的输入和条件](#81-dittransformer-作为扩散去噪器)
+
+</details>
+
+<details class="blog-question">
+<summary>8. U-ViT 的 U 形是否等于空间金字塔？</summary>
+
+不是。原论文以浅层和深层 block 的长跳跃连接融合特征，不依赖 U-Net 式空间下采样与上采样。跨层融合和多尺度特征是不同设计。
+
+[回看 U-ViT 的跳跃连接](#83-u-vitpixartmmdit生成-transformer-的不同方向)
+
+</details>
+
+<details class="blog-question">
+<summary>9. EfficientViT-M 与 EfficientViT-L 可以仅凭名称比快慢吗？</summary>
+
+不可以。前者使用级联分组注意力，后者使用多尺度线性注意力面向高分辨率密集预测。应先对齐任务与输入，再在目标设备上测延迟。参数量和 FLOPs 不能替代内存、算子及运行时的实测。
+
+[回看两种 EfficientViT](#section-5-5)
+
+</details>
 
 ## 参考论文与官方资料
 

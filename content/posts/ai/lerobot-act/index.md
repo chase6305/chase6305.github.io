@@ -1,7 +1,7 @@
 ---
 title: "LeRobot 与 ACT 详解：从机器人示教数据到动作分块、训练与部署"
 date: 2026-09-16
-lastmod: 2026-11-13
+lastmod: 2026-12-27
 draft: false
 tags: ["LeRobot", "ACT", "Imitation Learning", "Transformer", "Embodied AI"]
 categories: ["人工智能", "机器人"]
@@ -14,12 +14,16 @@ toc: true
 images: ["assets/lerobot-workflow.png"]
 imageZoom: true
 reading_prerequisites: "PyTorch 张量、Transformer 基础与机器人关节控制"
-reading_focus: "沿观测、动作标签、预测动作块和实际执行四条时间线理解 ACT，再核对数据与部署接口。"
+reading_focus: "按执行时刻对齐多个动作块，核对时间权重偏向较早还是较新的预测。"
 related_posts:
   - "/posts/ai/transformer-attention"
   - "/posts/ai/real-time-chunking"
   - "/posts/ai/vla-world-model-data"
 ---
+
+你录下十次机械臂把零件放进盒子的过程。谁把图像和关节读数组成训练样本？又是谁从这些样本里学会接下来的几步该怎么走？
+
+<!-- reading-guide -->
 
 **LeRobot 是连接机器人硬件、数据集、学习算法与执行流程的开源工具链；ACT 是可以在这套工具链中训练和运行的一种模仿学习策略。** 前者解决实验怎样组织和复用，后者学习“看到当前场景以后，接下来应该怎样运动”。
 
@@ -71,9 +75,13 @@ ACT 是行为克隆的一种具体实现，不要求先设计奖励函数。ALOH
 
 机器人接口统一连接、读取观测和发送动作等操作，把策略与串口通信分开；它不统一关节顺序、单位或控制方式。例如，`observation.state` 可以是**测得的位置**，`action` 则是遥操作器给出的**目标位置**。有跟踪误差时两者本来就不同；复制状态作标签，会让策略倾向于保持原位。[Robot 接口源码](https://github.com/huggingface/lerobot/blob/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot/robots/robot.py)
 
-还要区分**记录的目标与实际发送的目标**。本文版本的 `lerobot-record` 将遥操作动作经过 `teleop_action_processor` 后赋给 `action_values`，用它构造数据集的 `action`；发送路径还会经过 `robot_action_processor` 和 `robot.send_action()`。后者返回的 `_sent_action` 没有用于替换标签，因此不能笼统地说数据集始终记录了限幅后的指令。[采集循环实现](https://github.com/huggingface/lerobot/blob/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot/scripts/lerobot_record.py)
+还要区分**记录的目标与实际发送的目标**。本文版本的 `lerobot-record` 将遥操作动作经过 `teleop_action_processor` 后赋给 `action_values`，用它构造数据集的 `action`；发送路径还会经过 `robot_action_processor` 和 `robot.send_action()`。
 
-例如，假设某关节当前位置为 10°、遥操作目标为 30°，且设置了 `max_relative_target=5.0`，SO follower 会把发送目标限制到 15°；在默认恒等处理器下，这一帧的动作标签仍是 30°。15° 也是下发目标，不保证电机当场到达；真实位置需通过后续观测读取。此例仅说明数据流，后文命令没有开启该限幅选项。排查标签与运动不一致时，应同时核对处理器、限幅配置及机器人反馈，而非立即改写标签。[SO follower 发送实现](https://github.com/huggingface/lerobot/blob/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot/robots/so_follower/so_follower.py)
+后者返回的 `_sent_action` 没有用于替换标签，因此不能笼统地说数据集始终记录了限幅后的指令。[采集循环实现](https://github.com/huggingface/lerobot/blob/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot/scripts/lerobot_record.py)
+
+例如，假设某关节当前位置为 10°、遥操作目标为 30°，且设置了 `max_relative_target=5.0`，SO follower 会把发送目标限制到 15°；在默认恒等处理器下，这一帧的动作标签仍是 30°。
+
+15° 也是下发目标，不保证电机当场到达；真实位置需通过后续观测读取。此例仅说明数据流，后文命令没有开启该限幅选项。排查标签与运动不一致时，应同时核对处理器、限幅配置及机器人反馈，而非立即改写标签。[SO follower 发送实现](https://github.com/huggingface/lerobot/blob/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot/robots/so_follower/so_follower.py)
 
 <figure class="article-figure" id="fig-recorded-action">
   {{< post-image src="assets/act-recorded-vs-sent.png" alt="恒等处理器下，30 度遥操作目标分为两路：数据集记录 30 度；发送路径以当前位置 10 度和相对限幅 5 度得到 15 度目标，实际位置由机器人后续反馈读取" >}}
@@ -135,6 +143,7 @@ $$
 | 观测准备 → 策略 | 特征名称、批次维、保存的统计量 | 多加一个 batch 维度或使用另一套均值 |
 | 策略 → 后处理 | 输出是否已归一化、动作顺序 | 把归一化输出直接交给硬件 |
 | 后处理 → 机器人 | 单位、绝对值／增量、夹爪范围 | 形状相同但物理含义不同 |
+{.table-readable}
 
 ## 3. LeRobotDataset：模型实际读到了什么
 
@@ -222,7 +231,7 @@ $$
 
 逐步 BC 在执行中稍有偏差，就可能看到示教里没有出现过的状态，随后继续偏离，形成误差累积。动作分块让模型在同一次预测中学习“靠近、闭合夹爪、抬起”等局部运动之间的关联。原论文用它缩短有效决策跨度，但这不意味着分布偏移消失，也不保证开环执行任意长的一段都可靠。[ACT 论文](https://arxiv.org/abs/2304.13705)
 
-### 4.2 预测长度和执行长度是两个参数
+### 4.2 预测长度和执行长度是两个参数 {data-short-id="section-4-2"}
 
 定义：
 
@@ -304,6 +313,7 @@ Decoder 为动作块的 `K` 个时间位置分别设置可学习的位置向量�
 | CVAE Encoder | 当前状态、真实动作块、padding mask | 推断潜变量分布 | 否 |
 | 策略 Transformer Encoder | 图像特征、状态、潜变量 | 融合当前条件 | 是 |
 | 策略 Transformer Decoder | Encoder 特征、时间位置查询 | 输出动作块 | 是 |
+{.table-readable}
 
 这里有两层命名：从 CVAE 看，后两行合起来是它的**解码器**；从 Transformer 看，这个解码器内部又有 Encoder 和 Decoder。源码的 `vae_encoder`、`encoder`、`decoder` 分别对应表中三行。[ACT 网络实现](https://github.com/huggingface/lerobot/blob/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot/policies/act/modeling_act.py)
 
@@ -391,7 +401,9 @@ $$
 
 上面的 batch 指一次策略前向收到的张量；不能据此推断多卡和多个 micro-batch 合起来也恰好按全部有效动作元素等权。若两张卡分别得到“4 个误差为 1 的有效元素”和“1 个误差为 3 的有效元素”，本地先求均值、再平均两卡梯度，对应的是 `(1+3)/2=2`；全局有效元素均值则是 `7/5=1.4`。两者优化的加权目标不同。
 
-在默认 DDP 平均梯度的前提下，若希望一个完整累积窗口中的 L1 按有效动作元素平均，而 KL 仍按示例平均，应分别汇总分母。设 $S^{\mathrm{L1}}_{rj}$ 是某 Rank、某 micro-batch 的有效 L1 总和，$S^{\mathrm{KL}}_{rj}$ 是逐示例 KL 总和；全局有效动作元素数为 $N_a$，全局示例数为 $N_b$，数据并行度为 $R$。该 micro-batch 反向使用的目标应为：
+在默认 DDP 平均梯度的前提下，若希望一个完整累积窗口中的 L1 按有效动作元素平均，而 KL 仍按示例平均，应分别汇总分母。
+
+设 $S^{\mathrm{L1}}_{rj}$ 是某 Rank、某 micro-batch 的有效 L1 总和，$S^{\mathrm{KL}}_{rj}$ 是逐示例 KL 总和；全局有效动作元素数为 $N_a$，全局示例数为 $N_b$，数据并行度为 $R$。该 micro-batch 反向使用的目标应为：
 
 $$
 \frac{R S^{\mathrm{L1}}_{rj}}{N_a}
@@ -432,10 +444,13 @@ $$
 | `policy.train()` 下的训练前向 | 从示教后验采样 | 有效动作 L1 + 加权 KL |
 | `policy.eval()` 下的验证前向 | 全零 | 有效动作 L1 |
 | `select_action()` 在线执行 | 全零 | 返回动作，不计算监督损失 |
+{.table-readable}
 
 因此，训练总 loss 高于验证 loss 不一定意味着模型异常；两者的目标组成、潜变量来源和 dropout 状态都不同。应分别记录训练 L1、训练 KL，以及 `z=0` 时的验证 L1，最终再看闭环任务结果。[验证循环源码](https://github.com/huggingface/lerobot/blob/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot/scripts/lerobot_train.py)
 
-`torch.no_grad()` 或 `torch.inference_mode()` 只控制梯度记录，不能代替 `policy.eval()`。自写脚本直接调用 `policy(batch)` 计算验证损失时，需要同时设置评估模式和禁用梯度；否则可能仍然走训练后验分支。本文版本的 `select_action()` 与 `predict_action_chunk()` 内部会调用 `self.eval()`，但不要把这一行为误套到普通前向调用上。[推理入口实现](https://github.com/huggingface/lerobot/blob/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot/policies/act/modeling_act.py)
+`torch.no_grad()` 或 `torch.inference_mode()` 只控制梯度记录，不能代替 `policy.eval()`。自写脚本直接调用 `policy(batch)` 计算验证损失时，需要同时设置评估模式和禁用梯度；否则可能仍然走训练后验分支。
+
+本文版本的 `select_action()` 与 `predict_action_chunk()` 内部会调用 `self.eval()`，但不要把这一行为误套到普通前向调用上。[推理入口实现](https://github.com/huggingface/lerobot/blob/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot/policies/act/modeling_act.py)
 
 ## 7. 推理：动作队列与 Temporal Ensembling
 
@@ -460,7 +475,7 @@ $$
 
 因此，“每个控制周期调用一次 `select_action()`”不等于“每个周期都运行了一次网络”。控制循环仍可逐周期读取相机与机器人状态，队列未耗尽时返回的动作则仍来自此前的预测。切换到一个新的独立 episode 时要调用 `policy.reset()`，否则上一条轨迹的队列可能残留。
 
-### 7.2 时间集成融合的是同一时刻的多个预测
+### 7.2 时间集成融合的是同一时刻的多个预测 {data-short-id="section-7-2"}
 
 启用 Temporal Ensembling 后，每步重新预测整个动作块。不同起始时刻的动作块会对当前时刻给出多个预测：
 
@@ -772,7 +787,9 @@ lerobot-train \
 
 **试跑与正式训练要使用不同的输出目录。** 本文版本在非恢复模式下发现输出目录已存在，会直接报错；不必提前创建该目录，也不要为了重试删除需要保留的实验。重复试跑时换一个新的目录名；只有接续同一个中断实验时才使用[第 9.6 节的恢复方式](#resume-training)。
 
-默认启用 checkpoint 保存，除每隔 `save_freq=20000` 步保存外，最后一步也会保存，因此正常完成 100 步试跑可以检查保存链路。检查试跑目录下 `checkpoints/last/pretrained_model` 和 `checkpoints/last/training_state` 是否生成，并确认 loss 为有限值；这只能验证流程跑通，不能证明策略已学会任务。[保存触发逻辑](https://github.com/huggingface/lerobot/blob/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot/scripts/lerobot_train.py)
+默认启用 checkpoint 保存，除每隔 `save_freq=20000` 步保存外，最后一步也会保存，因此正常完成 100 步试跑可以检查保存链路。
+
+检查试跑目录下 `checkpoints/last/pretrained_model` 和 `checkpoints/last/training_state` 是否生成，并确认 loss 为有限值；这只能验证流程跑通，不能证明策略已学会任务。[保存触发逻辑](https://github.com/huggingface/lerobot/blob/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot/scripts/lerobot_train.py)
 
 训练时长取决于相机数量、分辨率、batch、设备与解码吞吐，不能直接套用某个教程里的小时数。
 
@@ -866,6 +883,7 @@ lerobot-train \
 | 执行质量 | 夹爪时机、动作跳变、接触失败阶段 | 定位失败机制 |
 | 实时性能 | 推理与控制周期的中位数、P95、超期次数 | 检查是否赶得上动作时钟 |
 | 可复现信息 | 代码提交、数据 revision、checkpoint、标定与相机配置 | 支持对比和复盘 |
+{.table-readable}
 
 若只有 10 次评估，8 次成功应写作 `8/10`，不能仅用“80%”掩盖样本量。原 ACT 项目展示了特定硬件、任务与数据条件下的精细操作结果，它们不是换一套设备或任务后的成功率承诺。[原项目实验背景](https://tonyzhaozh.github.io/aloha/)
 
@@ -880,7 +898,9 @@ lerobot-train \
 | C | `M=1`，不集成 | 每步重预测但不融合时，表现如何？ |
 | D | `M=1`，开启时间集成 | 相同重预测频率下，融合是否改善平滑性与成功率？ |
 
-保持 `K`、权重、相机和任务分布一致，先比较执行行为；按[第 8.1 节](#checkpoint-config)为每组配置重新构造策略，并在各 episode 开始前重置状态。B 与 C 用来观察执行前缀缩短的影响，C 与 D 才能较公平地比较时间集成本身。若直接比较 B 与 D，就同时改变了重预测频率和融合方式，无法把收益全部归因于集成。C 比 B 更慢时，应确认是推理调用更频繁，还是数据处理和通信拖慢了周期。只有端到端周期满足要求，模型前向耗时的优化才有实际意义。
+保持 `K`、权重、相机和任务分布一致，先比较执行行为；按[第 8.1 节](#checkpoint-config)为每组配置重新构造策略，并在各 episode 开始前重置状态。B 与 C 用来观察执行前缀缩短的影响，C 与 D 才能较公平地比较时间集成本身。
+
+若直接比较 B 与 D，就同时改变了重预测频率和融合方式，无法把收益全部归因于集成。C 比 B 更慢时，应确认是推理调用更频繁，还是数据处理和通信拖慢了周期。只有端到端周期满足要求，模型前向耗时的优化才有实际意义。
 
 之后再分别实验数据覆盖、`K` 或 `kl_weight` 等训练因素。这样能区分“模型没有学会”和“执行方式没有用好模型”，也能减少无目的地反复训练。
 
@@ -949,21 +969,73 @@ ACT 的能力边界也很清楚：当前实现只有一个观测时间步；没�
 | 5 | [lerobot_train.py](https://github.com/huggingface/lerobot/blob/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot/scripts/lerobot_train.py) | 数据、策略、优化器与 checkpoint 怎样连接？ |
 | 6 | [lerobot_rollout.py](https://github.com/huggingface/lerobot/blob/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot/scripts/lerobot_rollout.py) | 模型与机器人怎样进入实际控制循环？ |
 
-在 `modeling_act.py` 内，可以再沿 `ACTPolicy.forward → ACT.forward → ACTPolicy.select_action → ACTTemporalEnsembler.update` 阅读。特别留意 `self.training`、`action_is_pad`、`_action_queue` 和 `temporal_ensemble_coeff`，它们决定了训练与部署之间最关键的差别。[固定版本源码目录](https://github.com/huggingface/lerobot/tree/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot)
+在 `modeling_act.py` 内，可以再沿 `ACTPolicy.forward → ACT.forward → ACTPolicy.select_action → ACTTemporalEnsembler.update` 阅读。
+
+特别留意 `self.training`、`action_is_pad`、`_action_queue` 和 `temporal_ensemble_coeff`，它们决定了训练与部署之间最关键的差别。[固定版本源码目录](https://github.com/huggingface/lerobot/tree/89236ea0f4f81a81ca566081e20dd1ff5f823cbe/src/lerobot)
+
+## 同一个执行时刻，三个动作块各取哪一列？ {#worked-case}
+
+设每次预测连续四步，第一列对应观测当步。要执行第 6 步，来自第 4、5、6 步的三个动作块分别应取第 3、2、1 列。若把三个块都取第一列，混在一起的就是三个不同时刻的目标。
+
+假设对齐后的三个标量依次为 10、13、16，按从旧到新的权重 4、2、1 做归一化，结果为 82 / 7，约 11.71。反转权重得到约 14.29。先用三个不同数值查清方向，再把权重替换成实际的指数系数。
 
 ## 阅读自测与验收
 
-先独立作答或操作，再核对本节答案；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 设 K 为 100、M 为 20，每次调用模型会生成几步，队列又会消费几步？</summary>
 
-1. **`K=100`、`M=20` 分别改变什么？** 前者决定预测与监督窗口，后者决定队列模式每次重预测前执行的步数。
-2. **CVAE 训练看到了未来动作，推理为什么不需要？** 真实动作参与训练后验与重建监督；标准推理去掉后验编码器并使用 `z=0`。
-3. **时间集成在平均哪些动作？** 不同观测时刻生成、但指向同一执行时刻的动作预测。
-4. **正的时间集成系数偏重哪一端？** 在本文核对的实现中，偏重较早生成的预测。
-5. **为什么不能只保存权重？** 模型还依赖输入输出配置、归一化统计量、Processor 与硬件语义。
-6. **什么时候可以说实验链路已跑通？** 数据窗口正确、训练产物可重载、在线动作语义一致，并在约定的初始条件和成功标准下完成了实际评估。
+模型预测 100 步，训练监督窗口也随 K 设置。队列模式取前 20 步执行，再用新观测预测。若控制器每秒消费 50 个动作，20 步覆盖 0.4 秒，100 步则覆盖 2 秒。
 
-**通过条件：** 用同一执行时刻的多次预测核对时间集成方向；K/M、输入输出配置与归一化可重载，独立任务评估使用完整链路而非只看训练 loss。
+[回看预测长度与执行长度](#section-4-2)
 
+</details>
+
+<details class="blog-question">
+<summary>2. CVAE 训练看到了未来动作，推理为什么不需要？</summary>
+
+真实动作参与训练后验与重建监督。标准推理去掉后验编码器并使用 `z=0`。
+
+[回看 CVAE 训练后验](#61-后验与重参数化)
+
+</details>
+
+<details class="blog-question">
+<summary>3. 第 8 拍的动作可以用哪些预测做时间集成？</summary>
+
+先把预测换算到执行时间。例如从第 5 拍和第 7 拍起算、首项索引为零的两条预测，应分别取索引 3 和 1。它们都指向第 8 拍，才可以加权平均。
+
+[回看指向同一执行时刻的预测](#section-7-2)
+
+</details>
+
+<details class="blog-question">
+<summary>4. 正的时间集成系数偏重哪一端？</summary>
+
+本文核对的实现更偏重较早生成的预测。把较早的动作设为 0、较晚的动作设为 1，正系数下加权值应小于 0.5。系数设为零时得到 0.5。
+
+[回看时间集成的数值例子](#73-一个可运行的数值例子)
+
+</details>
+
+<details class="blog-question">
+<summary>5. 为什么不能只保存权重？</summary>
+
+模型还依赖输入输出配置、归一化统计量、Processor 与硬件语义。
+
+[回看模型和处理器的加载](#deploy-act)
+
+</details>
+
+<details class="blog-question">
+<summary>6. 什么时候可以说实验链路已跑通？</summary>
+
+数据窗口正确、训练产物可重载、在线动作语义一致，并在约定的初始条件和成功标准下完成了实际评估。
+
+[回看任务评估的初始条件](#evaluation)
+
+</details>
+
+**动手验收** 用两组相邻预测复算同一执行时刻的动作，检查权重方向。重新加载权重、处理器和归一化参数，核对 K 与 M，再用事先定义的初始条件和成功标准评估。
 
 ## 参考资料
 

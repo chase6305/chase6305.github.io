@@ -1,18 +1,71 @@
 <div class="blog-topic-index" lang="zh-CN">
-  <nav class="blog-topic-index__jump" aria-label="跳转到专题">
-    {{ range hugo.Data.blog_topics }}<a href="#{{ .id }}">{{ .title }}</a>{{ end }}
+  <nav id="topics" class="blog-topic-index__jump" aria-label="跳转到专题">
+    {{ range hugo.Data.blog_topics }}
+      {{ $entries := partialCached "blog/topic-entries.html" . .id }}
+      <a href="#{{ .id }}">{{ .title }} <span>{{ len $entries }} 篇</span></a>
+    {{ end }}
   </nav>
+  {{- with .Inner }}
+    <div class="blog-topic-index__guide">{{ $.Page.RenderString (dict "display" "block") . }}</div>
+  {{- end }}
   {{- range hugo.Data.blog_topics -}}
+    {{- $topic := . -}}
+    {{- $entries := partialCached "blog/topic-entries.html" . .id -}}
     <section id="{{ .id }}">
       <h2>{{ .title }}</h2>
       <p>{{ .description }}</p>
-      <ol>
-        {{- range .posts -}}
-          {{- with site.GetPage . -}}
-            <li><a href="{{ .RelPermalink }}">{{ .Title }}</a>{{ if .Draft }} <small>草稿预览</small>{{ end }}</li>
+      {{- if gt (len .stages) 2 }}
+        <ul class="blog-topic-index__steps">
+          {{- range .stages }}
+            {{- if where $entries "stage.id" .id }}
+              <li><a href="#{{ $topic.id }}-{{ .id }}">{{ .title }}</a></li>
+            {{- end }}
           {{- end -}}
-        {{- end -}}
-      </ol>
+        </ul>
+      {{- end }}
+      {{- range .stages }}
+        {{- $stage := . -}}
+        {{- with where $entries "stage.id" .id }}
+          <div class="blog-path-stage">
+            <h3 id="{{ $topic.id }}-{{ $stage.id }}">{{ $stage.title }}</h3>
+            <p>{{ $stage.goal }}</p>
+            <ol start="{{ (index . 0).position }}">
+              {{- range . }}
+                <li><a href="{{ .page.RelPermalink }}">{{ .page.Title }}</a>
+                  <small>{{ if .page.Draft }}草稿预览 · {{ end }}约 {{ .page.ReadingTime }} 分钟</small>
+                </li>
+              {{- end }}
+            </ol>
+            {{- range . }}
+              {{- $page := .page -}}
+              {{- if not $page.Draft }}
+                {{- with partial "blog/case-title.html" $page }}
+                  <p class="blog-path-stage__case">先试一题 <a href="{{ $page.RelPermalink }}#worked-case">{{ . }}</a></p>
+                  {{- break }}
+                {{- end }}
+              {{- end }}
+            {{- end }}
+            {{- $labs := slice -}}
+            {{- range . -}}
+              {{- $experiments := partialCached "blog/experiments.html" .page .page.RelPermalink -}}
+              {{- range $experiments.links -}}
+                {{- $labs = $labs | append . -}}
+              {{- end -}}
+            {{- end -}}
+            {{- with $labs }}
+              <div class="blog-path-stage__labs">
+                <span>动手实验</span>
+                <div>
+                  {{- range . }}
+                    <a href="{{ .url }}">{{ .question }}</a>
+                  {{- end }}
+                </div>
+              </div>
+            {{- end }}
+          </div>
+        {{- end }}
+      {{- end }}
+      <p class="blog-topic-index__back"><a href="#topics">返回专题目录 ↑</a></p>
     </section>
   {{- end -}}
 </div>

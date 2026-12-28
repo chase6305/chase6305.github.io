@@ -1,7 +1,7 @@
 ---
-title: Linux固定串口设备别名方法
+title: "用 udev 为 Linux 串口设备设置稳定别名"
 date: 2025-03-07
-lastmod: 2026-11-09
+lastmod: 2026-12-15
 draft: false
 tags: ["Linux", "udev", "Serial Communication"]
 categories: ["系统与工具"]
@@ -14,30 +14,31 @@ comments: false
 description: "通过 udev 属性创建稳定串口别名，区分适配器序列号、USB 接口与物理端口，说明匹配层级、权限和插拔验收。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "Linux 设备节点与用户组"
-reading_focus: "先检查已有 by-id 路径，规则中的序列号必须来自自己的设备。"
+reading_focus: "对照设备序列号和 by-id 路径，验证换插口后设备名是否稳定。"
 related_posts:
   - "/posts/dialout/dh"
   - "/posts/process/pid"
 ---
 
+昨天的左侧采集器在 `/dev/ttyUSB0`，今天却出现在 `/dev/ttyUSB1`。要想重连后仍然读到左侧数据，先说清楚“左侧”指哪台设备，还是机架上的哪个插口。这个选择决定了规则里应匹配的属性。
 
-在使用串口设备时，有时需要为设备分配固定的别名，以便更方便地进行访问和管理。本文将介绍如何在 Ubuntu 系统上通过创建 udev 规则来实现这一目标。
+<!-- reading-guide -->
 
 ## 1. 检查当前用户是否在 `dialout` 组中
 
-串口设备通常属于 `dialout` 组，确保当前用户在该组中。
+先查看当前会话已有的用户组，并对照[设备节点权限](#2-检查设备权限)。
 
 ```sh
 groups
 ```
 
-如果输出中没有 `dialout`，则需要将当前用户添加到 `dialout` 组：
+如果设备实际归 `dialout` 组、当前用户没有所需权限，且管理员确认允许访问这个组的设备，可由管理员执行以下操作。示例中的 `$USER` 应指向获授权的用户名。
 
 ```sh
 sudo usermod -aG dialout "$USER"
 ```
 
-然后，重新登录或重启系统以使更改生效。
+重新登录后运行 `id` 检查新会话的组列表。已有终端和已启动的应用可能还持有旧的组信息。
 
 ## 2. 检查设备权限
 
@@ -50,10 +51,10 @@ ls -l /dev/ttyUSB0
 输出类似于：
 
 ```text
-crw-rw---- 1 root dialout 188, 1 日期 时间 /dev/ttyUSB0
+crw-rw---- 1 root dialout 188, 0 日期 时间 /dev/ttyUSB0
 ```
 
-确保设备的组是 `dialout`，并且组成员有读写权限。
+本例中设备属于 `dialout` 组，组成员有读写权限。其他系统请以实际节点的权限和本机授权方式为准。
 
 ## 3. 使用最小权限
 
@@ -107,7 +108,7 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", ATTRS{seria
 
 示例序列号必须替换为实际设备值。多个 `ATTRS` 匹配需要来自同一个父设备节点；不要把 attribute-walk 中不同父层的属性任意拼接。若适配器没有唯一序列号，考虑按物理端口路径绑定，并明确换 USB 口会改变身份。先查看 `/dev/serial/by-id/` 与 `/dev/serial/by-path/`，已有稳定路径时可能无需自定义规则。
 
-这将创建符号链接 `/dev/ttyLeftGripper`和 `/dev/ttyRightGripper`，指向你的设备。
+规则正确匹配后，预期出现 `/dev/ttyLeftGripper` 和 `/dev/ttyRightGripper` 两个符号链接。
 
 ### 7.1 一台多口适配器，可能共享同一个序列号 {#multi-interface-serial}
 
@@ -127,6 +128,7 @@ udevadm info --query=property --name=/dev/ttyUSB1
 | `ID_SERIAL_SHORT` | 同一个序列号 | 同一个序列号 | 整台 USB 适配器 |
 | `ID_USB_INTERFACE_NUM` | `00` | `01` | 适配器内部接口 |
 | `ID_PATH` | 对应接口的拓扑路径 | 另一接口的拓扑路径 | 主机端口与接口位置 |
+{.table-readable}
 
 如果实际属性确认能这样区分，可使用下面的 `.rules` 内容。这里的 `0403/6010` 只是示例 VID/PID，序列号占位符必须替换，接口号也须按实测填写：
 
@@ -191,20 +193,80 @@ USB 串口别名最终识别的是适配器及端口，**不会自动证明线�
 本文的规则用于说明匹配方法，具体设备仍需完成上述插拔和身份验收。
 
 
+## 两台同型号设备互换 USB 口后，名字应跟谁走？ {#worked-case}
+
+假设左、右两个采集器的型号相同，序列号分别为 A 和 B。先记录当前符号链接的目标及目标设备的序列号，再在停用采集后互换接口复查。系统分配的串口编号可能变化。
+
+若名称代表某台采集器，原来指向 A 的链接应继续指向 A。若名称代表工位插口，链接应跟随插口，此时读到 B 反而正确。先写下这条验收规则，才能决定按设备身份还是按物理路径匹配。
+
+### 用三份快照拆开两个变化 {#role-snapshots}
+
+先假定适配器都只有一个接口。P1、P2 是主机上的插口，表中的 0 和 1 是 `ttyUSB` 后面的数字。
+
+| 快照 | P1 上的序列号与节点 | P2 上的序列号与节点 | 找 A | 找 P1 |
+| --- | --- | --- | --- | --- |
+| ① 初次连接 | A，0 | B，1 | 0 | 0 |
+| ② 只改变枚举顺序 | A，1 | B，0 | 1 | 1 |
+| ③ 在②的基础上交换插口 | B，0 | A，1 | 1 | 0 |
+{.table-readable}
+
+① 到 ② 检查是否误用了节点编号。② 到 ③ 才能检验规则跟着序列号还是插口。只拿第一行做验收，三种写法都可能通过。
+
+可用 [离线别名练习](serial_roles.py) 重放三张表。下列代码只读内存中的属性，最后插入两条共享序列号、接口号不同的记录。若一条规则匹配零个或多个节点，程序会拒绝选择，保留调查线索。
+
+```python
+def resolve(rows, **wanted):
+    if not wanted or any(not value for value in wanted.values()):
+        raise ValueError("empty identity")
+    hits = [row["node"] for row in rows
+            if all(row.get(key) == value for key, value in wanted.items())]
+    if len(hits) != 1:
+        raise ValueError(f"expected one port, got {hits}")
+    return hits[0]
+
+
+def snapshot(first, second):
+    return [dict(path=path, serial=serial, node=node)
+            for path, (serial, node) in zip(("P1", "P2"), (first, second))]
+
+
+for rows in (snapshot(("A", 0), ("B", 1)),
+             snapshot(("A", 1), ("B", 0)),
+             snapshot(("B", 0), ("A", 1))):
+    print("A", resolve(rows, serial="A"), "P1", resolve(rows, path="P1"))
+
+ports = [dict(serial="D", interface="00", node=0),
+         dict(serial="D", interface="01", node=1)]
+for rule in (dict(serial="D"), dict(serial="E")):
+    try:
+        resolve(ports, **rule)
+    except ValueError as error:
+        print(error)
+    else:
+        raise AssertionError("ambiguous or absent port accepted")
+print("D/01", resolve(ports, serial="D", interface="01"))
+```
+
+最后一行应得到 `D/01 1`。这里故意把接口号保留为字符串 `"01"`。这段练习展示属性选择的结果，不会执行 udev 规则，也没有检查操作系统中已有的链接。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 两台同型号适配器都命中了同一个别名。改用序列号后还有什么情况需要继续区分？</summary>
 
-1. 两台同型号设备交换 USB 接口后，检查别名是否仍对应原序列号；若规则只匹配 vendor/product，可能命中多个设备。
-2. 以真实运行服务的用户检查权限和用户组，并在重新登录后验证；root 能访问不代表应用用户能访问。
+供应商与产品编号只能区分型号。若两台设备各有稳定且唯一的序列号，可分别匹配。若同一台适配器的多个串口共享序列号，还需要接口号等信息区分，检查每条规则究竟命中了几个节点。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 规则应使用能区分设备的稳定属性，如唯一序列号。交换 USB 端口后别名仍指向原设备；只匹配 vendor/product 会让同型号设备同时命中，不能建立一一映射。
-
-2. 用实际运行应用或服务的用户检查设备节点权限与组成员资格。新增组通常需要重新登录或重启对应服务会话；root 能打开设备不代表服务用户具有同样权限。
+[回看多口适配器的区分方法](#multi-interface-serial)
 
 </details>
 
-**通过条件：** 交换端口及重新登录后别名与权限均正确；两台设备不会争用同一别名，服务用户能打开目标节点。
+<details class="blog-question">
+<summary>2. 管理员能打开串口，应用却报权限不足。给登录用户加了组，为什么服务仍可能失败？</summary>
+
+先确认服务实际以谁的身份运行，再查目标节点的属组和权限。已有进程还可能沿用旧的组列表。核对新会话中实际生效的组，不能用管理员的测试结果替代服务账户的结果。
+
+[回看设备节点与访问权限](#2-检查设备权限)
+
+</details>
+
+**动手验收** 在交换 USB 端口前后分别对照别名、节点、序列号与接口号。再由实际运行身份验证访问权限，确保两个设备不会竞争一个别名。

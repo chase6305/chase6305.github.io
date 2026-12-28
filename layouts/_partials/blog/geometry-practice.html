@@ -1,0 +1,71 @@
+{{- /* Reuse the article controls and arithmetic. Keep this downloadable
+  document independent of the site shell, network, clipboard and storage. */ -}}
+{{- $lessons := slice
+  (dict "key" "camera" "label" "相机反投影" "template" "lento-camera"
+    "question" "半个像素，落点相差多远？"
+    "task" "保留第 306 列、第 231 行和 600 毫米深度。先用整数索引记录 A，再勾选半像素记录 B。两个坐标会一起增大吗？"
+    "answer" "x 从 460.0 增到 460.6 毫米，y 从 130.0 减到 129.4 毫米。每轴相差 0.6 毫米，平面距离约 0.85 毫米。把深度减半再做一次，两轴差值也会减半。")
+  (dict "key" "grid" "label" "三维 A*" "template" "path-lab" "type" "cube"
+    "question" "还有空格，为什么走不出去？"
+    "task" "选择 26 邻接。只勾选 100、010，记录 A。再勾选 001，记录 B。先看起点周围的三个面，再看通往终点的直线。"
+    "answer" "第一次可先走到 001，再沿上层面对角线到 111，共 12.07 厘米。第二次三个轴向出口都被封住，对角移动也会碰到占用格，第一步就走不通。")
+  (dict "key" "shortcut" "label" "路径简化" "template" "path-lab" "type" "disk"
+    "question" "再多一厘米，折点还能删吗？"
+    "task" "选 9 厘米记作 A，选 10 厘米记作 B。先看直连余量的符号，再比较实际保留的路线。"
+    "answer" "直连余量从 1 厘米降到零。相切也算碰撞，路线从直连的 200 厘米变为绕行的 223.61 厘米。把半径调到 50 厘米，连原折线也会失效。")
+  (dict "key" "slot" "label" "CoACD 截面" "template" "slot-lab"
+    "question" "指标相同，量规都能通过吗？"
+    "task" "先用 8 毫米槽宽记录 A，再用 12 毫米记录 B。固定量规宽度 10 毫米，对比组合指标和每侧余量。"
+    "answer" "组合指标都约为 7.16 毫米。窄槽每侧重叠 1 毫米，宽槽每侧留出 1 毫米。再选 10 毫米就能看到刚好接触的临界情形。")
+-}}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>从像素到通行间隙 · 四个几何实验</title>
+<style>
+{{ range slice "lento-camera" "path-lab" "geometry-practice" -}}
+{{ (resources.Get (printf "css/%s.css" .) | minify).Content | safeCSS }}
+{{ end }}
+</style>
+</head>
+<body id="top">
+<header><b>Chase · 几何练习册</b><span>离线版　01 — 04</span></header>
+<main class="content">
+<h1>从像素到通行间隙</h1>
+<p class="intro">选一个问题，预测变化，再调一个参数。把两次结果记为 A 和 B，最后展开解答，看看差异发生在哪一步。</p>
+<nav aria-label="选择实验">{{ range $index, $lesson := $lessons }}<a href="#{{ .key }}"><span>0{{ add 1 $index }}</span> {{ .label }}</a>{{ end }}</nav>
+<p class="help">无需联网。记录只保留在当前页面，刷新或关闭前可在页末下载。未启用脚本时可阅读初始结果和解答。</p>
+{{ range $index, $lesson := $lessons }}
+<article id="{{ .key }}" tabindex="-1">
+  <div class="kicker">0{{ add $index 1 }}　{{ .label }}</div>
+  <h2>{{ .question }}</h2>
+  <p class="task">{{ .task }}</p>
+  {{ partial (printf "blog/%s.html" .template) (dict "Ordinal" $index "type" .type "offline" true) }}
+  <div class="notes" hidden>
+    <div class="save">
+      <button type="button" data-record="A">记作 A</button>
+      <button type="button" data-record="B">记作 B</button>
+      <span role="status" aria-atomic="true"></span>
+    </div>
+    <div class="pair">
+      {{ range slice "A" "B" }}<section data-slot="{{ . }}"><h3>记录 {{ . }}</h3><p>等待记录</p></section>{{ end }}
+    </div>
+  </div>
+  <details><summary>查看解答</summary><p>{{ .answer }}</p></details>
+  <a class="back" href="#top">返回目录 ↑</a>
+</article>
+{{ end }}
+<div class="export" hidden>
+  <a download="geometry-notes.txt">下载实验记录（TXT）</a>
+  <span role="status">记录一次后即可下载。</span>
+</div>
+<footer>这些几何算例只检验给定的相机、栅格和截面条件，未验证机器人实机运动。记录由浏览器本地生成。</footer>
+</main>
+{{ range slice "lento-camera" "path-lab" "geometry-practice" -}}
+<script>{{ (resources.Get (printf "js/%s.js" .) | minify).Content | safeJS }}</script>
+{{ end }}
+</body>
+</html>

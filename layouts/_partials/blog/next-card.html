@@ -1,0 +1,8 @@
+{{- $page := .page -}}
+<a class="blog-related__card" href="{{ $page.RelPermalink }}"{{ with .rel }} rel="{{ . }}"{{ end }}>
+  {{- with .label }}<small>{{ . }}{{ if $page.Draft }} · 草稿预览{{ end }}</small>{{ end }}
+  <span class="blog-related__title">{{ $page.Title }}{{ if not .rel }} <span aria-hidden="true">→</span>{{ end }}</span>
+  {{- with partial "blog/case-title.html" $page }}
+    <span class="blog-related__description">{{ . }}</span>
+  {{- end }}
+</a>

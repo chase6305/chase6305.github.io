@@ -11,6 +11,7 @@
       <p>{{ .Content | plainify }}</p>
       <nav class="blog-index__links" aria-label="博客阅读入口">
         <a href="{{ relURL "learning-paths/" }}">专题学习路线 <span aria-hidden="true">→</span></a>
+        <a href="{{ relURL "experiments/" }}">动手实验</a>
         <a href="{{ relURL "archives/" }}">按年份归档</a>
         {{ with .OutputFormats.Get "RSS" }}<a href="{{ .RelPermalink }}">RSS 订阅</a>{{ end }}
       </nav>
@@ -24,13 +25,27 @@
       <div class="blog-filter__fields">
         <div class="blog-filter__query">
           <label for="blog-query">关键词</label>
-          <input id="blog-query" name="q" type="search" maxlength="120" placeholder="标题、摘要或标签，例如 Jacobian" autocomplete="off" aria-describedby="blog-filter-help" aria-controls="blog-filter-results">
+          <input id="blog-query" name="q" type="search" maxlength="120" placeholder="标题、案例、实验或文件名" autocomplete="off" aria-describedby="blog-filter-help" aria-controls="blog-filter-results">
         </div>
         <div>
           <label for="blog-topic">专题</label>
           <select id="blog-topic" name="topic" aria-controls="blog-filter-results">
             <option value="">全部专题</option>
             {{ range hugo.Data.blog_topics }}<option value="{{ .id }}">{{ .title }}</option>{{ end }}
+          </select>
+        </div>
+        <div>
+          <label for="blog-material">配套内容</label>
+          <select id="blog-material" name="material" aria-controls="blog-filter-results">
+            <option value="">不限</option>
+            <option value="lab">交互实验</option>
+            <option value="files">随文文件清单</option>
+            <option value="zip">ZIP 示例包</option>
+            <option value="code">全部源码</option>
+            <option value="python">Python 源码</option>
+            <option value="cpp">C++ 源码</option>
+            <option value="data">数据与配置</option>
+            <option value="text">文本资料</option>
           </select>
         </div>
         <div>
@@ -43,7 +58,7 @@
         </div>
         <button type="button" class="blog-filter__reset" data-blog-reset>清除筛选</button>
       </div>
-      <p id="blog-filter-help">筛选覆盖全部 {{ len $pages }} 篇，不限当前页；多个关键词同时匹配。<span data-search-full-help hidden>查找正文内容请用导航栏搜索。</span></p>
+      <p id="blog-filter-help">在全部 {{ len $pages }} 篇中查找，空格分隔的词需同时匹配。试试“Lento 半个像素”或“量规”，点问题直达实验。点文件名查看下载项和说明。<span data-search-full-help hidden>搜索正文请用导航栏搜索。</span></p>
       <p class="blog-filter__status" data-blog-filter-status role="status" aria-live="polite" aria-atomic="true">当前第 {{ $paginator.PageNumber }} / {{ $paginator.TotalPages }} 页，按发布日期排列。</p>
     </form>
     <script type="application/json" id="blog-filter-data">{{ partial "blog/filter-data.html" $pages | jsonify | safeJS }}</script>

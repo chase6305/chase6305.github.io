@@ -1,7 +1,7 @@
 ---
 title: "X-VLA 详解：软提示如何连接跨本体学习、动作生成与机器人控制"
 date: 2026-09-11
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["X-VLA", "VLA", "Embodied AI", "Flow Matching", "Soft Prompt", "Paper Notes"]
 categories: ["人工智能"]
@@ -13,7 +13,7 @@ contentLanguage: "zh-CN"
 math: true
 toc: true
 reading_prerequisites: "Transformer、模仿学习、旋转矩阵与机器人观测—动作闭环基础"
-reading_focus: "沿数据域、视觉编码、动作块和控制接口阅读，重点核对软提示、生成目标、旋转排列，以及微调参数组、学习率计划与训练预算。"
+reading_focus: "对照动作标签和控制器的旋转约定，检查六维表示的排列顺序。"
 related_posts:
   - "/posts/ai/real-time-chunking"
   - "/posts/ai/transformer-attention"
@@ -22,7 +22,11 @@ related_posts:
   - "/posts/ai/gen-1-5"
 ---
 
-**X-VLA 研究的是：不同机器人的数据混在一起训练时，怎样共享操作知识，又保留各自的相机、动作和控制差异。** 它给不同数据域配置可学习的软提示，再通过共享 Transformer 生成连续动作块。理解这套方法，需要同时看网络、训练数据和执行接口。
+两台机械臂都在学拿杯子。一台从手腕看杯子，另一台从桌边看，连动作指令的格式也不同。把示范放到一起训练，哪些经验可以共用？
+
+<!-- reading-guide -->
+
+X-VLA 给不同数据域配置可学习的软提示，再通过共享 Transformer 生成连续动作块。可以沿着相机输入、动作表示和执行接口，检查模型如何保留不同机器人的特点。
 
 本文以 [X-VLA 官方仓库](https://github.com/2toinf/X-VLA)、[论文 v1](https://arxiv.org/html/2510.10274v1)和[项目主页](https://thu-air-dream.github.io/X-VLA/)为入口。源码固定在提交 [`6bc2513`](https://github.com/2toinf/X-VLA/tree/6bc2513f5f1cbec715cc668b414392a6cae5c671)，主文核对日期为 2026-09-12；第 8.7—8.9 节的训练预算与框架调度对照补充核对于 2026-09-15。文中的“当前实现”均指这一提交；模型成绩来自作者报告，数值练习由本文独立编写并在 CPU 上验证。
 
@@ -230,14 +234,18 @@ $$
 
 一个可复查的接入步骤是：固定同一张 RGB 图像，关闭训练增强，分别经过读取器变换和服务端使用的 image processor，比较输出的形状、通道顺序、值域与逐像素差异。还应保存 processor 配置的 revision。HTTP 示例发送的是原始 `uint8` 图像，不应先在客户端归一化一次，再让服务端重复归一化。
 
-本次额外核对了 `2toINF/X-VLA-Libero` 的 revision `129e71460678b7236cee6fc9707f09d9fa0c3590`。其 [preprocessor_config.json](https://huggingface.co/2toINF/X-VLA-Libero/blob/129e71460678b7236cee6fc9707f09d9fa0c3590/preprocessor_config.json) 指定 `CLIPImageProcessor`、224×224 resize、bicubic 重采样、ImageNet 均值与标准差，并关闭中心裁剪。用这份配置构建图像处理器，与关闭 ColorJitter 的读取器变换对照，结果如下：
+本次额外核对了 `2toINF/X-VLA-Libero` 的 revision `129e71460678b7236cee6fc9707f09d9fa0c3590`。
 
-| 合成 RGB 输入 | 原始 H×W | 两路输出形状 | 本次最大绝对差 |
-| --- | --- | --- | ---: |
-| 全黑 | 320×480 | `(3, 224, 224)` | 0 |
-| 全白 | 480×320 | `(3, 224, 224)` | 0 |
-| 三通道渐变 | 317×479 | `(3, 224, 224)` | 0 |
-| 高频棋盘格 | 317×479 | `(3, 224, 224)` | 0 |
+其 [preprocessor_config.json](https://huggingface.co/2toINF/X-VLA-Libero/blob/129e71460678b7236cee6fc9707f09d9fa0c3590/preprocessor_config.json) 指定 `CLIPImageProcessor`、224×224 resize、bicubic 重采样、ImageNet 均值与标准差，并关闭中心裁剪。用这份配置构建图像处理器，与关闭 ColorJitter 的读取器变换对照，结果如下：
+
+四组输入经过两条预处理路径后，输出形状都是 `(3, 224, 224)`。逐个元素比较两路输出，取绝对差的最大值，结果见最后一列。
+
+| 合成 RGB 输入 | 原始 H×W | 最大绝对差 |
+| --- | --- | ---: |
+| 全黑 | 320×480 | 0 |
+| 全白 | 480×320 | 0 |
+| 三通道渐变 | 317×479 | 0 |
+| 高频棋盘格 | 317×479 | 0 |
 
 这只确认上述输入和依赖版本下的像素处理一致，不覆盖 JPEG 解码、图像翻转、多视角补零、tokenizer 或完整 HTTP 链路，也不是对任意 checkpoint 的保证。测试在 CPU 上使用 PyTorch 2.8.0、torchvision 0.23.0、Transformers 4.51.3、NumPy 1.26.4、Pillow 12.3.0；[完整记录](processor-check.json)保留了配置与环境。
 
@@ -595,7 +603,9 @@ $$
 
 因此，在这个参数化下，对终点估计求输入 Jacobian 就相当于对干净动作预测器求输入 Jacobian。**这是可以研究 RTC 适配的数学入口，不意味着固定噪声重混合已经等同于原始 RTC 的 Euler 采样。** 第 4.4 节的算例已经展示两种离散更新可以产生不同结果；引导系数、端点数值和最终采样过程仍需重新验证。
 
-还有两个源码层面的限制。`generate_actions` 使用 `@torch.no_grad()`，直接沿用其梯度关闭状态无法计算 RTC 所需的输入 VJP；适配时需要为相关动作计算建立梯度图，而视觉条件可以在适当情况下缓存。标准 `ee6d` 又会屏蔽夹爪输入、用 BCE 训练夹爪并在最后 sigmoid，因而不能把上面的连续路径公式不加区分地应用到全部 20 个通道。[生成入口与梯度上下文](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/models/modeling_xvla.py#L182)；[动作空间处理](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/models/action_hub.py)
+还有两个源码层面的限制。`generate_actions` 使用 `@torch.no_grad()`，直接沿用其梯度关闭状态无法计算 RTC 所需的输入 VJP；适配时需要为相关动作计算建立梯度图，而视觉条件可以在适当情况下缓存。
+
+标准 `ee6d` 又会屏蔽夹爪输入、用 BCE 训练夹爪并在最后 sigmoid，因而不能把上面的连续路径公式不加区分地应用到全部 20 个通道。[生成入口与梯度上下文](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/models/modeling_xvla.py#L182)；[动作空间处理](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/models/action_hub.py)
 
 训练时 RTC 则需要改造训练分布：前缀作为干净输入，后缀带噪，只在后缀计算损失，并提供逐动作的生成时间。本文核对的 X-VLA 训练入口给每个样本一个时间标量，推理入口没有旧动作前缀参数，不能通过开启一个现成开关获得这一能力。以上是基于接口与公式的适配分析，本文没有实现或验证 X-VLA + RTC 的闭环策略。
 
@@ -717,7 +727,9 @@ $$
 
 关键在于 `DATA_WEIGHTS.get(n, 1.0)` 中的 `n` 是 `self.metas` 的键，而不是无条件使用 `robot_type`。LeRobot 路径下，即使配置了某个机器人名称的权重，读取器仍可能因实际查询的是 `root_path` 而使用默认权重 1。[metadata 注册、域编号与权重查询](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/datasets/dataset.py)
 
-例如，两份自拟 metadata 分别叫 `lab_day` 和 `lab_night`，都设 `robot_type="Droid-Left"`。它们共用 `DroidHandler`，也会查到相同的域编号 13；若希望抽样概率为 1:3，应给 `DATA_WEIGHTS` 配置 `lab_day: 1` 与 `lab_night: 3`。只修改 `Droid-Left` 的权重，不会改变这两个数据集键的默认比例。这里的名称和比例是教学设置，域编号 13 来自固定版本配置。
+例如，两份自拟 metadata 分别叫 `lab_day` 和 `lab_night`，都设 `robot_type="Droid-Left"`。
+
+它们共用 `DroidHandler`，也会查到相同的域编号 13；若希望抽样概率为 1:3，应给 `DATA_WEIGHTS` 配置 `lab_day: 1` 与 `lab_night: 3`。只修改 `Droid-Left` 的权重，不会改变这两个数据集键的默认比例。这里的名称和比例是教学设置，域编号 13 来自固定版本配置。
 
 另外，通用 metadata 以 `self.metas[dataset_name] = meta` 注册。同名的两份 metadata 会由后读入的内容覆盖前者，而不是自动合并 `datalist`。要把多份数据作为一个集合读取，可以先明确合并轨迹列表；要分别控制采样比例，则保留不同数据集键，再显式决定它们是否共享 handler 和域编号。
 
@@ -758,6 +770,7 @@ $$
 | `transformer_core` | 0 | $\eta$ |
 | `soft_prompts` | $c\eta$ | $c\eta$ |
 | `action_heads` | $\eta$ | $\eta$ |
+{.table-readable}
 
 因此，这个训练入口的第一阶段是提示与动作头一起更新。“冻结”主要通过学习率为零实现，不能直接等同于关闭主干的梯度计算，也不能据此预估成纯 prompt tuning 的显存占用。
 
@@ -805,7 +818,9 @@ LoRA 通过低秩增量改变层的映射；软提示则增加作为输入条件
 
 域相关参数把一部分条件分开存放，但共享主干在联合阶段仍会更新。因此，新域的动作误差下降与旧域任务能力保持，是两个需要分别验证的结果。适应前后应使用相同的旧域观测、噪声与执行协议做对照，再检查新域的独立验证集。
 
-还要区分“没有选择某个域槽位”和“严格冻结那个槽位”。软提示是同一个 `nn.Embedding` 参数张量，优化器接收的是整张表。固定 `train.py` 的 `weight_decay` 默认值为 0；若改成非零的 AdamW 权重衰减，某行在当前 batch 的数据梯度为零，也不保证该行数值保持不变。若恢复了带历史动量的优化器，历史状态同样需要考虑。这是根据参数存储与优化器更新方式作出的工程分析，不是论文声称发生了遗忘。[软提示参数与优化器配置](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/train.py#L116)
+还要区分“没有选择某个域槽位”和“严格冻结那个槽位”。软提示是同一个 `nn.Embedding` 参数张量，优化器接收的是整张表。固定 `train.py` 的 `weight_decay` 默认值为 0；若改成非零的 AdamW 权重衰减，某行在当前 batch 的数据梯度为零，也不保证该行数值保持不变。
+
+若恢复了带历史动量的优化器，历史状态同样需要考虑。这是根据参数存储与优化器更新方式作出的工程分析，不是论文声称发生了遗忘。[软提示参数与优化器配置](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/train.py#L116)
 
 最直接的核对方法是保存适应前后的指定域参数快照，并记录旧域的输出差异与闭环指标。若实验设计要求其他槽位严格不变，应明确实现并验证这一约束；仅给训练数据设置一个新 `domain_id` 不足以表达它。
 
@@ -819,7 +834,9 @@ LoRA 通过低秩增量改变层的映射；软提示则增加作为输入条件
 
 ### 8.7 修改 `iters`，同时改变了什么 {#training-budget}
 
-**启用余弦调度时，`iters` 既是停止训练的预算，也是学习率衰减的终点。** 固定源码的 `update_group_lrs` 把 `args.iters` 传给 `linear_warmup_cosine` 的 `total`；训练循环又在完成相应更新数后退出。因此，设置 200,000 步、训练到第 100,000 步，与设置 100,000 步并训完，通常会得到不同的优化轨迹。[调度函数与调用](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/train.py#L150)、[训练循环](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/train.py#L224)
+**启用余弦调度时，`iters` 既是停止训练的预算，也是学习率衰减的终点。** 固定源码的 `update_group_lrs` 把 `args.iters` 传给 `linear_warmup_cosine` 的 `total`；训练循环又在完成相应更新数后退出。
+
+因此，设置 200,000 步、训练到第 100,000 步，与设置 100,000 步并训完，通常会得到不同的优化轨迹。[调度函数与调用](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/train.py#L150)、[训练循环](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/train.py#L224)
 
 这里有一个入口差异：本文固定的官方 `train.py` 默认关闭 `use_cosine_decay`，需要显式开启。另一些派生训练入口会默认开启，例如本次对照的 `train_xvla_bf16.py`。判断自己的配置时，应同时检查参数默认值和实际调度调用；**关闭余弦调度时，这个入口中的 `iters` 只控制训练停止预算。**
 
@@ -855,7 +872,9 @@ $$
 
 还应区分日志 step 与 checkpoint 编号。固定 `train.py` 在更新前设置学习率，更新后才令 `global_step += 1`：100,000 次更新对应调度输入 0—99,999；表中的 100,000 是公式终点参考值。`ckpt-100000` 表示已完成的更新数，不能反过来认定最后一次更新调用了 `schedule(100000)`。
 
-训练样本的累计曝光量也会变化。假设实际启动 8 个数据并行进程、每进程 batch 为 48、每个 batch 执行一次优化器更新且没有梯度累积，则每次更新处理 384 个窗口，200,000 次更新累计处理 **76,800,000 个图像—动作窗口**。这包括重复采样，不是独立轨迹数；仅凭这些数字也算不出遍历数据集的 epoch 数。存在梯度累积时，还要计入每次更新包含的 microbatch 数；模型并行下也不能把总 GPU 数直接当成数据并行进程数。
+训练样本的累计曝光量也会变化。假设实际启动 8 个数据并行进程、每进程 batch 为 48、每个 batch 执行一次优化器更新且没有梯度累积，则每次更新处理 384 个窗口，200,000 次更新累计处理 **76,800,000 个图像—动作窗口**。
+
+这包括重复采样，不是独立轨迹数；仅凭这些数字也算不出遍历数据集的 epoch 数。存在梯度累积时，还要计入每次更新包含的 microbatch 数；模型并行下也不能把总 GPU 数直接当成数据并行进程数。
 
 ### 8.8 常见框架是否也把总步数与衰减绑定 {#scheduler-frameworks}
 
@@ -870,7 +889,9 @@ $$
 
 对应依据是 [Transformers 调度接口](https://huggingface.co/docs/transformers/main_classes/optimizer_schedules#transformers.get_cosine_schedule_with_warmup)、[Trainer 创建调度器的实现（v4.57.1）](https://github.com/huggingface/transformers/blob/v4.57.1/src/transformers/trainer.py)、[PyTorch `CosineAnnealingLR` 文档（2.9）](https://docs.pytorch.org/docs/2.9/generated/torch.optim.lr_scheduler.CosineAnnealingLR.html)和 [Megatron-LM 调度配置](https://github.com/NVIDIA/Megatron-LM/blob/main/megatron/training/config/training_config.py)。
 
-**“到达最低学习率”与“以后一直保持最低学习率”还要分别确认。** 本文 X-VLA 的公式用 `min(1.0, ...)` 截断进度，所以超过衰减终点后仍保持下限。PyTorch `CosineAnnealingLR` 则持续增加内部步数，超过 `T_max` 后继续调用会沿余弦公式回升；这不等同于 `CosineAnnealingWarmRestarts` 的重启机制。若希望额外训练阶段保持固定低学习率，应显式设计后续调度，而不是只延长循环。[PyTorch 的公式与步数约定](https://docs.pytorch.org/docs/2.9/generated/torch.optim.lr_scheduler.CosineAnnealingLR.html)
+**“到达最低学习率”与“以后一直保持最低学习率”还要分别确认。** 本文 X-VLA 的公式用 `min(1.0, ...)` 截断进度，所以超过衰减终点后仍保持下限。
+
+PyTorch `CosineAnnealingLR` 则持续增加内部步数，超过 `T_max` 后继续调用会沿余弦公式回升；这不等同于 `CosineAnnealingWarmRestarts` 的重启机制。若希望额外训练阶段保持固定低学习率，应显式设计后续调度，而不是只延长循环。[PyTorch 的公式与步数约定](https://docs.pytorch.org/docs/2.9/generated/torch.optim.lr_scheduler.CosineAnnealingLR.html)
 
 Megatron Bridge 的配置名称也不能脱离上下文解释：当前文档中的 `SchedulerConfig.max_steps` 用于让较短测试运行沿用较长完整运行的学习率／权重衰减计划，而 `TrainingConfig.train_iters` 控制实际运行长度。这里的 `max_steps` 就不是一个通用的“停止步数”同义词。[Bridge 调度配置说明](https://docs.nvidia.com/nemo/megatron-bridge/latest/apidocs/bridge/bridge.training.config.html#bridge.training.config.SchedulerConfig.max_steps)
 
@@ -897,7 +918,9 @@ warmup_steps: 2000
 min_lr_ratio: 0.1
 ```
 
-实现时，让循环仍使用 `iters`，只将调度函数的 `total` 改接 `lr_decay_iters`；未提供新参数时回退到 `iters`，以保留原行为。这里明确采用“从全局第 0 步算起的终点”语义，因此实际余弦区间为第 3,000—100,000 步，并不是在 warmup 后再衰减十万步。对于这个示例，应校验衰减终点大于 `freeze_steps + warmup_steps`；沿用当前的进度截断后，后十万步才会保持最低学习率。
+实现时，让循环仍使用 `iters`，只将调度函数的 `total` 改接 `lr_decay_iters`；未提供新参数时回退到 `iters`，以保留原行为。这里明确采用“从全局第 0 步算起的终点”语义，因此实际余弦区间为第 3,000—100,000 步，并不是在 warmup 后再衰减十万步。
+
+对于这个示例，应校验衰减终点大于 `freeze_steps + warmup_steps`；沿用当前的进度截断后，后十万步才会保持最低学习率。
 
 最后用相同的观测、动作解码、执行频率、任务划分与评测次数比较 checkpoint，分别报告动作误差、完整任务成功率和失败类型。更多步数可能改善拟合，也可能过拟合；单看训练 loss 更低，无法判断真机表现是否更好。累计曝光量、数据混合比例和独立场景的计数，可结合[数据来源文章的训练预算对照]({{< relref "/posts/ai/vla-world-model-data" >}}#data-ablation-plan)一起记录。
 
@@ -1076,7 +1099,9 @@ VM 指 Visual Matching，VA 指 Variant Aggregation，可结合 [Simpler 的评�
 
 ### 10.5 `eval()` 不会固定生成噪声 {#sampling-reproducibility}
 
-当前 `generate_actions` 每次调用都会执行一次 `torch.randn`，产生形状为 `[B, num_actions, dim_action]` 的初始噪声。`self.eval()` 切换模块的评估行为，`@torch.no_grad()` 关闭梯度记录；两者都不会让随机数生成器停止前进。因此，相同图像、状态、域编号与 `steps` 不保证每次得到相同动作。这里的“固定噪声”指**一次生成调用内部复用同一份噪声**，不是所有请求永久共用一份噪声。[生成入口](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/models/modeling_xvla.py#L182)
+当前 `generate_actions` 每次调用都会执行一次 `torch.randn`，产生形状为 `[B, num_actions, dim_action]` 的初始噪声。`self.eval()` 切换模块的评估行为，`@torch.no_grad()` 关闭梯度记录；两者都不会让随机数生成器停止前进。
+
+因此，相同图像、状态、域编号与 `steps` 不保证每次得到相同动作。这里的“固定噪声”指**一次生成调用内部复用同一份噪声**，不是所有请求永久共用一份噪声。[生成入口](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/models/modeling_xvla.py#L182)
 
 HTTP `/act` 在这个版本没有读取 `seed` 或外部噪声字段；仅给请求 JSON 加上 `seed` 不会实现种子控制。要做第 10.3 节的配对比较，可以在独立离线进程中控制随机状态，或者为自己的实验封装增加显式噪声输入。后者是实验代码改动，应记录下来，不是原服务已有参数。
 
@@ -1180,29 +1205,57 @@ python timing_lab.py --write-figure
 
 第一次接入时，可以先取一条示范，记录原始图像、选中的域编号、编码后的状态、动作标签和解码后的控制器目标。只有这条链的每一步都能解释清楚，后续训练曲线和闭环结果才容易定位与比较。
 
+## 六个数都对，为什么还原出的旋转不对？ {#worked-case}
+
+设旋转矩阵的前两列是 (0, 1, 0) 和 (−1, 0, 0)。逐列拼接得到 (0, 1, 0, −1, 0, 0)。若先保留一个 3 × 2 子矩阵再逐行展平，得到的却是 (0, −1, 1, 0, 0, 0)。
+
+把第二串数直接每三个一组，后一组会变成零向量，正交化也无法从中恢复原方向。测试动作接口时用一个已知的非单位旋转做编码、解码和矩阵回代，检查的对象是恢复后的坐标轴。
+
 ## 阅读自测与验收 {#reading-checks}
 
-完成正文与实验后，可以用以下问题检查自己是否掌握了方法及其适用范围：
+<details class="blog-question">
+<summary>1. 两段程序都从同一个噪声向量开始，为什么三次更新后的结果还会不同？</summary>
 
-1. 运行三个 CPU 程序，区分固定噪声重混合、反向 Euler、动作与速度损失。
-2. 解释 domain_id 选择的参数，以及相机槽位、旋转排列、坐标系、夹爪屏蔽和动作单位如何影响接入。
-3. 为 H+1 查询点写出状态及未来目标时间，区分数据窗口、生成步数与控制周期。
-4. 解压实验包独立运行，说明这些检查为何不代表 checkpoint 推理或机器人成功率复现。
-5. 解释为什么改变 iters 会改变余弦曲线，并为同一学习率计划下的训练时长比较设计对照。
+固定噪声重混合每轮都用预测的干净动作和初始噪声重建下一状态。反向 Euler 则从当前状态累加速度场增量。逐轮记录时间、输入与预测值，比较损失前还要把动作误差和速度误差换算到一致的时间尺度。
 
-<details>
-<summary>参考答案与解析（5 项，顺序对应上文）</summary>
-
-1. 固定噪声重混合每轮由预测干净动作与同一噪声构造新状态；反向 Euler 累加速度场增量，二者不是同一循环。动作误差与速度误差的换算还依赖流时间尺度，不能直接把损失名称互换。
-
-2. domain_id 选择软提示及动作编码/解码权重，视觉投影按域选择还受 use_hetero_proj 控制，默认关闭；它不能自动推断相机顺序或动作语义。接入须逐项确认相机槽、6D 旋转排列、参考系、夹爪有效 mask、单位与反归一化。
-
-3. H+1 个均匀查询点可写为 tᵢ=t₀+i·L/H，i=0…H；首点提供状态，后 H 点为未来目标。窗口 L/H 与模型生成迭代数、控制消费周期分别定义，不能从数组长度推断 30 Hz。
-
-4. 解压后按 README 在独立目录运行固定输入练习并核对参考输出。程序验证代数、表示与时间契约，没有载入真实 checkpoint，也没有测模型准确率或机器人闭环。
-
-5. 若余弦计划以 step/iters 定义，改变总 iters 会改变相同步数处的学习率。比较训练时长时固定计划的绝对步数参数与前缀，再只改变停止点，并报告样本数、优化步与计算量。
+[回看两种动作生成循环](#generation)
 
 </details>
 
-**通过条件：** 三个 CPU 程序按包内说明通过；用至少一个旋转排列反例及 H+1 时间表核对输入输出，训练时长对照保持相同学习率前缀。
+<details class="blog-question">
+<summary>2. 给新机械臂设置 domain_id 后，模型能自动判断两台相机的顺序吗？</summary>
+
+域标识选择软提示和动作编码、解码权重。视觉投影是否按域切换还取决于默认关闭的`use_hetero_proj`。相机槽位、6D 旋转排列、参考系、夹爪掩码、单位和反归一化规则都要另行核对。
+
+[回看域标识和软提示](#prompts)
+
+</details>
+
+<details class="blog-question">
+<summary>3. 窗口长 0.4 秒，H 为 4，从 0 秒开始均匀查询 H 加 1 个点。哪个点是状态，哪些是未来目标？</summary>
+
+首点 0 秒给出状态，未来目标依次在 0.1、0.2、0.3、0.4 秒。窗口内的目标间隔为 0.1 秒。模型生成时迭代多少次、控制器多久消费一次，都需要自己的时间记录。
+
+[回看状态和未来动作的采样时刻](#data)
+
+</details>
+
+<details class="blog-question">
+<summary>4. 旋转往返误差接近零、动作生成算式一致、时间索引也正确，为什么仍不能报告模型成功率？</summary>
+
+这些练习使用固定输入检查代数、表示和时序。没有加载检查点，也没有采集任务执行结果。保留三份程序的输入与输出，便于将来区分接口问题和模型误差。
+
+[回看三个离线程序](#lab)
+
+</details>
+
+<details class="blog-question">
+<summary>5. 把总迭代数翻倍，只比较第 1000 步结果，能隔离训练时间的影响吗？</summary>
+
+若计划使用`step / iters`，同一步的余弦相位也变了。应把学习率写成固定绝对步数的计划，确认两组的共同前缀一致，再只改变停止点，并报告样本数、优化步数和计算量。
+
+[回看余弦学习率计划](#training-budget)
+
+</details>
+
+**动手验收** 在独立目录解压并运行三个 CPU 程序，核对中间状态、旋转往返和目标时间。另画两条学习率曲线，确认只改变停止点时重叠区间逐步一致。

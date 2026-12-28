@@ -9,12 +9,29 @@
   </div>
   <h2><a href="{{ $page.RelPermalink }}">{{ $page.Title }}</a></h2>
   <p>{{ partial "utils/page-description" $page }}</p>
+  {{- with partial "blog/case-title.html" $page }}
+    <div class="blog-card__case">
+      <span>{{ if $zh }}案例{{ else }}Example{{ end }}</span>
+      <a href="{{ $page.RelPermalink }}#worked-case">{{ . }}</a>
+    </div>
+  {{- end }}
   <div class="blog-card__footer">
     <div class="blog-card__tags">
       {{ if site.Params.blog.list.displayTags }}
         {{ range $page.GetTerms "tags" }}<a href="{{ .RelPermalink }}">#{{ .LinkTitle }}</a>{{ end }}
       {{ end }}
     </div>
-    <a class="blog-card__read" href="{{ $page.RelPermalink }}" aria-label="{{ if $zh }}阅读全文{{ else }}Read article{{ end }}: {{ $page.Title }}">{{ if $zh }}阅读全文{{ else }}Read article{{ end }} <span aria-hidden="true">→</span></a>
+    <div class="blog-card__actions">
+      {{- $experiments := partialCached "blog/experiments.html" $page $page.RelPermalink -}}
+      {{- with $experiments.target }}
+        {{- $label := cond $zh "交互实验" "Experiment" }}
+        <a class="blog-card__lab" href="{{ . }}" aria-label="{{ $label }} · {{ $page.Title }}">{{ $label }}</a>
+      {{- end }}
+      {{- with partialCached "blog/article-files.html" $page $page.RelPermalink }}
+        {{- $label := cond $zh (printf "随文文件 (%d)" (len .)) (printf "Files (%d)" (len .)) }}
+        <a class="blog-card__files" href="{{ $page.RelPermalink }}#article-files" aria-label="{{ $label }} · {{ $page.Title }}">{{ $label }}</a>
+      {{- end }}
+      <a class="blog-card__read" href="{{ $page.RelPermalink }}" aria-label="{{ if $zh }}阅读全文{{ else }}Read article{{ end }} · {{ $page.Title }}">{{ if $zh }}阅读全文{{ else }}Read article{{ end }} <span aria-hidden="true">→</span></a>
+    </div>
   </div>
 </article>

@@ -1,0 +1,5 @@
+{{- $css := resources.Get "css/path-lab.css" | minify | fingerprint -}}
+{{- $js := resources.Get "js/path-lab.js" | minify | fingerprint -}}
+<link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+{{ partial "blog/slot-lab.html" (dict "Ordinal" .Ordinal) }}
+<script src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}" defer></script>

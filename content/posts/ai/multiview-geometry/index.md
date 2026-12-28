@@ -1,20 +1,20 @@
 ---
 title: "从 RoMaV2、DA3 到 VGGT：多相机三维视觉开源技术指南"
 date: 2026-10-17
-lastmod: 2026-11-13
+lastmod: 2026-12-15
 draft: false
 tags: ["3D Vision", "Computer Vision", "Calibration", "Depth Estimation", "Image Matching", "VGGT", "DA3", "SLAM"]
 categories: ["三维视觉"]
 authors: ["chase"]
-summary: "从左胸、右胸与腕部相机出发，比较 RoMaV2、LightGlue、DA3、VGGT、FoundationStereo 和 MapAnything 等方案，区分匹配、深度、重建与跟踪，并用可下载复算的交互实验解释坐标、尺度与重投影验证。"
-description: "从左胸、右胸与腕部相机出发，比较 RoMaV2、LightGlue、DA3、VGGT、FoundationStereo 和 MapAnything 等方案，区分匹配、深度、重建与跟踪，并用可下载复算的交互实验解释坐标、尺度与重投影验证。"
+summary: "胸前双目和腕部相机拍到同一物体，怎样得到可信的三维坐标？区分匹配、深度与跟踪，用交互实验核对尺度和重投影误差。"
+description: "胸前双目和腕部相机拍到同一物体，怎样得到可信的三维坐标？区分匹配、深度与跟踪，用交互实验核对尺度和重投影误差。"
 contentLanguage: "zh-CN"
 math: true
 toc: true
 images: ["assets/images-to-geometry.webp"]
 imageZoom: true
 reading_prerequisites: "相机内外参、三维坐标变换和像素坐标的基本概念"
-reading_focus: "先按输出区分任务，再看已知标定如何参与推理；比较模型时同时检查图像证据、尺度来源和失败覆盖。"
+reading_focus: "让视差偏一个像素，比较近处和远处的深度误差。"
 related_posts:
   - "/posts/calibration/opencv"
   - "/posts/open3d/introduction"
@@ -22,6 +22,8 @@ related_posts:
 ---
 
 假设机器人在同一时刻保存了左胸、右胸和腕部三张图片。我们想知道：它们是否看到了同一个桌角？三台相机在哪里？桌面离相机多远？整段操作中相机又是怎样运动的？
+
+<!-- reading-guide -->
 
 这些问题相互关联，却需要不同的输出。**RoMaV2 主要回答像素之间怎样对应；VGGT 和 Depth Anything 3（DA3）都能从图像恢复相机与三维几何。** 后两者的能力有很大重叠，不能把它们理解成“一个做三维，一个只做深度”。[RoMaV2 官方实现](https://github.com/Parskatt/RoMaV2)、[VGGT 官方实现](https://github.com/facebookresearch/vggt)、[DA3 官方实现](https://github.com/ByteDance-Seed/Depth-Anything-3)
 
@@ -102,7 +104,7 @@ VGGT 可以输入同一场景的多张图片，聚合视图信息，再通过相
 
 一次前向推理描述的是基础预测过程。导出 COLMAP 的示例还可以选择 bundle adjustment（BA，束调整），进一步优化相机与三维点；比较速度或误差时，要说明是否启用了这一步。[VGGT 的 COLMAP 导出与 BA](https://github.com/facebookresearch/vggt#exporting-to-colmap-format)
 
-### 3.2 DA3：深度与射线表示，以及不同的模型系列
+### 3.2 DA3：深度与射线表示，以及不同的模型系列 {data-short-id="section-3-2"}
 
 DA3 以深度与射线表示组织几何预测，支持未知位姿的重建，也支持输入相机参数的条件化推理。其代码仍有具体的预测与解码路径；“统一表示”不意味着实现里只有一个输出张量。[DA3 论文](https://arxiv.org/abs/2511.10647)
 
@@ -181,7 +183,9 @@ $$
 
 这里 $f_x$ 和 $d$ 都用像素，$B$ 用米，得到的 $Z$ 是米。若校正后的水平主点不同，要使用修正后的视差，或按校正得到的投影矩阵、$Q$ 矩阵反投影，不能无条件套用上式。[OpenCV 立体校正与视差反投影](https://docs.opencv.org/4.x/d9/d0c/group__calib3d.html)
 
-举一组**构造数值**：$f_x=800\ \mathrm{px}$、$B=0.12\ \mathrm{m}$，分子为 $800\times0.12=96\ \mathrm{px\,m}$。视差 $48\ \mathrm{px}$ 给出 $96/48=2\ \mathrm{m}$，误估成 $47\ \mathrm{px}$ 则为约 $2.043\ \mathrm{m}$。远处视差只有 $12\ \mathrm{px}$ 时，同样少估一个像素，就从 $96/12=8\ \mathrm{m}$ 变成 $96/11\approx8.727\ \mathrm{m}$。相同像素误差因此会造成更大的距离误差。
+举一组**构造数值**：$f_x=800\ \mathrm{px}$、$B=0.12\ \mathrm{m}$，分子为 $800\times0.12=96\ \mathrm{px\,m}$。视差 $48\ \mathrm{px}$ 给出 $96/48=2\ \mathrm{m}$，误估成 $47\ \mathrm{px}$ 则为约 $2.043\ \mathrm{m}$。
+
+远处视差只有 $12\ \mathrm{px}$ 时，同样少估一个像素，就从 $96/12=8\ \mathrm{m}$ 变成 $96/11\approx8.727\ \mathrm{m}$。相同像素误差因此会造成更大的距离误差。
 
 这条路线的尺度来自已知基线，因而很适合与 DA3、VGGT 的深度对照。但它仍共享标定、同步与遮挡等误差源：如果基线或内参错了，多种双目算法也可能一起给出错误的米制结果。
 
@@ -231,7 +235,9 @@ $$
 
 这三个式子按顺序完成“世界点到相机”“像素到相机点”“相机点回世界”。逆变换先减去 $t_{cw}$，再左乘逆旋转 $R_{cw}^{-1}=R_{cw}^{\mathsf T}$，不能只把平移列取负。$K$ 必须对应深度图的像素网格；若输入为沿单位射线的距离，则先归一化射线再乘距离，畸变与鱼眼还需相应反投影模型。
 
-相机中心在相机系中为零，将 $X_c=0$ 代入逆变换便得 $C_w=-R_{cw}^{\mathsf T}t_{cw}$；同时 $R_{wc}=R_{cw}^{\mathsf T}$，与第 3.2 节的射线写法一致。VGGT 示例、DA3 输出使用 OpenCV 风格的 world2cam，MapAnything 的 `camera_poses` 输入则为 cam2world，两者转换要用这个完整逆变换。[VGGT 坐标约定](https://github.com/facebookresearch/vggt#detailed-usage)、[DA3 输出说明](https://github.com/ByteDance-Seed/Depth-Anything-3/blob/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4/docs/API.md)、[MapAnything 位姿输入约定](https://github.com/facebookresearch/map-anything/blob/3d10cf7a3016fc0f9bb13a071ee66c47b10be0d9/README.md#multi-modal-inference)
+相机中心在相机系中为零，将 $X_c=0$ 代入逆变换便得 $C_w=-R_{cw}^{\mathsf T}t_{cw}$；同时 $R_{wc}=R_{cw}^{\mathsf T}$，与第 3.2 节的射线写法一致。
+
+VGGT 示例、DA3 输出使用 OpenCV 风格的 world2cam，MapAnything 的 `camera_poses` 输入则为 cam2world，两者转换要用这个完整逆变换。[VGGT 坐标约定](https://github.com/facebookresearch/vggt#detailed-usage)、[DA3 输出说明](https://github.com/ByteDance-Seed/Depth-Anything-3/blob/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4/docs/API.md)、[MapAnything 位姿输入约定](https://github.com/facebookresearch/map-anything/blob/3d10cf7a3016fc0f9bb13a071ee66c47b10be0d9/README.md#multi-modal-inference)
 
 ### 6.2 裁剪和缩放必须同步更新内参
 
@@ -262,7 +268,7 @@ $$
 
 有 padding 或半像素偏移时，还要把实际库的坐标映射加入 $A$。匹配、深度与内参都映射到同一网格后，才能组合反投影。
 
-### 6.3 区分用于对齐的信息和用于验收的信息
+### 6.3 区分用于对齐的信息和用于验收的信息 {data-short-id="section-6-3"}
 
 相机与点云可能相差一个整体旋转、平移和尺度。对没有可靠米制尺度的重建，可以在同一场景范围拟合相似变换：
 
@@ -315,7 +321,9 @@ $$
 | 只把基线扩大两倍 | 48 |
 {.table-readable}
 
-裁剪从 $(80,40)$ 开始，再将两个方向缩小一半，所以焦距从 800 减半为 400 px；主点先由 $(320,240)$ 移到 $(240,200)$，再减半为 $(120,100)$。处理后的左右观测横坐标分别为 160、136，相差 24 px。沿用旧焦距计算转移时，却仍将基线换算成 48 px 横移；错误右投影为 $160-48=112$，相对真实观测 136 的残差就是 24 px。表中各行均与自身像素网格的观测比较。
+裁剪从 $(80,40)$ 开始，再将两个方向缩小一半，所以焦距从 800 减半为 400 px；主点先由 $(320,240)$ 移到 $(240,200)$，再减半为 $(120,100)$。
+
+处理后的左右观测横坐标分别为 160、136，相差 24 px。沿用旧焦距计算转移时，却仍将基线换算成 48 px 横移；错误右投影为 $160-48=112$，相对真实观测 136 的残差就是 24 px。表中各行均与自身像素网格的观测比较。
 
 这些平行相机满足 $u_R=u_L-f_xB/Z$。同时扩大基线与深度，$B/Z$ 不变，因此像素残差仍为零，米制长度却错了一倍。另一个反例只将候选沿水平极线移动 $100\ \mathrm{px}$：纵向残差为零，正确深度的重投影却相差 $100\ \mathrm{px}$。前者暴露尺度盲区，后者暴露沿极线错配；两种残差检查的条件不同。
 
@@ -359,9 +367,11 @@ python3 -B geometry_sanity.py \
   <figcaption><span class="article-figure__number">图 3</span><span class="article-figure__text">相同样本上的匹配、自主重建与条件化重建。LightGlue 包含特征提取前端；独立尺寸或深度观测用于尺度验收，输入位姿不重复充当输出的独立证据。</span></figcaption>
 </figure>
 
-### 7.3 用匹配支持重建，也检查匹配自身
+### 7.3 用匹配支持重建，也检查匹配自身 {data-short-id="section-7-3"}
 
-检查已有标定时，先把对应转换到与标定内参一致的去畸变像素网格，再用该标定推导出的基础矩阵 $F_{\mathrm{calib}}$ 检查极线约束；完成立体校正的双目还可统计 $|v_L-v_R|$。另开一组实验，允许 RANSAC 从对应中重新估计 $F$，用于检查这些对应能否支持某个两视图几何。**重新拟合后的低残差与原标定相容性是不同指标**，错误的原标定不会自动反映在新拟合的 $F$ 上。[OpenCV 极线几何](https://docs.opencv.org/4.x/da/de9/tutorial_py_epipolar_geometry.html)
+检查已有标定时，先把对应转换到与标定内参一致的去畸变像素网格，再用该标定推导出的基础矩阵 $F_{\mathrm{calib}}$ 检查极线约束；完成立体校正的双目还可统计 $|v_L-v_R|$。
+
+另开一组实验，允许 RANSAC 从对应中重新估计 $F$，用于检查这些对应能否支持某个两视图几何。**重新拟合后的低残差与原标定相容性是不同指标**，错误的原标定不会自动反映在新拟合的 $F$ 上。[OpenCV 极线几何](https://docs.opencv.org/4.x/da/de9/tutorial_py_epipolar_geometry.html)
 
 残差定义也要明确：可使用归一化的点到极线距离，或注明所用的 Sampson 距离定义与是否取平方根。基础矩阵可以任意整体缩放，未归一化的代数残差数值不能直接当作像素误差。若对应已变成归一化相机坐标，应使用本质矩阵及相应阈值，不能混用像素单位的阈值。
 
@@ -409,31 +419,218 @@ $$
 
 几何结果进入点云过滤、配准和网格处理后，可继续阅读[Open3D 点云与网格指南]({{< relref "/posts/open3d/introduction" >}})；需要补齐标定概念时，可回到[OpenCV 相机标定]({{< relref "/posts/calibration/opencv" >}})；想把场景重建放进更长的数据生产链，可参考[Video to Data]({{< relref "/posts/ai/video-to-data" >}})。
 
+## 视差只差一个像素，远处的深度会差多少？ {#worked-case}
+
+假设双目图像已经校正，水平焦距为 800 px，基线为 0.1 m。深度的米数等于 80 除以视差的像素数。视差从 40 px 变成 39 px，估计深度从 2 m 变为约 2.051 m。
+
+同样少算 1 px，视差从 8 变成 7 时，深度却从 10 m 变为约 11.429 m。检查匹配算法时，把近处和远处样本分开统计，保留无有效视差的比例，才不会让近处的大量匹配掩盖远处失败。
+
 ## 阅读自测与验收 {#self-check}
 
-先独立作答或操作，再核对本节答案；实践结果以实际记录为准。
+### 对应、深度和外参约定 {#review-1}
 
-1. **RoMaV2 能否直接输出三台相机的米制位置？** 常用接口先提供图像对的对应，位姿、三角化与绝对尺度还需要几何处理及额外约束。
-2. **VGGT 与 DA3 是“三维重建”和“仅深度”的关系吗？** 两者都能恢复相机与三维几何，区别需要结合建模方式、接口和具体版本来看。
-3. **DA3 的条件化输出与输入外参完全一致，说明标定正确吗？** 不能；默认尺度对齐选项可以直接使用输入外参，应另做不提供位姿的对照。
-4. **米制单目深度与已知基线双目深度的尺度来源相同吗？** 前者依赖模型先验和输入约定，后者依赖标定基线与视差，两者都可能有误差。
-5. **把原图关键点、缩放后的深度和旧内参混用会怎样？** 像素网格不一致，会产生错误反投影和重投影残差。
-6. **MapAnything 的 cam2world 能直接当作 DA3 的 world2cam 使用吗？** 需要求逆，并核对轴向、单位及参考坐标系。
-7. **三角化结果可以无条件作为真值吗？** 不能；它还依赖匹配、位姿、基线、视差和场景可观测性。
-8. **CoTracker3 中桌角发生像素移动，说明桌子在世界中运动吗？** 相机运动同样会产生图像位移，需要额外几何信息区分。
-9. **一个方法残差更低但只保留很少像素，就一定更好吗？** 应同时比较覆盖率、失败率、样本选择与置信度策略。
-10. **每帧独立缩放对齐后误差很小，能证明尺度稳定吗？** 不能；应固定对齐范围，并单独报告尺度变化与未经修正的米制误差。
-11. **DA3 的射线方向是单位向量吗？** 论文的深度—射线表示保留未归一化方向，乘以深度后再加相机中心得到三维点。
-12. **设成 `align_to_input_ext_scale=False` 就是无位姿条件推理吗？** 不是；提供的位姿仍参与推理，输出也仍经过对齐，独立对照应省略位姿输入。
-13. **从匹配重新拟合的基础矩阵残差很低，就证明原标定正确吗？** 不能；必须单独用原标定推导的几何检查对应。
-14. **深度和基线同时扩大两倍，重投影误差会随之扩大吗？** 透视投影中的比例不变，重投影可以保持不变，但米制尺度已经错误。
-15. **三台相机必须每一对都有公共视野吗？** 可以通过共同视图连接约束，但完全断开的视图仍需要已知外参或其他观测提供联系。
-16. **VGGT 的普通图像推理一定输出点轨迹吗？** 当前实现还需要提供查询点，才能运行跟踪分支；轨迹输出是图像中的二维位置。
-17. **跨视图 attention 能直接证明某对像素匹配正确吗？** 它是网络交换特征的机制，匹配正确性仍需对应与几何残差等证据检查。
-18. **DA3 内部预测射线图，高层结果就一定带有 `ray` 字段吗？** 当前网络解析相机后会移除中间射线字段，点云可以通过返回的深度与相机参数反投影构造。
-19. **交互实验中候选匹配与真实观测是一回事吗？** 候选匹配可以被故意移动，真实观测由固定构造相机和三维点确定；两种重投影误差需要分别报告。
-20. **匹配图连通，就一定能恢复所有相机间的尺度吗？** 两视图平移方向之间仍可能缺少相对长度约束，需要共同三维关联、已知基线或其他观测。
-21. **同一组全局位姿派生出的相对变换环乘为单位阵，能验证标定吗？** 它们本来就会代数相消，仍需独立图像、对应或深度证据。
-22. **校正后的 Z 深度能直接与原相机深度逐像素比较吗？** 校正可能旋转光轴，需要反投影、变换并投影到公共网格，同时处理遮挡和冲突。
+<details class="blog-question">
+<summary>1. RoMaV2 能否直接输出三台相机的米制位置？</summary>
 
-**通过条件：** 用已知相机与三维点复算投影、外参求逆及尺度反例；同时报告残差与覆盖率，独立标定检验不复用由同一全局位姿派生的恒等闭环。
+常用接口先提供图像对的对应，位姿、三角化与绝对尺度还需要几何处理及额外约束。
+
+[回看图像对的匹配结果](#matching)
+
+</details>
+
+<details class="blog-question">
+<summary>2. VGGT 与 DA3 是“三维重建”和“仅深度”的关系吗？</summary>
+
+两者都能恢复相机与三维几何，区别需要结合建模方式、接口和具体版本来看。
+
+[回看多视图几何模型的输出](#reconstruction)
+
+</details>
+
+<details class="blog-question">
+<summary>3. DA3 的条件化输出与输入外参完全一致，说明标定正确吗？</summary>
+
+不能。默认尺度对齐选项可以直接使用输入外参，应另做不提供位姿的对照。
+
+[回看独立评估和条件输入](#section-6-3)
+
+</details>
+
+<details class="blog-question">
+<summary>4. 米制单目深度与已知基线双目深度的尺度来源相同吗？</summary>
+
+前者依赖模型先验和输入约定，后者依赖标定基线与视差，两者都可能有误差。
+
+[回看单目和双目的尺度来源](#depth)
+
+</details>
+
+<details class="blog-question">
+<summary>5. 把原图关键点、缩放后的深度和旧内参混用会怎样？</summary>
+
+例如把图像宽高都缩小到一半，却继续沿用原来的焦距和主点，缩放后的像素就会对应另一条射线。先固定像素中心约定，把关键点和内参一起映射到深度网格，再反投影。
+
+[回看裁剪与缩放后的内参](#62-裁剪和缩放必须同步更新内参)
+
+</details>
+
+<details class="blog-question">
+<summary>6. MapAnything 的 cam2world 能直接当作 DA3 的 world2cam 使用吗？</summary>
+
+两者方向相反。若 `p_world = R p_cam + t`，逆向关系为 `p_cam = Rᵀ (p_world − t)`。逆变换的平移是 `−Rᵀ t`，仅把 t 取负会漏掉旋转。
+
+[回看外参的变换方向](#61-明确变换方向和深度定义)
+
+</details>
+
+### 残差与覆盖率 {#review-7}
+
+<details class="blog-question">
+<summary>7. 三角化结果可以无条件作为真值吗？</summary>
+
+需要先查几何条件。两个观测方向接近平行时，像素位置的微小变化就可能造成很大的深度误差。匹配、相机位姿和基线都要进入误差分析。
+
+[回看匹配与三角化](#22-匹配之后还需要几何方法)
+
+</details>
+
+<details class="blog-question">
+<summary>8. CoTracker3 中桌角发生像素移动，说明桌子在世界中运动吗？</summary>
+
+如果相机在移动，静止的桌角也会在图像里移动。先用相机位姿和静态场景预测这个像素该移多远，再看观测与预测之间还有多少差异。
+
+[回看视频里的像素轨迹](#53-cotracker3跟踪点的位置与可见性)
+
+</details>
+
+<details class="blog-question">
+<summary>9. 一个方法残差更低但只保留很少像素，就一定更好吗？</summary>
+
+先看保留像素的分布。一个方法只保留纹理清晰的中心区域，残差可能很低，却丢掉大量遮挡边界。在共同区域比较误差，再报告各自的覆盖率和失败比例。
+
+[回看覆盖率与匹配质量](#section-7-3)
+
+</details>
+
+<details class="blog-question">
+<summary>10. 每帧独立缩放对齐后误差很小，能证明尺度稳定吗？</summary>
+
+不能。应固定对齐范围，并单独报告尺度变化与未经修正的米制误差。
+
+[回看对齐和评测的分工](#section-6-3)
+
+</details>
+
+### 哪些几何结果来自输入条件 {#review-11}
+
+<details class="blog-question">
+<summary>11. DA3 的射线方向是单位向量吗？</summary>
+
+论文的深度—射线表示保留未归一化方向，乘以深度后再加相机中心得到三维点。
+
+[回看射线与位姿条件](#section-3-2)
+
+</details>
+
+<details class="blog-question">
+<summary>12. 设成 align_to_input_ext_scale=False 就是无位姿条件推理吗？</summary>
+
+不是。提供的位姿仍参与推理，输出也仍经过对齐，独立对照应省略位姿输入。
+
+[回看射线与位姿条件](#section-3-2)
+
+</details>
+
+<details class="blog-question">
+<summary>13. 从匹配重新拟合的基础矩阵残差很低，就证明原标定正确吗？</summary>
+
+重新拟合允许几何模型跟着这组匹配改变。要检验原标定，应固定原来的内外参，从它们推导极线几何，再用独立对应点检查残差。
+
+[回看已有外参与重新拟合的几何](#section-7-3)
+
+</details>
+
+<details class="blog-question">
+<summary>14. 深度和基线同时扩大两倍，重投影误差会随之扩大吗？</summary>
+
+若三维结构和相机间平移同时按相同比例放大，投影时分子与深度分母都放大两倍，比值不变。像素残差因此无法单独确认米制尺度。
+
+[回看投影尺度反例](#numerical-lab)
+
+</details>
+
+<details class="blog-question">
+<summary>15. 三台相机必须每一对都有公共视野吗？</summary>
+
+可以通过共同视图连接约束，但完全断开的视图仍需要已知外参或其他观测提供联系。
+
+[回看三相机的公共视野](#evaluation)
+
+</details>
+
+### 网络输出与独立验证 {#review-16}
+
+<details class="blog-question">
+<summary>16. VGGT 的普通图像推理一定输出点轨迹吗？</summary>
+
+当前实现还需要提供查询点，才能运行跟踪分支。轨迹输出是图像中的二维位置。
+
+[回看 VGGT 的观测与查询](#31-vggt多视图聚合与多个预测分支)
+
+</details>
+
+<details class="blog-question">
+<summary>17. 跨视图 attention 能直接证明某对像素匹配正确吗？</summary>
+
+它是网络交换特征的机制，匹配正确性仍需对应与几何残差等证据检查。
+
+[回看 VGGT 的观测与查询](#31-vggt多视图聚合与多个预测分支)
+
+</details>
+
+<details class="blog-question">
+<summary>18. DA3 内部预测射线图，高层结果就一定带有 ray 字段吗？</summary>
+
+当前网络解析相机后会移除中间射线字段，点云可以通过返回的深度与相机参数反投影构造。
+
+[回看 DA3 的输出接口](#section-3-2)
+
+</details>
+
+<details class="blog-question">
+<summary>19. 交互实验中候选匹配与真实观测是一回事吗？</summary>
+
+候选匹配可以被故意移动，真实观测由固定构造相机和三维点确定。两种重投影误差需要分别报告。
+
+[回看真实观测与候选点的区别](#numerical-lab)
+
+</details>
+
+<details class="blog-question">
+<summary>20. 匹配图连通，就一定能恢复所有相机间的尺度吗？</summary>
+
+两视图平移方向之间仍可能缺少相对长度约束，需要共同三维关联、已知基线或其他观测。
+
+[回看多相机约束的连通性](#section-7-3)
+
+</details>
+
+<details class="blog-question">
+<summary>21. 同一组全局位姿派生出的相对变换环乘为单位阵，能验证标定吗？</summary>
+
+若各边由同一组全局位姿求出，环乘时相邻变换会互相抵消。即使其中一个全局位姿有偏差，同样可能得到单位阵。另取独立观测、已知基线或留出的标定目标检验。
+
+[回看独立证据和代数自洽](#section-6-3)
+
+</details>
+
+<details class="blog-question">
+<summary>22. 校正后的 Z 深度能直接与原相机深度逐像素比较吗？</summary>
+
+校正可能旋转光轴，需要反投影、变换并投影到公共网格，同时处理遮挡和冲突。
+
+[回看相机坐标系与深度定义](#61-明确变换方向和深度定义)
+
+</details>
+
+**动手验收** 用已知相机和三维点复算投影、外参逆变换和尺度反例。同时报告像素误差与保留比例，再用未参与估计的观测检验标定。

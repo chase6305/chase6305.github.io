@@ -1,7 +1,7 @@
 ---
-title: 'symbol version Qt_5_PRIVATE_API not defined in libQt5Gui.so.5 解决方法'
+title: "如何排查 Qt_5_PRIVATE_API 符号版本冲突"
 date: 2025-02-28
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["Qt", "Shared Libraries", "Troubleshooting"]
 categories: ["编程开发"]
@@ -14,13 +14,17 @@ comments: false
 description: "定位 Qt 版本、模块和平台插件的来源，使用最小程序确认安装组合，避免系统 Qt 与 Python 环境插件混用。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "Qt 模块与 Python 包管理"
-reading_focus: "先找实际加载的 Qt 和插件，不以重装单个包作为所有错误的答案。"
+reading_focus: "用最小窗口复现故障，检查实际加载的 Qt 库和插件。"
 related_posts:
   - "/posts/xcb/post_2"
   - "/posts/gui/qt/jetson"
 ---
 
-`Qt_5_PRIVATE_API not defined` 通常提示插件或扩展加载了不匹配的 Qt 动态库。需要确认“哪个插件”与“哪套 Qt”发生冲突，而不是只根据 PyQt5-sip 版本猜测一个旧版 PyQt5。
+窗口程序启动时报告找不到 Qt 的私有符号。插件和 Qt 主库都已经安装，运行时却可能各自来自一套不同的环境。怎么查出它们实际来自哪里？
+
+<!-- reading-guide -->
+
+以 `symbol version Qt_5_PRIVATE_API not defined in libQt5Gui.so.5` 为例，先找报错涉及的插件，再查它实际加载的 Qt 库。单看 PyQt5-sip 的版本无法确认这两个路径。
 
 ## 1. 记录解释器与 Qt 版本
 
@@ -64,20 +68,56 @@ printenv QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH LD_LIBRARY_PATH
 确需重装时，让包管理器为当前 Python 版本解析一组相容依赖，并保存版本清单。不要把 `PyQt5==5.13.2` 视为所有平台、Python 和系统 Qt 的通用修复版本。
 
 
+## 应用启动失败，先拿掉哪一层依赖？ {#worked-case}
+
+在同一个解释器里做三次独立启动。第一次只导入 Qt 绑定，第二次创建应用和空窗口，第三次再加入业务模块。每次保留首条错误与加载路径，避免上一次进程里已经加载的库影响判断。
+
+假设前两次都成功，第三次才报告平台插件问题。可以把业务导入分成两组，逐组加回并对照插件目录。若单独导入都正常，还要交换导入顺序，检查哪个模块先加载了另一套 Qt。
+
+### 把实际装入的库按阶段列出来 {#mapped-qt}
+
+下载 [qt_paths.py](qt_paths.py)。在有 PyQt5 的 Linux 环境中，先做第一、二次启动。后两次还需要当前项目本来就在用的 OpenCV。如果原程序从桌面启动，也在同一个桌面会话里做实验。
+
+```bash
+python qt_paths.py
+python qt_paths.py --app
+python qt_paths.py --app --cv2 first
+python qt_paths.py --app --cv2 last
+```
+
+脚本在入口、导入、创建应用几个阶段各输出一行 JSON。`first` 在 PyQt5 之前导入 OpenCV，`last` 在绑定导入后、应用创建前导入。`--app` 创建应用后便退出，窗口绘制留给[最小窗口实验](../jetson/#4-最小窗口验证)。
+
+| 字段 | 可以回答的问题 |
+| --- | --- |
+| `core`、`gui` | Python 导入的是哪两个绑定文件？ |
+| `build`、`runtime` | 绑定的编译版本和当前进程的 Qt 版本分别是多少？ |
+| `configured`、`search` | 默认插件目录和创建应用后的搜索列表有哪些？ |
+| `mapped` | 此时进程实际映射了哪些名称含 `libQt5` 或平台插件路径的文件？ |
+
+本次在 Ubuntu 22.04 的 x86_64 环境里使用 PyQt5 5.15.6 和 OpenCV 4.5.4。`build` 和 `runtime` 都为 5.15.3。
+
+导入绑定后，列表中有 QtCore、QtGui、QtWidgets 三个库，还没有平台插件。创建应用后，在 Xvfb 上看到 `libqxcb.so`，在离屏模式下看到 `libqoffscreen.so`。调换两次导入顺序，平台插件路径没有改变。
+
+这个对照没有复现私有符号冲突。若你只拿到 `binding` 行，下一步用同一命令打开插件日志，定位应用创建时的首个错误。`mapped` 依赖 Linux 的 `/proc/self/maps`，读取失败会返回 `null`。它只记录该时刻筛出的文件，早先失败或已卸载的库还要从加载日志里找。公开日志前先去掉本机目录与用户名。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 程序报告 Qt_5_PRIVATE_API 符号错误，包管理器却显示只安装了一个 Qt 版本。还可能漏掉什么？</summary>
 
-1. 记录导入的 Qt binding、Qt 版本和插件目录，检查应用是否同时加载了不兼容的 Qt5/Qt6 组件。
-2. 用同一环境启动最小窗口，再逐步加回 Matplotlib、OpenCV 等依赖；不要在最小窗口尚未成功时调试业务界面。
+应用依赖可能自带 Qt 库或平台插件。查报错进程实际导入的绑定、Qt 版本、插件目录和动态库路径，检查它们是否来自兼容的构建。只看包管理器列出的版本容易遗漏打包在依赖中的文件。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 记录实际导入的是哪个 binding、Qt 版本与插件目录，并检查加载日志。依赖可能把不兼容的 Qt5/Qt6 或其他打包插件路径引入同一进程，需要统一实际加载来源。
-
-2. 用该解释器先开最小窗口，再逐个加入业务依赖。最小窗口失败时先查平台插件、依赖与显示会话；加入某个库后才失败，可据此缩小冲突范围。
+[回看插件和动态库来源的检查](#2-查看插件与动态库来源)
 
 </details>
 
-**通过条件：** 最小窗口和完整应用在同一入口均可启动，记录插件实际路径；不以另一个环境的成功代替目标环境验证。
+<details class="blog-question">
+<summary>2. 最小 Qt 窗口能打开，加入绘图或图像库后才失败。怎样找到首次发生冲突的位置？</summary>
+
+固定解释器和启动方式，每次从新进程增加一个依赖，记录导入顺序、插件搜索路径和首条加载错误。若最小窗口本身就失败，先查平台插件、依赖和显示会话。
+
+[回看最小窗口的验证方法](#3-用最小窗口验收)
+
+</details>
+
+**动手验收** 保留最小窗口、加入单个依赖和完整应用的三组记录。核对每组实际加载的插件与 Qt 库，用真实启动入口复验修复。

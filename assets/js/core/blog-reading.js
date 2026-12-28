@@ -130,9 +130,65 @@ document.addEventListener("DOMContentLoaded", () => {
     if (printScroll?.focusArmed && event.target !== document.body
       && (!printing || printQuery.matches)) cancelPrintScroll();
   });
+
+  const questions = details.filter(section => section.classList.contains("blog-question"));
+  const reviewVisits = new WeakMap();
+  if (questions.length) {
+    // Enhance only the self-test. Other examples and the mobile contents
+    // keep their own disclosure state, even when the reader opens all answers.
+    const tools = document.createElement("div");
+    tools.className = "blog-review-tools";
+    const count = document.createElement("span");
+    const button = document.createElement("button");
+    button.type = "button";
+    const updateAnswers = () => {
+      if (printing) return;
+      const opened = questions.filter(item => item.open).length;
+      const label = opened === questions.length ? "收起全部答案" : "展开全部答案";
+      if (button.textContent !== label) button.textContent = label;
+      const status = `已展开 ${opened} / ${questions.length} 题`;
+      if (count.textContent !== status) count.textContent = status;
+    };
+    button.addEventListener("click", () => {
+      const open = questions.some(item => !item.open);
+      questions.forEach(item => { item.open = open; });
+      updateAnswers();
+    });
+    questions.forEach(item => item.addEventListener("toggle", updateAnswers));
+    updateAnswers();
+    tools.append(count, button);
+    const first = questions[0];
+    const group = first.previousElementSibling;
+    (group?.matches("h3") ? group : first).before(tools);
+  }
+
+  // Back to a fragment normally lands at the start of a long list of
+  // questions or downloads. Remember the precise link on its existing
+  // entry without changing the URL, history state or native fallback.
+  if (questions.length || document.querySelector(".blog-file")) {
+    window.addEventListener("hashchange", event => {
+      const entry = window.navigation?.currentEntry;
+      const point = entry && reviewVisits.get(entry);
+      if (!point || event.oldURL !== point.chapter || event.newURL !== location.href
+          || !point.link.isConnected || point.link.closest("details:not([open])") || printing) return;
+      const focused = document.activeElement;
+      const target = document.querySelector(":target");
+      if (focused !== document.body && focused !== point.heading && focused !== point.link
+          && !focused.contains(target)) return;
+      point.link.focus({preventScroll: true});
+      if (document.activeElement !== point.link) return;
+      const rect = point.link.getBoundingClientRect();
+      const nav = document.querySelector(".hextra-nav-container nav");
+      const top = nav?.getBoundingClientRect().bottom || 0;
+      if (point.top >= top && point.top + rect.height <= innerHeight) {
+        window.scrollBy({top: rect.top - point.top, behavior: "instant"});
+      } else {
+        point.link.scrollIntoView({block: "center", behavior: "instant"});
+      }
+    });
+  }
   const toc = document.querySelector(".blog-mobile-toc");
-  if (!toc) return;
-  toc.addEventListener("click", event => {
+  const followChapter = event => {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const link = event.target.closest("a[href^='#']");
     if (!link) return;
@@ -140,7 +196,13 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!anchor) return;
     const target = anchor.closest("h1, h2, h3, h4, h5, h6") || anchor;
     event.preventDefault();
-    toc.open = false;
+    if (toc?.contains(link)) toc.open = false;
+    const entry = window.navigation?.currentEntry;
+    if (entry && link.closest(".blog-question, .blog-file") && location.hash !== link.hash) {
+      reviewVisits.set(entry, {
+        link, heading: target, chapter: link.href, top: link.getBoundingClientRect().top
+      });
+    }
     // Location.hash retains native fragment history and hashchange semantics.
     // Closing details, focusing and scrolling are synchronous: a later input
     // cannot be overridden by a queued chapter callback.
@@ -148,5 +210,10 @@ document.addEventListener("DOMContentLoaded", () => {
     target.setAttribute("tabindex", "-1");
     target.focus({preventScroll: true});
     target.scrollIntoView({block: "start"});
+  };
+  toc?.addEventListener("click", followChapter);
+  if (toc) document.querySelector(".hextra-toc")?.addEventListener("click", followChapter);
+  document.querySelectorAll(".blog-reading-guide, .blog-question").forEach(section => {
+    section.addEventListener("click", followChapter);
   });
 });

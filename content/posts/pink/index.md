@@ -2,7 +2,7 @@
 title: "Pink 微分逆运动学：任务、约束与控制周期"
 math: true
 date: 2026-02-14
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["Pink", "Inverse Kinematics", "Optimization"]
 categories: ["机器人技术"]
@@ -15,15 +15,19 @@ comments: false
 description: "用一致的残差与 Jacobian 解释 Pink 微分 IK，运行二连杆位置跟踪，验证速度、关节限位和独立停止条件。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "Jacobian、QP 与 Pinocchio"
-reading_focus: "用单关节算例换算局部位移、控制周期与速度限制，再验证多任务求解和停止条件。"
+reading_focus: "把末端位移换成单周期关节速度，检查任务冲突和速度上限。"
 related_posts:
   - "/posts/robotics/kinematics/jacobian"
   - "/posts/robotics/kinematics/pinocchio"
 ---
 
+让机械臂一边接近目标，一边尽量保持手腕朝向。如果两个要求在当前姿态下无法同时满足，这一个控制周期里各个关节该怎么动？
+
+<!-- reading-guide -->
+
 ## Pink 求的是带约束的微分 IK
 
-Pink 依托 Pinocchio 计算运动学，把多个任务的一阶局部近似组合成 QP。它适合在每个控制周期求一个关节速度/切空间增量，再更新机器人配置；不是一次调用就保证找到任意目标的全局 IK。
+Pink 用 Pinocchio 计算运动学，把多个任务在当前位置附近的一阶近似组合成二次规划（QP）。求解得到关节速度或切空间增量，更新配置后再求下一步。每一步处理局部问题，最终能否到达目标还要检查整段迭代。
 
 [官方文档](https://pink-kinematics.github.io/pink/)和[源码仓库](https://github.com/pink-kinematics/pink)是接口与版本的核对入口。具体求解器由 qpsolvers 及已安装的后端提供，不是所有后端都默认可用。
 
@@ -124,20 +128,30 @@ Pink 提供现成的微分 IK 任务框架。Pinocchio + CasADi 则用于构建�
 参考：[Pink 逆运动学接口](https://pink-kinematics.github.io/pink/inverse-kinematics.html)、[任务定义](https://pink-kinematics.github.io/pink/tasks.html)。
 
 
+## 两个末端任务要求相反，求解器会选哪边？ {#worked-case}
+
+把局部问题缩成一个速度 v。两个任务分别希望它达到 +1 和 −1，目标写为 3(v − 1)² + (v + 1)²。展开后得到 4v² − 4v + 4，无约束最小值在 v = 0.5。
+
+若再把速度限制在 −0.2 到 +0.2，最优值变成 +0.2。第一个任务权重更高，仍有 0.8 的误差。这里的 3 是平方项前的系数。若接口先给残差乘权重再平方，要先换算到同一种写法。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 把任务误差从“当前减目标”改成“目标减当前”，原来的任务 Jacobian 还能原样使用吗？</summary>
 
-1. 对每个任务检查误差、雅可比、参考系和权重的单位；修改残差符号时对应雅可比也必须一致。
-2. 制造相互冲突的任务，检查加权折中与严格优先级的差别；QP 可解不代表结果已经满足碰撞和所有硬件限制。
+若 Jacobian 描述的是这个残差对关节增量的导数，残差取反后，导数也要取反。给一个关节正向小扰动，把残差的实际变化与线性预测比较，同时核对坐标系、单位和列顺序。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 误差和 Jacobian 必须使用一致的残差定义、坐标系、关节顺序和单位；若把误差 e 改为 −e，对应 Jacobian 也要变号。可用小扰动对照任务误差变化。
-
-2. 加权 QP 可在冲突任务间折中，高权重不等于严格优先级。QP 可解只说明所建模的目标与约束有数值解，未建模的碰撞、力矩或硬件限制仍不受保证。
+[回看小扰动与残差符号](#残差jacobian-与符号必须成对使用)
 
 </details>
 
-**通过条件：** 小扰动方向与 Jacobian 一致；冲突任务的残差符合加权目标，并明确列出已建模和未建模的硬限制。
+<details class="blog-question">
+<summary>2. 位置任务和姿态偏好冲突，把位置权重设得很大，能得到严格的优先级吗？</summary>
+
+有限权重仍允许两个软任务交换误差。要保证较低层任务不破坏较高层结果，需要显式的层级或约束设计。即使当前 QP 有解，也只说明已建模的问题可解，未加入的碰撞、力矩或设备约束仍须另行检查。
+
+[回看末端任务与姿态任务的权重](#frametask-与-posturetask)
+
+</details>
+
+**动手验收** 用小扰动核对一次残差预测，再改变冲突任务的权重并记录各项残差。列出求解器实际施加的硬限制和仍需单独检查的条件。

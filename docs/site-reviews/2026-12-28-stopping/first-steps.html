@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>两秒小车 · 从可微仿真到解析策略梯度</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#122c48;background:#eef3f7;font:1.05rem/1.75 system-ui,sans-serif;overflow-wrap:anywhere}
+main{max-width:48rem;margin:auto}
+section{background:white;padding:clamp(.95rem,4vw,2.1rem);margin:1.3em 0;border-radius:1em}
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.8em;border-bottom:2px solid #245684;padding-bottom:1em}
+header div{flex:1 1 19em}
+header p{color:#1b568d;font-weight:bold}
+img{width:12em;max-width:100%;height:auto}
+h1,h2,h3,p{margin:0 0 .65em}
+h1,h2{font-size:1.75em;line-height:1.35;text-wrap:balance}
+section>h2,h3{font-size:1.18em;margin-top:1em}
+header :last-child,aside p:last-child,footer p{margin-bottom:0}
+p,summary{text-wrap:pretty}
+aside{padding:1em;background:#edf6fa;border:1px solid #aecbd9;border-radius:.75em;margin-block:1em;font-variant-numeric:tabular-nums}
+dl{margin:.4em 0}
+dl div{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2em .7em;border-top:1px solid #afc6d2;padding:.5em 0}
+dt{flex:1 1 11em}
+dd{margin:0;font-weight:bold}
+label,summary{font-weight:650}
+input{display:block;width:100%;margin:0;min-height:44px;accent-color:#005792}
+.choices{display:flex;gap:.5em;flex-wrap:wrap;margin:.3em 0 .9em}
+button{font:inherit;min-height:44px;border-radius:.5em;border:1px solid #205885;background:white;color:#174878;padding:.25em .7em;max-width:100%;cursor:pointer}
+button[aria-pressed=true]{background:#174878;color:white;text-decoration:underline;text-underline-offset:.25em}
+summary{cursor:pointer;padding:.5em 0;min-height:44px;color:#144f7e}
+details p{border-left:4px solid #0b6d61;padding-left:.8em}
+a{color:#154e87;text-underline-offset:.2em}
+:focus-visible{outline:3px solid #9c4114;outline-offset:3px}
+footer{margin-top:1em;border-top:1px solid #acc3d6;padding-top:.75em}
+@media(max-width:35em){section{border-radius:0;margin:0 0 .8em}img{width:10em}}
+@media(forced-colors:active){:focus-visible{outline-color:Highlight}}
+@page{size:A4;margin:15mm 16mm}
+@media print{
+  body{font-size:12pt;line-height:1.6;color:#111;background:white}
+  main{max-width:none}
+  section{margin:0;padding:0}
+  section+section{break-before:page}
+  header{flex-wrap:nowrap;padding-bottom:.4em}
+  section>h2,h3{margin:.8em 0 .35em}
+  img{width:11em}
+  aside{background:white;margin:.7em 0;padding:.65em}
+  dl div{padding:.25em 0}
+  details::details-content{content-visibility:visible;display:block}
+  summary{list-style:none;color:#111;padding:.4em 0;min-height:0}
+  [data-controls],footer a{display:none}
+  footer{margin-top:.65em}
+}
+</style>
+</head>
+<body>
+<main>
+<section id="simulation">
+<header>
+<div><p>01　可微仿真</p><h1>同一段录像，能预知下一次吗？</h1></div>
+<img src="../../../content/posts/robotics/dynamics/differentiable-simulation/assets/cart-speed.webp" alt="直轨上，蓝色小车朝橙色旗标行驶">
+</header>
+<h2>先看录像</h2>
+<p>三辆车从刻度 0 出发，目标在 3 米处。第一秒末，三辆都在 1 米处。第二秒末，三辆都在 2 米处。我们只要求拍照时到达目标，暂时不要求停住。</p>
+<p>把速度指令输入电脑，让它按运动规则逐秒算出位置，这叫<strong>仿真</strong>。现在把起步速度从每秒 1 米调到 1.1 米。两秒后，三辆车还在一起吗？</p>
+<aside aria-label="调整起步速度">
+<div data-controls hidden>
+<label for="speed">起步速度（米每秒）</label>
+<input id="speed" type="range" min="0.5" max="2" step="0.01" value="1.1">
+<div class="choices">
+<button type="button" value="1">1</button>
+<button type="button" value="1.1">1.1</button>
+<button type="button" value="1.5">1.5</button>
+<button type="button" value="2">2</button>
+</div>
+</div>
+<div role="status" aria-atomic="true">
+<p>起步速度为每秒 <strong data-speed>1.1</strong> 米。看第二秒的规则与终点。</p>
+<dl>
+<div><dt>甲　保持起步速度</dt><dd><span data-hold>2.2</span> 米</dd></div>
+<div><dt>乙　重设为每秒 1 米</dt><dd><span data-reset>2.1</span> 米</dd></div>
+<div><dt>丙　走完剩余距离的一半</dt><dd><span data-sensor>2.05</span> 米</dd></div>
+</dl>
+<p>丙车在第一秒末还差 <b data-left>1.9</b> 米，第二秒走了 <b data-half>0.95</b> 米。</p>
+</div>
+</aside>
+<h2>为什么丙车只多走了 5 厘米？</h2>
+<p>用 1.1 试跑时，三辆车第一秒都多走 10 厘米。甲车第二秒又多走 10 厘米，乙车照旧。丙车量到剩余距离短了 10 厘米，第二秒就少走 5 厘米。</p>
+<p>用终点多走的距离除以速度的增量，三辆车分别得到 <strong>2 秒、1 秒和 0.5 秒</strong>。例如丙车多走 0.05 米，除以每秒 0.1 米，得到 0.5 秒。改变量再缩小十倍，这里的三个比值仍不变。这就是各自的终点位置对起步速度的导数。</p>
+<details>
+<summary>如果甲车想准时到线，该把起步速度调到多少？</summary>
+<p>原来差 1 米。速度每增加每秒 1 米，终点就前进 2 米，所以增加每秒 0.5 米即可。调到每秒 1.5 米，甲车刚好到线。乙车和丙车还没到。记住丙车的路线，它先走 1.5 米，再走 0.75 米。</p>
+</details>
+<footer><p>可微仿真能告诉我们，输入改一点，输出会怎样变。<a href="#policy">接下来改一条规则</a></p></footer>
+</section>
+<section id="policy">
+<header>
+<div><p>02　解析策略梯度 APG</p><h2>同一条规则用两次，怎样改？</h2></div>
+<img src="../../../content/posts/robotics/dynamics/analytic-policy-gradient/assets/cart-feedback.webp" alt="带测距器的小车根据剩余距离选择动作">
+</header>
+<h3>把出发时的决定也交给控制器</h3>
+<p>现在每秒开始时都测一次距离。目标在前方就往前走，越过目标就往回走。每次走多远？把剩余距离乘以一个固定比例 k。这条根据观测选择动作的规则叫作<strong>策略</strong>。</p>
+<p>当 k 为 0.5 时，先走 1.5 米，再走 0.75 米。这和丙车以每秒 1.5 米起步时相同。区别在于现在改一次比例，两次决定都会变。把比例增至 0.51，第一秒会多走 3 厘米。第二秒也会多走吗？</p>
+<p>为了给策略打分，我们把终点和目标相差的米数平方，再除以二，叫作<strong>损失</strong>。走过头和没走够，差得一样远，损失就一样大。</p>
+<aside aria-label="调整反馈比例">
+<div data-controls hidden>
+<label for="gain">每秒走完的比例 k</label>
+<input id="gain" type="range" min="0" max="1.2" step="0.005" value="0.51">
+<div class="choices">
+<button type="button" value="0.5">0.5</button>
+<button type="button" value="0.51">0.51</button>
+<button type="button" value="0.725">0.725</button>
+<button type="button" value="1">1</button>
+<button type="button" value="1.2">1.2</button>
+</div>
+</div>
+<div role="status" aria-atomic="true">
+<p>比例为 <b data-gain>0.51</b>，目标在 3 米处。</p>
+<dl>
+<div><dt>第一秒</dt><dd data-first>向前走 1.53 米</dd></div>
+<div><dt>第二秒</dt><dd data-second>向前走 0.7497 米</dd></div>
+<div><dt>终点</dt><dd><span data-end>2.2797</span> 米</dd></div>
+</dl>
+<p>与目标相距 <b data-error>0.7203</b> 米，损失为 <b data-loss>0.259416045</b>。</p>
+</div>
+</aside>
+<h3>从终点往回算一次</h3>
+<p>当 k 为 0.51 时，只剩 1.47 米给第二秒。乘以 0.51，得到 0.7497 米，比原来少走 0.3 毫米。两秒合起来多走 2.97 厘米。</p>
+<p>在 0.5 处，第一秒的位置对比例的导数是 3。领先量只有一半能保留到终点，贡献 1.5。第二秒又用了一次这个比例，乘上当时剩下的 1.5 米，再贡献 1.5。两项相加，终点对比例的导数是 3。</p>
+<p>在 0.5 处，终点误差为 −0.75 米。损失对位置的导数恰好等于这个误差。把它乘以 3，得到损失对比例的梯度 <strong>−2.25</strong>。沿运动过程把这些影响传回策略参数，就能用 APG 学习。</p>
+<details>
+<summary>怎样用 −2.25 改一次，看看是否更好？</summary>
+<p>选学习率 0.1。从 0.5 减去 0.1 乘以 −2.25，得到 0.725。试跑到 2.773125 米，剩余距离从 0.75 米缩小到 0.226875 米。只改一次就有进步，还没到线。</p>
+</details>
+<footer><p>这里假设速度能立即改变。加上惯性后，还要看车速能不能降下来。<a href="comparison.html">再试 APG 与 PPO</a></p></footer>
+</section>
+</main>
+<script>
+const fmt = number => String(Number(number.toFixed(12)));
+const put = (name, value) => {document.querySelector('[data-' + name + ']').textContent = value;};
+const travel = dx => Math.abs(dx) < 1e-12 ? '没有移动' :
+  (dx > 0 ? '向前走 ' : '往回走 ') + fmt(Math.abs(dx)) + ' 米';
+for (const box of document.querySelectorAll('aside')) {
+  const input = box.querySelector('input');
+  if (input.type !== 'range') continue;
+  const buttons = box.querySelectorAll('button');
+  function update() {
+    const value = input.valueAsNumber;
+    for (const button of buttons) button.setAttribute('aria-pressed',String(Number(button.value)===value));
+    if (input.id === 'speed') {
+      const left = 3 - value;
+      for (const [name,n] of Object.entries({speed:value,hold:2*value,reset:value+1,sensor:value+left/2,left,half:left/2}))
+        put(name,fmt(n));
+    } else {
+      const first = 3 * value, second = (3 - first) * value;
+      const end = first + second, error = 3 - end;
+      put('first',travel(first));
+      put('second',travel(second));
+      for (const [name,n] of Object.entries({gain:value,end,error:Math.abs(error),loss:error**2/2}))
+        put(name,fmt(n));
+    }
+  }
+  for (const button of buttons) button.addEventListener('click',()=>{input.value=button.value; update();});
+  input.addEventListener('input',update);
+  window.addEventListener('pageshow',update);
+  update();
+  box.querySelector('[data-controls]').hidden = false;
+}
+const disclosures = document.querySelectorAll('details');
+let temporarilyOpen = [];
+window.addEventListener('beforeprint',()=>{
+  for (const d of disclosures) if (!d.open) {temporarilyOpen.push(d); d.open=true;}
+});
+window.addEventListener('afterprint',()=>{
+  for (const d of temporarilyOpen) d.open=false;
+  temporarilyOpen=[];
+});
+</script>
+</body>
+</html>

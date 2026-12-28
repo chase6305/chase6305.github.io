@@ -12,7 +12,12 @@
 {{- end -}}
 {{- $anchorAtStart := and (gt .Level 1) $headingAnchorAtStart -}}
 <h{{ .Level }} data-hextra-search-id="{{ .Anchor | safeURL }}" {{- with .Attributes.class }} class="{{ . }}" {{- end }}{{ if $anchorAtStart }} id="{{ .Anchor | safeURL }}" style="scroll-margin-top: 6rem"{{ end }}>
-  {{- .Text | safeHTML -}}
+  {{- /* A short named destination for PDF links can coexist with a published fragment. */ -}}
+  {{- with index .Attributes "data-short-id" -}}
+    <span id="{{ . }}" style="scroll-margin-top: 6rem">{{ $.Text | safeHTML }}</span>
+  {{- else -}}
+    {{- .Text | safeHTML -}}
+  {{- end -}}
   {{- if gt .Level 1 -}}
     {{- if not $anchorAtStart -}}
       <span class="hx:absolute hx:-mt-20" id="{{ .Anchor | safeURL }}"></span>

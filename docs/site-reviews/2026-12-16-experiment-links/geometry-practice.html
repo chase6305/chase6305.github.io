@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>从像素到通行间隙 · 四个几何实验</title>
+<style>
+.lento-camera{margin-block:1.5em;padding:1em;color:var(--chase-text);background:var(--chase-surface);border:1px solid var(--chase-border);border-radius:.8em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.lento-camera .lento-camera__grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14em),1fr));align-items:center;gap:1.25em}.lento-camera svg{display:block;width:min(100%,18em);margin-inline:auto}.lento-camera [data-line],.lento-camera circle{stroke:var(--chase-accent)}.lento-camera circle{fill:var(--chase-accent)}.lento-camera input{accent-color:var(--chase-accent)}.lento-camera [data-current]{color:var(--chase-accent);font-weight:700}.lento-camera [hidden]{display:none!important}.lento-camera [data-controls]{min-width:0}.content .lento-camera p{margin-block:.6em}.lento-camera label{display:block}.lento-camera input[type=range]{display:block;width:100%;height:2em;min-height:44px;margin:0 0 .5em}.lento-camera input[type=checkbox]{width:1em;height:1em}.lento-camera button{margin-top:.8em;color:var(--chase-accent);background:var(--chase-surface-strong);font:inherit;padding:.4em .8em;border:1px solid;border-radius:.4em;cursor:pointer;min-height:44px}@media(max-width:36rem){.lento-camera svg{width:min(100%,12rem)}.lento-camera .lento-camera__grid{gap:.75em}}.lento-camera :is(input,button):focus-visible{outline:3px solid var(--chase-accent);outline-offset:3px}@media(forced-colors:active){.lento-camera :is(input,button):focus-visible{outline-color:Highlight}.lento-camera [data-line],.lento-camera circle{stroke:CanvasText}.lento-camera circle{fill:CanvasText}}.lento-camera>[role=status]{border-top:1px solid var(--chase-border);margin-top:1em;break-inside:avoid}.content .lento-camera>[role=status] p:last-child{margin-bottom:0}@media print{.lento-camera{break-inside:avoid}.lento-camera button,.lento-camera input[type=range]{display:none}.lento-camera svg{max-width:10em}}
+.path-lab{--route:var(--chase-accent);--ink:var(--chase-text);--guide:var(--chase-muted);--panel:var(--chase-surface);--alert:#a13218;color:var(--ink);background:var(--panel);border:1px solid var(--chase-border);border-radius:.75rem;margin-block:1.4rem;padding:clamp(.6rem,3vw,1.25rem);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.dark .path-lab{--alert:#fda888}.path-lab [hidden]{display:none!important}.content .path-lab p{margin-block:.5rem;line-height:1.65}.content .path-lab .path-lab__title{font-size:1.05em;margin-top:0}.content .path-lab .path-lab__note{color:var(--guide);font-size:.94em}.path-lab__stage{display:flex;flex-wrap:wrap;gap:.8rem 1rem;align-items:center;justify-content:center;margin-block:.7rem}.path-lab__diagram{flex:1 1 15rem;min-width:0;max-width:22rem;break-inside:avoid}.path-lab svg{display:block;width:100%;height:auto;overflow:visible}.path-lab svg text{fill:var(--ink);text-anchor:middle;font:600 16px ui-monospace,monospace}.path-lab__grid,.path-lab__candidate{fill:none;stroke:var(--guide);stroke-width:1.6;stroke-dasharray:5 4}.path-lab [data-route]{fill:none;stroke:var(--route);stroke-width:5;stroke-linejoin:round}.path-lab[data-path-lab=slot] [data-route]{stroke-width:2.4;fill:var(--route);fill-opacity:.13}.path-lab__gauge{fill:none;stroke:var(--alert);stroke-width:2.6;stroke-dasharray:5 3}.path-lab__gauge-mark{stroke:var(--alert);stroke-width:1.6}.path-lab [data-node] rect,.path-lab__markers circle{fill:var(--panel);stroke:var(--guide);stroke-width:1.5}.path-lab [data-used] rect{stroke:var(--route);stroke-width:3}.path-lab [data-blocked] rect{stroke:var(--alert);stroke-dasharray:4 2;stroke-width:2}.path-lab__cross{display:none;stroke:var(--alert);stroke-width:3;stroke-linecap:round}.path-lab [data-blocked] .path-lab__cross{display:block}.path-lab [data-limit]{fill:var(--alert);fill-opacity:.075;stroke:var(--alert);stroke-width:2}.path-lab__obstacle{fill:var(--alert);fill-opacity:.18;stroke:var(--alert);stroke-width:1.5}.path-lab__scale{stroke:var(--guide);stroke-width:1.8}.path-lab__controls{flex:1 1 15rem;min-width:0;container:path-controls/inline-size}.path-lab fieldset{display:flex;flex-wrap:wrap;gap:.35rem 1rem;margin:0 0 .7rem;padding:0;min-width:0;border:0}.path-lab .path-lab__cells,.path-lab__actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem}[data-path-lab]:not([data-path-lab=cube]) .path-lab__actions{grid-template-columns:repeat(4,minmax(0,1fr))}@container path-controls (max-width:15rem){.path-lab .path-lab__cells, [data-path-lab]:not([data-path-lab="cube"]) .path-lab__actions {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  .path-lab__actions { grid-template-columns: minmax(0,1fr); }
+}@container path-controls (max-width:8.5rem){.path-lab .path-lab__cells, [data-path-lab]:not([data-path-lab="cube"]) .path-lab__actions {
+    grid-template-columns: minmax(0,1fr);
+  }
+}.path-lab legend{padding:0;font-weight:600}.path-lab label{display:flex;align-items:center;gap:.4em;min-height:44px;cursor:pointer}.path-lab input{margin:0;flex:none;width:1.1em;height:1.1em;accent-color:var(--route)}.path-lab__radius{flex-wrap:wrap;justify-content:space-between}.path-lab input[type=range]{width:100%;min-width:0;height:44px;cursor:pointer}.path-lab button{border-radius:.45rem;background:var(--chase-surface-strong);color:var(--ink);border:1px solid var(--guide);padding:.35em .25em;font:inherit;font-size:.92em;min-width:44px;min-height:44px;cursor:pointer}.path-lab button:hover{text-decoration:underline;text-underline-offset:.2em}.path-lab :is(input,button):focus-visible{outline:2px solid var(--route);outline-offset:3px}.path-lab__result{border-block-start:1px solid var(--chase-border);padding-top:.35rem}.content .path-lab__result p:last-child{margin-bottom:0}@media(forced-colors:active){.path-lab,.dark .path-lab{--ink:CanvasText;--panel:Canvas;--guide:CanvasText;--alert:CanvasText;--route:LinkText}.path-lab svg{forced-color-adjust:none}.path-lab :is(input,button):focus-visible{outline-color:Highlight}}@media print{.path-lab,.dark .path-lab{--ink:#111;--panel:white;--guide:#414141;--alert:#5b291f;--route:#0d447b;break-inside:avoid;padding:.6rem;border-color:#888}.path-lab__controls{display:none}.path-lab__diagram{max-width:265px}.path-lab svg{forced-color-adjust:none}.path-lab__result{break-inside:avoid}.path-lab__stage{break-after:avoid}}
+:root{--chase-accent:#095a75;--chase-text:#192f3e;--chase-muted:#425968;--chase-surface:#f4f8fa;--chase-surface-strong:#e1f1f4;--chase-border:#b8cbd3;--paper:#fff;--b:#a04815;font:107%/1.72 system-ui,pingfang sc,noto sans cjk sc,sans-serif;background:var(--paper);color:var(--chase-text)}@media screen and (prefers-color-scheme:dark){:root{--paper:#0c1821;--chase-accent:#83d9e8;--chase-text:#e3f0fa;--chase-muted:#b2c9d9;--chase-surface:#142631;--chase-surface-strong:#203b49;--chase-border:#456477;--b:#ffb381}.path-lab{--alert:#ffb381}}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:auto;max-width:62rem;padding:0 clamp(1rem,5vw,4rem)2rem;overflow-wrap:anywhere}a,summary{color:var(--chase-accent);text-underline-offset:.22em}:focus-visible{outline:3px solid var(--chase-accent);outline-offset:3px}header,nav,.save,.export{display:flex;align-items:center;flex-wrap:wrap;gap:.6em 1em}header{justify-content:space-between;padding:1.25rem 0;border-bottom:2px solid var(--chase-text)}header span,.kicker{color:var(--chase-accent);font-size:.86rem;font-weight:700;letter-spacing:.06em}h1,h2,h3{text-wrap:balance;line-height:1.32}h1{margin:1.8rem 0 .6rem;font-size:clamp(1.8rem,4.5vw,2.8rem);letter-spacing:-.025em}h2{margin:.25em 0;font-size:clamp(1.28rem,3vw,1.72rem)}.intro,.task{margin:.55rem 0 .9rem}.help,footer,.save span,.export span{color:var(--chase-muted);font-size:.9rem}nav{gap:.5rem}nav a,.save button,.export a{min-height:44px;padding:.42em .8em;border-radius:.45rem;border:1px solid var(--chase-border);background:var(--chase-surface);font:inherit;color:var(--chase-accent);text-decoration:none}nav a{flex:1 1 9em}nav span{margin-right:.4em;font-variant-numeric:tabular-nums;font-weight:700}nav a:hover,.save button:hover,.export a[href]:hover{text-decoration:underline}article{margin-top:1.6rem;border-top:1px solid var(--chase-border);padding:1.5rem 0 .25rem}article:focus{outline-offset:.35rem}.content .lento-camera,.content .path-lab{margin:1rem 0}.content .lento-camera>p:first-child{margin-top:0}.save button,summary{cursor:pointer}.save button,.export a[href]{font-weight:650;color:var(--paper);background:var(--chase-accent);border-color:transparent}.save button+button{background:var(--b)}.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:.7rem;margin:1rem 0}.pair section{padding:.85rem;border:1px solid var(--chase-border);border-top:3px solid var(--chase-accent)}.pair h3{margin:0;color:var(--chase-accent);font-size:1rem}.pair section+section{border-top-color:var(--b)}.pair section+section h3{color:var(--b)}.pair p{margin:.35rem 0 0;font-size:.94rem;white-space:pre-line;font-variant-numeric:tabular-nums}.pair section:not([data-saved]) p{color:var(--chase-muted)}summary,.back{min-height:44px;padding:.45em 0;font-weight:600}.back{display:inline-block;font-size:.9rem}.export{margin-block:1rem;border-top:2px solid var(--chase-text);padding-block-start:1.25rem}.export a:not([href]){color:var(--chase-muted)}@media(max-width:28rem){.content .lento-camera,.content .path-lab,.pair section{padding:.65rem}nav a{flex-basis:7em;padding:.4em .6em}}@media(forced-colors:active){:focus-visible{outline-color:Highlight}.save button,.export a[href]{border-color:ButtonText}}@media print{:root{font-size:10.5pt!important;line-height:1.5;color-scheme:light}body{max-width:none;padding:0}nav,.intro,.help,.save,.back,.export,.pair section:not([data-saved]),summary{display:none}details::details-content{content-visibility:visible;display:block}details p{margin:.6rem 0}details p::before{content:"解答　";font-weight:700}article+article{break-before:page}.pair section,details,.task{break-inside:avoid}header,article{margin:0;padding:.35rem 0}h1{margin:.7rem 0;font-size:1.6rem}.pair{margin:.6rem 0}.pair section{padding:.6rem}.content .lento-camera{padding:.65rem}.content .lento-camera svg{max-width:9rem}.content .path-lab svg{max-height:13rem}}@page{size:auto;margin:13mm;background:#fff}
+
+</style>
+</head>
+<body id="top">
+<header><b>Chase · 几何练习册</b><span>离线版　01 — 04</span></header>
+<main class="content">
+<h1>从像素到通行间隙</h1>
+<p class="intro">选一个问题，预测变化，再调一个参数。把两次结果记为 A 和 B，最后展开解答，看看差异发生在哪一步。</p>
+<nav aria-label="选择实验"><a href="#camera"><span>01</span> 相机反投影</a><a href="#grid"><span>02</span> 三维 A*</a><a href="#shortcut"><span>03</span> 路径简化</a><a href="#slot"><span>04</span> CoACD 截面</a></nav>
+<p class="help">无需联网。记录只保留在当前页面，刷新或关闭前可在页末下载。未启用脚本时可阅读初始结果和解答。</p>
+
+<article id="camera" tabindex="-1">
+  <div class="kicker">01　相机反投影</div>
+  <h2>半个像素，落点相差多远？</h2>
+  <p class="task">保留第 306 列、第 231 行和 600 毫米深度。先用整数索引记录 A，再勾选半像素记录 B。两个坐标会一起增大吗？</p>
+  <section id="lento-camera-0" class="lento-camera" aria-labelledby="lento-camera-0-title">
+  <p id="lento-camera-0-title"><strong>动手算一算，像素偏移怎样影响落点？</strong></p>
+  <p>十字是主点，圆点是选中的像素，虚线表示横纵偏移。相机朝下，图像向右对应世界坐标 x 增大，向下对应 y 减小。</p>
+  <div class="lento-camera__grid">
+    <svg viewBox="0 0 512 512" aria-hidden="true" fill="none" stroke="currentColor">
+      <rect x="2" y="2" width="508" height="508" rx="18" stroke-width="4"/>
+      <path d="M128 2V510M384 2V510M2 128H510M2 384H510" stroke-width="2" opacity=".28"/>
+      <path d="M2 256H510M256 2V510" stroke-width="3" opacity=".65"/>
+      <path d="M241 256H271M256 241V271" stroke-width="7"/>
+      <path data-line d="M256 256H306V231" stroke-dasharray="10 6" stroke-width="5"/>
+      <circle data-point cx="306" cy="231" r="12" stroke-width="6"/>
+    </svg>
+    <div>
+      <p data-static>默认选中第 306 列、第 231 行，深度 600 毫米，使用整数像素索引。</p>
+      <div data-controls hidden>
+
+        <label for="lento-camera-0-u">像素列 u <span aria-hidden="true" data-current="u">306</span></label>
+        <input id="lento-camera-0-u" data-name="u" type="range" value="306" min="16" max="495" step="1">
+
+        <label for="lento-camera-0-v">像素行 v <span aria-hidden="true" data-current="v">231</span></label>
+        <input id="lento-camera-0-v" data-name="v" type="range" value="231" min="16" max="495" step="1">
+
+        <label for="lento-camera-0-depth">深度（毫米） <span aria-hidden="true" data-current="depth">600</span></label>
+        <input id="lento-camera-0-depth" data-name="depth" type="range" value="600" min="300" max="800" step="1">
+
+        <label><input type="checkbox" data-half> 行列各加半个像素</label>
+        <button type="button">恢复示例</button>
+      </div>
+    </div>
+  </div>
+  <div role="status" aria-atomic="true">
+    <p>表面点的世界坐标（毫米）<br><strong data-result>x = 460.0，y = 130.0，z = 200.0</strong></p>
+    <p data-shift>行列各加半像素时，x 会增加 0.600 毫米，y 会减少 0.600 毫米，z 不变。</p>
+    <p>预备点高度 <strong data-approach>250</strong> 毫米。保持当前深度，横移 10 像素对应 <strong data-span>12.00</strong> 毫米。</p>
+  </div>
+
+</section>
+
+  <div class="notes" hidden>
+    <div class="save">
+      <button type="button" data-record="A">记作 A</button>
+      <button type="button" data-record="B">记作 B</button>
+      <span role="status" aria-atomic="true"></span>
+    </div>
+    <div class="pair">
+      <section data-slot="A"><h3>记录 A</h3><p>等待记录</p></section><section data-slot="B"><h3>记录 B</h3><p>等待记录</p></section>
+    </div>
+  </div>
+  <details><summary>查看解答</summary><p>x 从 460.0 增到 460.6 毫米，y 从 130.0 减到 129.4 毫米。每轴相差 0.6 毫米，平面距离约 0.85 毫米。把深度减半再做一次，两轴差值也会减半。</p></details>
+  <a class="back" href="#top">返回目录 ↑</a>
+</article>
+
+<article id="grid" tabindex="-1">
+  <div class="kicker">02　三维 A*</div>
+  <h2>还有空格，为什么走不出去？</h2>
+  <p class="task">选择 26 邻接。只勾选 100、010，记录 A。再勾选 001，记录 B。先看起点周围的三个面，再看通往终点的直线。</p>
+  <section class="path-lab" data-path-lab="cube" aria-labelledby="path-lab-1-title">
+  <p class="path-lab__title" id="path-lab-1-title"><strong>从 000 到 111，最短路有多长？</strong></p>
+  <p class="path-lab__note">三位数字依次表示 x、y、z 坐标。粗线标出一条最短路，叉号表示障碍。每格边长 5&nbsp;cm。</p>
+  <div class="path-lab__stage">
+    <div class="path-lab__diagram">
+      <svg viewBox="0 0 306 300" aria-hidden="true" focusable="false">
+        <path class="path-lab__grid" d="M111 275L264 237 192 126 39 164Z M111 173L264 135 192 24 39 62Z M111 275V173 M264 237V135 M192 126V24 M39 164V62"/>
+        <polyline data-route points="111,275 39,62 192,24"/>
+        <g data-node="0" transform="translate(111 275)"
+            data-used="">
+          <rect x="-22" y="-13" width="44" height="26" rx="6"/>
+          <text y="5.5">000</text>
+          <path class="path-lab__cross" d="M-7 -31L7 -17M-7 -17L7 -31"/>
+        </g>
+        <g data-node="1" transform="translate(264 237)"
+            data-blocked="">
+          <rect x="-22" y="-13" width="44" height="26" rx="6"/>
+          <text y="5.5">100</text>
+          <path class="path-lab__cross" d="M-7 -31L7 -17M-7 -17L7 -31"/>
+        </g>
+        <g data-node="2" transform="translate(39 164)"
+            >
+          <rect x="-22" y="-13" width="44" height="26" rx="6"/>
+          <text y="5.5">010</text>
+          <path class="path-lab__cross" d="M-7 -31L7 -17M-7 -17L7 -31"/>
+        </g>
+        <g data-node="3" transform="translate(192 126)"
+            >
+          <rect x="-22" y="-13" width="44" height="26" rx="6"/>
+          <text y="5.5">110</text>
+          <path class="path-lab__cross" d="M-7 -31L7 -17M-7 -17L7 -31"/>
+        </g>
+        <g data-node="4" transform="translate(111 173)"
+            >
+          <rect x="-22" y="-13" width="44" height="26" rx="6"/>
+          <text y="5.5">001</text>
+          <path class="path-lab__cross" d="M-7 -31L7 -17M-7 -17L7 -31"/>
+        </g>
+        <g data-node="5" transform="translate(264 135)"
+            >
+          <rect x="-22" y="-13" width="44" height="26" rx="6"/>
+          <text y="5.5">101</text>
+          <path class="path-lab__cross" d="M-7 -31L7 -17M-7 -17L7 -31"/>
+        </g>
+        <g data-node="6" transform="translate(39 62)"
+            data-used="">
+          <rect x="-22" y="-13" width="44" height="26" rx="6"/>
+          <text y="5.5">011</text>
+          <path class="path-lab__cross" d="M-7 -31L7 -17M-7 -17L7 -31"/>
+        </g>
+        <g data-node="7" transform="translate(192 24)"
+            data-used="">
+          <rect x="-22" y="-13" width="44" height="26" rx="6"/>
+          <text y="5.5">111</text>
+          <path class="path-lab__cross" d="M-7 -31L7 -17M-7 -17L7 -31"/>
+        </g>
+      </svg>
+    </div>
+    <div class="path-lab__controls" hidden>
+      <fieldset><legend>允许的走法</legend>
+        <label><input type="radio" name="path-lab-1-steps" value="6">6 邻接</label>
+        <label><input type="radio" name="path-lab-1-steps" value="26" checked>26 邻接</label>
+      </fieldset>
+      <fieldset class="path-lab__cells"><legend>勾选要占用的格子</legend>
+        <label><input type="checkbox" value="1" data-cell="100" checked>100</label>
+        <label><input type="checkbox" value="2" data-cell="010" >010</label>
+        <label><input type="checkbox" value="4" data-cell="001" >001</label>
+        <label><input type="checkbox" value="3" data-cell="110" >110</label>
+        <label><input type="checkbox" value="5" data-cell="101" >101</label>
+        <label><input type="checkbox" value="6" data-cell="011" >011</label>
+      </fieldset>
+      <div class="path-lab__actions">
+        <button type="button" data-preset="clear">清空障碍</button>
+        <button type="button" data-preset="trapped">封住起点</button>
+        <button type="button" data-preset="default">恢复示例</button>
+      </div>
+    </div>
+  </div>
+  <div class="path-lab__result" role="status" aria-atomic="true">
+    <p data-settings>26 邻接，障碍格 100。</p>
+    <p><strong data-conclusion>000 → 011 → 111，2 步，共 12.07 cm。</strong></p>
+    <p data-detail>体对角线擦到障碍格。绕行比空地图直连多 3.41 cm。</p>
+  </div>
+
+</section>
+
+  <div class="notes" hidden>
+    <div class="save">
+      <button type="button" data-record="A">记作 A</button>
+      <button type="button" data-record="B">记作 B</button>
+      <span role="status" aria-atomic="true"></span>
+    </div>
+    <div class="pair">
+      <section data-slot="A"><h3>记录 A</h3><p>等待记录</p></section><section data-slot="B"><h3>记录 B</h3><p>等待记录</p></section>
+    </div>
+  </div>
+  <details><summary>查看解答</summary><p>第一次可先走到 001，再沿上层面对角线到 111，共 12.07 厘米。第二次三个轴向出口都被封住，对角移动也会碰到占用格，第一步就走不通。</p></details>
+  <a class="back" href="#top">返回目录 ↑</a>
+</article>
+
+<article id="shortcut" tabindex="-1">
+  <div class="kicker">03　路径简化</div>
+  <h2>再多一厘米，折点还能删吗？</h2>
+  <p class="task">选 9 厘米记作 A，选 10 厘米记作 B。先看直连余量的符号，再比较实际保留的路线。</p>
+  <section class="path-lab" data-path-lab="disk" aria-labelledby="path-lab-2-title">
+  <p class="path-lab__title" id="path-lab-2-title"><strong>半径增加 1 cm，哪条路还能走？</strong></p>
+  <p class="path-lab__note">从 A 到 C，虚线是候选路，粗实线是保留的路。内圆是障碍物，外圈计入了圆盘半径。接触边界也算碰撞。</p>
+  <div class="path-lab__stage">
+    <div class="path-lab__diagram">
+      <svg viewBox="0 0 320 290" aria-hidden="true" focusable="false">
+        <circle data-limit cx="160" cy="155" r="71.5"/>
+        <circle class="path-lab__obstacle" cx="160" cy="155" r="52"/>
+        <path class="path-lab__candidate" d="M30 90L160 25 290 90Z"/>
+        <polyline data-route points="30,90 160,25 290,90"/>
+        <g class="path-lab__markers">
+          <circle cx="30" cy="90" r="5"/><circle cx="160" cy="25" r="5"/><circle cx="290" cy="90" r="5"/>
+        </g>
+        <text x="14" y="96">A</text><text x="160" y="16">B</text><text x="306" y="96">C</text>
+        <text x="160" y="161">40 cm</text>
+        <path class="path-lab__scale" d="M12 264v10m0-5h65m0-5v10"/>
+        <text x="44.5" y="257">50 cm</text>
+      </svg>
+    </div>
+    <div class="path-lab__controls" hidden>
+      <label class="path-lab__radius">圆盘半径 <strong data-radius aria-hidden="true">15 cm</strong>
+        <input type="range" data-name="radius" min="0" max="55" step="1" value="15" aria-valuetext="15 厘米">
+      </label>
+      <div class="path-lab__actions" role="group" aria-label="选择圆盘半径">
+          <button type="button" data-preset="9">9 cm</button>
+          <button type="button" data-preset="10">10 cm</button>
+          <button type="button" data-preset="15">15 cm</button>
+          <button type="button" data-preset="50">50 cm</button>
+      </div>
+      <p class="path-lab__note">先比较 9 和 10 cm，再试 50 cm。后退到 49 cm 时，折线还有余量吗？</p>
+    </div>
+  </div>
+  <div class="path-lab__result" role="status" aria-atomic="true">
+    <p data-settings>圆盘半径 15 cm，膨胀后半径 55 cm。</p>
+    <p><strong data-conclusion>保留折点 B，路线长 223.61 cm。</strong></p>
+    <p data-detail>直连余量 −5 cm，折线余量 +34.44 cm。</p>
+  </div>
+
+</section>
+
+  <div class="notes" hidden>
+    <div class="save">
+      <button type="button" data-record="A">记作 A</button>
+      <button type="button" data-record="B">记作 B</button>
+      <span role="status" aria-atomic="true"></span>
+    </div>
+    <div class="pair">
+      <section data-slot="A"><h3>记录 A</h3><p>等待记录</p></section><section data-slot="B"><h3>记录 B</h3><p>等待记录</p></section>
+    </div>
+  </div>
+  <details><summary>查看解答</summary><p>直连余量从 1 厘米降到零。相切也算碰撞，路线从直连的 200 厘米变为绕行的 223.61 厘米。把半径调到 50 厘米，连原折线也会失效。</p></details>
+  <a class="back" href="#top">返回目录 ↑</a>
+</article>
+
+<article id="slot" tabindex="-1">
+  <div class="kicker">04　CoACD 截面</div>
+  <h2>指标相同，量规都能通过吗？</h2>
+  <p class="task">先用 8 毫米槽宽记录 A，再用 12 毫米记录 B。固定量规宽度 10 毫米，对比组合指标和每侧余量。</p>
+  <section class="path-lab slot-lab" data-path-lab="slot" aria-labelledby="slot-lab-3-title">
+  <p class="path-lab__title" id="slot-lab-3-title"><strong>填充体积不变，量规还能穿过槽口吗？</strong></p>
+  <p class="path-lab__note">正视图中，带叉的虚线框是宽 10 mm、高 4 mm 的量规。上方标槽宽，右边标槽深，单位都是毫米。量规沿垂直于图面的方向穿过槽口。</p>
+  <div class="path-lab__stage">
+    <div class="path-lab__diagram">
+      <svg viewBox="0 0 328 232" aria-hidden="true" focusable="false">
+        <polyline data-route points="32,42 92,42 92,114 188,114 188,42 248,42 248,222 32,222 32,42"/>
+        <rect class="path-lab__gauge" x="110" y="54" width="60" height="24"/>
+        <path class="path-lab__gauge-mark" d="M111 55l58 22m-58 0 58-22"/>
+        <path data-span class="path-lab__scale" d="M92 22v12m0 -6H188m0 -6v12"/>
+        <path data-height class="path-lab__scale" d="M254 42h12m-6 0V114m-6 0h12"/>
+        <text data-width-label x="140" y="17">16</text>
+        <text data-depth-label x="297" y="84">12.00</text>
+      </svg>
+    </div>
+    <div class="path-lab__controls" hidden>
+      <label class="path-lab__radius">槽口宽度 <strong data-width aria-hidden="true">16 mm</strong>
+        <input type="range" data-name="width" min="8" max="24" step="1" value="16" aria-valuetext="16 毫米">
+      </label>
+      <div class="path-lab__actions" role="group" aria-label="选择槽宽">
+          <button type="button" data-preset="8">8 mm</button>
+          <button type="button" data-preset="10">10 mm</button>
+          <button type="button" data-preset="12">12 mm</button>
+          <button type="button" data-preset="16">16 mm</button>
+      </div>
+      <p class="path-lab__note">依次试 8、10、12 mm。组合指标没变，量规与两侧的关系怎样变？</p>
+    </div>
+  </div>
+  <div class="path-lab__result" role="status" aria-atomic="true">
+    <p data-settings>槽宽 16 mm，深度 12.00 mm。</p>
+    <p><strong data-conclusion>量规可通过，每侧横向余量 3.0 mm。</strong></p>
+    <p data-detail>边界距离 8.00 mm，组合指标 8.00 mm。</p>
+  </div>
+
+</section>
+
+  <div class="notes" hidden>
+    <div class="save">
+      <button type="button" data-record="A">记作 A</button>
+      <button type="button" data-record="B">记作 B</button>
+      <span role="status" aria-atomic="true"></span>
+    </div>
+    <div class="pair">
+      <section data-slot="A"><h3>记录 A</h3><p>等待记录</p></section><section data-slot="B"><h3>记录 B</h3><p>等待记录</p></section>
+    </div>
+  </div>
+  <details><summary>查看解答</summary><p>组合指标都约为 7.16 毫米。窄槽每侧重叠 1 毫米，宽槽每侧留出 1 毫米。再选 10 毫米就能看到刚好接触的临界情形。</p></details>
+  <a class="back" href="#top">返回目录 ↑</a>
+</article>
+
+<div class="export" hidden>
+  <a download="geometry-notes.txt">下载实验记录（TXT）</a>
+  <span role="status">记录一次后即可下载。</span>
+</div>
+<footer>这些几何算例只检验给定的相机、栅格和截面条件，未验证机器人实机运动。记录由浏览器本地生成。</footer>
+</main>
+<script>(()=>{"use strict";function t(e,t,n,s){const o=s?.5:0;return[400+(e+o-256)*n/500,100-(t+o-256)*n/500,800-n]}function n(e,n,s,o){const i=t(e,n,s,o);return{surface:i,approachZ:i[2]+50,span:10*s/500,halfStep:.5*s/500}}if(typeof module!="undefined"&&module.exports){module.exports={world:t,measure:n};return}for(const r of document.querySelectorAll(".lento-camera")){const t=e=>r.querySelector(e),s=t("[data-controls]");if(!s||!s.hidden)continue;const i=[...s.querySelectorAll("input[type=range]")],o=t("[data-half]"),a=t("[data-point]");if(i.length!==3||!o||!a)continue;function e(){const[r,c,l]=i.map(e=>(t('[data-current="'+e.dataset.name+'"]').textContent=e.value,e.valueAsNumber)),{surface:d,approachZ:u,span:h,halfStep:m}=n(r,c,l,o.checked),[f,p,g]=d.map(e=>e.toFixed(1));t("[data-result]").textContent="x = "+f+"，y = "+p+"，z = "+g,t("[data-approach]").textContent=u,t("[data-span]").textContent=h.toFixed(2);const e=m.toFixed(3),s=o.checked?.5:0;t("[data-shift]").textContent=o.checked?"与整数索引相比，x 增加 "+e+" 毫米，y 减少 "+e+" 毫米，z 不变。":"行列各加半像素时，x 会增加 "+e+" 毫米，y 会减少 "+e+" 毫米，z 不变。",a.setAttribute("cx",r+s),a.setAttribute("cy",c+s),t("[data-line]").setAttribute("d","M256 256H"+(r+s)+"V"+(c+s))}s.addEventListener("input",e),t("button").addEventListener("click",()=>{for(const e of i)e.value=e.defaultValue;o.checked=!1,e()}),e(),s.hidden=!1,t("[data-static]").hidden=!0}})()</script>
+<script>(()=>{"use strict";const e=["000","100","010","110","001","101","011","111"];function t(e,t){const n=e^t;return(n&1)+(n>>1&1)+(n>>2)}function n(e,n){if(![6,26].includes(e)||!Array.isArray(n)||n.some(e=>!Number.isInteger(e)||e<1||e>6))throw Error("Invalid cube configuration");const c=new Set(n),a=7,o=e=>t(e,a)**.5,s=Array(8).fill(1/0),r=Array(8).fill(-1);s[0]=0;const i=new Set([0]);for(;i.size;){const n=[...i].sort((e,t)=>s[e]+o(e)-(s[t]+o(t))||o(e)-o(t)||e-t)[0];if(i.delete(n),n===a){const e=[];for(let t=a;t>=0;t=r[t])e.unshift(t);return{route:e,length:5*s[n]}}for(let o=0;o<8;o++){const a=t(n,o);if(a===0||e===6&&a>1)continue;const l=n^o;let d=!0;for(let e=l;e;e=e-1&l)if(c.has(n^e)){d=!1;break}const u=s[n]+a**.5;if(!d||u>=s[o])continue;s[o]=u,r[o]=n,i.add(o)}}return{route:[],length:null}}function s(e){if(!Number.isInteger(e)||e<0||e>55)throw Error("Invalid radius");const t=40+e,n=50-t,s=1e4/Math.hypot(100,50)-t,o=n>0?200:s>0?2*Math.hypot(100,50):null;return{limit:t,direct:n,detour:s,length:o}}function o(e){if(!Number.isInteger(e)||e<8||e>24)throw Error("Invalid slot width");const t=192/e,n=Math.min(e/2,t),s=Math.cbrt(3*192*8/(4*Math.PI));return{depth:t,gap:(e-10)/2,boundary:n,radius:s,score:Math.max(n,s)}}const i=(e,t)=>(e<0?"−":e>0?"+":"")+(e<0?-e:e).toFixed(t)+" cm";function a(t,s){const o=[...t.querySelectorAll("[data-node]")],r=o.map(e=>{const t=e.transform.baseVal.getItem(0).matrix;return t.e+","+t.f}),i=[...s.querySelectorAll("[type=radio]")],a=[...s.querySelectorAll("[type=checkbox]")];return t=>{if(t){const e={clear:[],trapped:[1,2,4],default:[1]}[t];a.forEach(t=>{t.checked=e.includes(+t.value)}),t==="default"&&(i.find(e=>e.value==="26").checked=!0)}const l=+i.find(e=>e.checked).value,c=a.filter(e=>e.checked).map(e=>+e.value),{route:s,length:d}=n(l,c);o.forEach((e,t)=>{e.toggleAttribute("data-used",s.includes(t)),e.toggleAttribute("data-blocked",c.includes(t))});const u=c.map(t=>e[t]).join("、"),h=l+" 邻接，"+(u?"障碍格 "+u:"没有障碍")+"。";if(!s.length)return{settings:h,points:"",conclusion:"没有可行路径。",detail:"保留当前邻接规则，尝试移除一个障碍。空路径没有可比较的长度。"};const m=s.map(t=>e[t]).join(" → ")+"，"+(s.length-1)+" 步，共 "+d.toFixed(2)+" cm。",f=l===6?"每一步只能改变一个坐标，每次走 5 cm。":c.length?"体对角线擦到障碍格。绕行比空地图直连多 "+(d-5*3**.5).toFixed(2)+" cm。":"三个坐标同时变化，一步就能走完体对角线。";return{points:s.map(e=>r[e]).join(" "),settings:h,conclusion:m,detail:f}}}function r(e,t){const n=t.querySelector("[type=range]");return o=>{o&&(n.value=o);const a=n.valueAsNumber,{limit:l,direct:r,detour:d,length:c}=s(a);n.setAttribute("aria-valuetext",a+" 厘米"),t.querySelector("[data-radius]").textContent=a+" cm",e.querySelector("[data-limit]").setAttribute("r",l*1.3);const u="圆盘半径 "+a+" cm，膨胀后半径 "+l+" cm。",h=c===null?"":r>0?"30,90 290,90":"30,90 160,25 290,90",m=c===null?"原折线也与障碍相交，需要重新规划。":(r>0?"从 A 直达 C":"保留折点 B")+"，路线长 "+c.toFixed(2)+" cm。",f="直连余量 "+i(r,0)+"，折线余量 "+i(d,2)+"。";return{points:h,settings:u,conclusion:m,detail:f}}}function c(e,t){const n=t.querySelector("[type=range]");return s=>{s&&(n.value=s);const i=n.valueAsNumber,{depth:a,gap:r,boundary:h,score:m}=o(i),l=140-3*i,d=140+3*i,c=42+6*a;n.setAttribute("aria-valuetext",i+" 毫米"),t.querySelector("[data-width]").textContent=i+" mm",e.querySelector("[data-span]").setAttribute("d",`M${l} 22v12m0 -6H${d}m0 -6v12`),e.querySelector("[data-height]").setAttribute("d",`M254 42h12m-6 0V${c}m-6 0h12`),e.querySelector("[data-width-label]").textContent=i;const u=e.querySelector("[data-depth-label]");u.setAttribute("y",48+3*a),u.textContent=a.toFixed(2);const f=`32,42 ${l},42 ${l},${c} ${d},${c} ${d},42 248,42 248,222 32,222 32,42`,p="槽宽 "+i+" mm，深度 "+a.toFixed(2)+" mm。",g=r>0?"量规可通过，每侧横向余量 "+r.toFixed(1)+" mm。":r===0?"量规刚好接触两侧，横向余量为零。":"量规与两侧各重叠 "+(-r).toFixed(1)+" mm。",v="边界距离 "+h.toFixed(2)+" mm，组合指标 "+m.toFixed(2)+" mm。";return{points:f,settings:p,conclusion:g,detail:v}}}function l(e){const t=e.querySelector(".path-lab__controls"),s=e.querySelector("[data-route]"),o={cube:a,disk:r,slot:c}[e.dataset.pathLab],i=o(e,t);function n(t){const{points:n,settings:o,conclusion:a,detail:r}=i(t);s.setAttribute("points",n),e.querySelector("[data-settings]").textContent=o,e.querySelector("[data-conclusion]").textContent=a,e.querySelector("[data-detail]").textContent=r}n(),t.addEventListener("input",()=>n()),t.querySelectorAll("button").forEach(e=>e.addEventListener("click",()=>n(e.dataset.preset))),t.hidden=!1}if(typeof module!="undefined"&&module.exports&&(module.exports={cube:n,disk:s,slot:o}),typeof document=="undefined")return;for(const e of document.querySelectorAll("[data-path-lab]")){const t=e.cloneNode(!0);try{l(e)}catch{e.replaceWith(t)}}})()</script>
+<script>(()=>{"use strict";const e=document.querySelector(".export"),t=e.querySelector("a");function n(){const n=["从像素到通行间隙 · 实验记录"];let s=0;for(const e of document.querySelectorAll("article")){const t=e.querySelectorAll("[data-slot][data-saved]");if(!t.length)continue;n.push("",e.querySelector("h2").textContent);for(const e of t)n.push(e.querySelector("h3").textContent,e.querySelector("p").textContent),s++}t.href="data:text/plain;charset=utf-8,"+encodeURIComponent("﻿"+n.join(`
+`)+`
+`),e.querySelector("[role=status]").textContent="已记录 "+s+" / 8 组结果。"}for(const o of document.querySelectorAll("article")){const t=o.querySelector("[data-controls],.path-lab__controls");if(!t||t.hidden)continue;const s=o.querySelector(".notes"),i=o.querySelector("section[aria-labelledby] > [role=status]");for(const e of s.querySelectorAll("[data-record]"))e.addEventListener("click",()=>{const r=e.dataset.record,o=[];if(t.hasAttribute("data-controls")){const[e,n,s]=[...t.querySelectorAll("input[type=range]")].map(e=>e.value);o.push("第 "+e+" 列，第 "+n+" 行，深度 "+s+" 毫米，"+(t.querySelector("[data-half]").checked?"行列各加半像素。":"整数索引。"))}for(const e of i.querySelectorAll("p"))o.push(e.innerText);const a=s.querySelector('[data-slot="'+r+'"]'),c=a.hasAttribute("data-saved");a.querySelector("p").textContent=o.join(`
+`),a.setAttribute("data-saved",""),s.querySelector("[role=status]").textContent=(c?"已更新 ":"已记录 ")+r+"。",n()});s.hidden=!1,e.hidden=!1}})()</script>
+
+</body>
+</html>

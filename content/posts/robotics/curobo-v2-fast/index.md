@@ -1,20 +1,20 @@
 ---
 title: "cuRoboV2-Fast 详解：B 样条、力矩约束与 GPU 时间优化"
 date: 2026-11-05
-lastmod: 2026-11-13
+lastmod: 2026-12-27
 draft: false
 tags: ["cuRobo", "Motion Planning", "Trajectory Optimization", "Robotics", "CUDA", "Dynamics", "Paper Notes"]
 categories: ["机器人"]
 authors: ["chase"]
-summary: "从路径与时间的区别出发，推导 cuRoboV2-Fast 的 B 样条、TimeOpt 链式法则与负载力矩约束，再核对 GPU RRT、计算复用、实验口径和 V2 Python 接口，并提供可运行的标量算例。"
-description: "从路径与时间的区别出发，推导 cuRoboV2-Fast 的 B 样条、TimeOpt 链式法则与负载力矩约束，再核对 GPU RRT、计算复用、实验口径和 V2 Python 接口，并提供可运行的标量算例。"
+summary: "同一条路径，机械臂带上负载后还能走多快？用标量算例推导 cuRoboV2-Fast 的时间参数化，核对速度、加速度与力矩约束。"
+description: "同一条路径，机械臂带上负载后还能走多快？用标量算例推导 cuRoboV2-Fast 的时间参数化，核对速度、加速度与力矩约束。"
 contentLanguage: "zh-CN"
 math: true
 toc: true
 imageZoom: true
 images: ["assets/planning-pipeline.webp"]
-reading_prerequisites: "关节运动学、链式法则与刚体动力学基础；理解路径参数化和数值优化会更容易阅读 TimeOpt"
-reading_focus: "先分清路径、时间律和执行轨迹，再沿平方路径速度推导约束；最后将论文的不同计时口径与固定源码的规划接口对齐。"
+reading_prerequisites: "关节运动学、链式法则与刚体动力学。"
+reading_focus: "沿同一几何路径比较速度曲线，检查执行时间和力矩上限。"
 related_posts:
   - "/posts/trajectory/toppra"
   - "/posts/trajectory/ruckig"
@@ -23,11 +23,17 @@ related_posts:
   - "/posts/cuda/warp"
 ---
 
-让机械臂尽快绕开障碍，需要同时回答两个问题：**沿哪条路径运动，以及沿这条路径怎样分配时间。** 一个几何上更短的路径，可能经过重力负担大、力矩余量小的姿态，执行起来反而更慢。拿起物体后，碰撞几何和惯性都发生变化，空手时可行的运动也未必还能执行。
+两条路线都能绕开障碍，机械臂沿着短的那条走就一定更快吗？除了路径长度，还得看每一段能加速到什么程度。
+
+<!-- reading-guide -->
+
+一个几何上更短的路径，可能经过重力负担大、力矩余量小的姿态，执行起来反而更慢。拿起物体后，碰撞几何和惯性都发生变化，空手时可行的运动也未必还能执行。
 
 cuRoboV2-Fast 将路径优化、负载动力学和时间分配放在同一条 GPU 规划流水线中。理解它的重点，是把“计算一条轨迹花多久”和“机器人执行这条轨迹花多久”分开，再看两种时间分别由哪些设计改善。
 
-本文依据 Balakumar Sundaralingam、Adithyavairavan Murali 和 Stan Birchfield 的 [《cuRoboV2-Fast: Fast Torque-Limited Collision-Free Motion Planning》arXiv v1](https://arxiv.org/html/2611.06913v1)，发布于 **2026-11-04**。实现部分核对 [NVlabs/curobo](https://github.com/NVlabs/curobo) 的固定提交 [`b29a8c2ee6869585bb05b056b9ab53b9c0753106`](https://github.com/NVlabs/curobo/tree/b29a8c2ee6869585bb05b056b9ab53b9c0753106)。论文描述的方法、当前源码的默认设置与本文构造的数学例子，会在对应章节分别说明。
+本文依据 Balakumar Sundaralingam、Adithyavairavan Murali 和 Stan Birchfield 的 [《cuRoboV2-Fast: Fast Torque-Limited Collision-Free Motion Planning》arXiv v1](https://arxiv.org/html/2611.06913v1)，发布于 **2026-11-04**。
+
+实现部分核对 [NVlabs/curobo](https://github.com/NVlabs/curobo) 的固定提交 [`b29a8c2ee6869585bb05b056b9ab53b9c0753106`](https://github.com/NVlabs/curobo/tree/b29a8c2ee6869585bb05b056b9ab53b9c0753106)。论文描述的方法、当前源码的默认设置与本文构造的数学例子，会在对应章节分别说明。
 
 官方仓库已经进入 V2 API：本文使用 `MotionPlanner`，不沿用 V1 的 `MotionGen` 调用方式。`cuRoboV2-Fast` 是论文的方法名称，本文所核对的实现位于上述仓库提交中，不是需要另找同名 pip 包才能使用的接口。
 
@@ -450,7 +456,9 @@ x(s)&=0.25+(s-0.5)^2.
 \end{aligned}
 $$
 
-在 $s=0.5$ 处，先求路径导数：$q'=0.825$、$q''=0.3$、$q'''=-0.6$；时间函数给出 $x=0.25$、$x'=0$、$x''=2$。此处 $\sqrt x=0.5$，因此速度为 $0.825\times0.5=0.4125$，加速度为 $0.3\times0.25=0.075$。jerk 的 $x'$ 项为零，剩下 $0.5\times[(-0.6)\times0.25+0.825\times2/2]=0.3375$。位置与三个导数汇总如下：
+在 $s=0.5$ 处，先求路径导数：$q'=0.825$、$q''=0.3$、$q'''=-0.6$；时间函数给出 $x=0.25$、$x'=0$、$x''=2$。
+
+此处 $\sqrt x=0.5$，因此速度为 $0.825\times0.5=0.4125$，加速度为 $0.3\times0.25=0.075$。jerk 的 $x'$ 项为零，剩下 $0.5\times[(-0.6)\times0.25+0.825\times2/2]=0.3375$。位置与三个导数汇总如下：
 
 | 量 | 数值 |
 | --- | --- |
@@ -477,54 +485,129 @@ $$
 
 仓库使用 Apache-2.0，示例机器人资源还有各自的许可证，具体见仓库的 `LICENSE` 与 `LICENSE_ASSETS`。独立数值算例和一次成功的 GPU 调用，都不替代自己的场景、负载与控制系统验证。
 
+## 同样的起止速度，走完这一段要多久？ {#worked-case}
+
+取路径参数增量 0.3，起点和终点的参数速度分别为每秒 1 和 2。若段内参数加速度恒定，时间平均速度为每秒 1.5，走完这一段需要 0.2 s。
+
+若误把两个速度的平方先平均再开根号，得到约 1.581，算出的时长约为 0.190 s。平方速度便于表达约束，积分时间时仍须回到所假设的段内运动规律。仅给出端点速度而不限制中间变化，时长并不唯一。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+### 规划路径和 B 样条 {#review-1}
 
-1. 路径 q(s)、时间律 s(t) 与执行轨迹 q(s(t)) 分别决定什么？
-2. 为什么统一减速不能解决所有力矩问题？
-3. RRT 的粗检查路线为什么还需要拟合、优化与最终检查？
-4. 三次 B 样条的四点局部支撑怎样同时帮助前向、反向和带状求解？
-5. 控制点、样条结点与输出采样点为什么不能混称为轨迹长度？
-6. 从 x(s)=ṡ² 怎样推导关节速度、加速度和 jerk？
-7. 三次逆动力学调用怎样得到 A、D、g，依赖哪些模型假设？
-8. 为什么 TimeOpt 的局部高效求解不意味着全局最优？
-9. 物体几何附着与负载惯性更新各自改变什么？
-10. 规划时间、计划执行时长和真机周期为什么不能直接比较？
-11. 当前 V2 的 RRT 选择、TimeOpt 开关和求解轮次怎样显式配置？
-12. 为什么需要按输出自身的关节名称、有效长度与时间戳接入控制器？
+<details class="blog-question">
+<summary>1. 路径 q(s)、时间律 s(t) 与执行轨迹 q(s(t)) 分别决定什么？</summary>
 
-<details>
-<summary>参考答案与解析（12 项，顺序对应上文）</summary>
+q(s) 决定关节空间几何路线，s(t) 决定沿路何时到达，q(s(t)) 才是按时间执行的轨迹。均匀 s 采样不等于均匀时间采样。
 
-1. q(s) 决定关节空间几何路线，s(t) 决定沿路何时到达，q(s(t)) 才是按时间执行的轨迹；均匀 s 采样不等于均匀时间采样。
-
-2. 减速可减小惯性与速度相关项，却不消除静态重力力矩。负载让某姿态的重力力矩超界时，任意慢仍可能不可行，需换姿态或路径。
-
-3. RRT 路线只通过其离散几何检查，未必满足平滑、导数、力矩与最终采样要求；拟合还可能改变路径，因此必须再优化与验证。
-
-4. 每个样条位置只依赖四个局部控制点，前向计算和梯度只涉及邻近变量，系统矩阵因局部耦合呈带状；局部支撑不代表全局约束彼此独立。
-
-5. 控制点是待优化系数，结点划分基函数参数区间，输出采样点是求值位置或时刻；它们数目不同，均不能直接当作物理执行时长。
-
-6. 正向 ṡ=√x，s̈=x′/2；因此 q̇=q′√x，q̈=q″x+q′x′/2，q⃛=√x(q‴x+3q″x′/2+q′x″/2)。撇号均为对 s 求导，起停边界另行处理。
-
-7. g=ID(q,0,0)，A=ID(q,0,q′)−g，D=ID(q,q′,q″)−g；于是 τ=Ax′/2+Dx+g。依赖刚体惯性及速度二次项结构，线性摩擦、接触等需额外建模。
-
-8. TimeOpt 固定几何，只求当前路径的时间律，并采用具体参数化、有限采样与局部数值方法；不能据求解速度证明跨所有路径的全局最优。
-
-9. 几何附着改变碰撞包络与扫掠体积，惯性更新改变质量、重心和动力学力矩。只更新一个不能替代另一个。
-
-10. 规划时间是生成方案的计算延迟，执行时长是轨迹规定的物理时间；本文真机周期是完成一次抓放的总时间，还包括夹爪与其他处理。它与控制器的更新间隔不同，也不能直接由规划时间取倒数得到。
-
-11. 本文固定版本显式设 graph_planner_algorithm="rrt"、enable_timeopt=True，并在 plan_pose 调用中设 max_attempts=1；enable_graph_attempt=0 允许首轮图规划。配置默认图规划仍为 prm，应以正文完整例子的配置与调用为准。
-
-12. 输出可能含活动臂以外关节、缓冲填充与实际有效区间；必须按 joint_names、有效长度和时间戳映射、裁剪、重采样，再检查当前状态与控制接口，不能直接把全部数组按固定列数下发。
+[回看路径和时间的定义](#problem)
 
 </details>
 
-**通过条件：** timeopt_sanity.py --check 通过，手算链式法则与静态负载反例；GPU 成功查询只验证对应配置，执行前仍需完整几何、约束与控制接口检查。
+<details class="blog-question">
+<summary>2. 为什么统一减速不能解决所有力矩问题？</summary>
 
+文中的静止姿态挂上 2 千克负载后，需要 11.2815 N·m 的重力力矩，已经超过 5 N·m 的上限。即使到达时速度和加速度都为零，这一项仍然存在。要重新考虑负载、关节姿态或路径。
+
+[回看水平静止时的力矩](#63-负载为何会迫使路径变化)
+
+</details>
+
+<details class="blog-question">
+<summary>3. RRT 的粗检查路线为什么还需要拟合、优化与最终检查？</summary>
+
+RRT 路线只通过其离散几何检查，未必满足平滑、导数、力矩与最终采样要求。拟合还可能改变路径，因此必须再优化与验证。
+
+[回看树搜索与后续验证](#rrt)
+
+</details>
+
+<details class="blog-question">
+<summary>4. 三次 B 样条的四点局部支撑怎样同时帮助前向、反向和带状求解？</summary>
+
+每个样条位置只依赖四个局部控制点，前向计算和梯度只涉及邻近变量，系统矩阵因局部耦合呈带状。局部支撑不代表全局约束彼此独立。
+
+[回看带状结构的来源](#banded)
+
+</details>
+
+<details class="blog-question">
+<summary>5. 控制点、样条结点与输出采样点为什么不能混称为轨迹长度？</summary>
+
+控制点是待优化系数，结点划分基函数参数区间，输出采样点是求值位置或时刻。它们数目不同，均不能直接当作物理执行时长。
+
+[回看控制点和参数区间](#spline)
+
+</details>
+
+### 时间律与力矩约束 {#review-6}
+
+<details class="blog-question">
+<summary>6. 从 x(s)=ṡ² 怎样推导关节速度、加速度和 jerk？</summary>
+
+正向 ṡ=√x，s̈=x′/2。因此 q̇=q′√x，q̈=q″x+q′x′/2，q⃛=√x(q‴x+3q″x′/2+q′x″/2)。撇号均为对 s 求导，起停边界另行处理。
+
+[回看逐阶链式法则](#51-从路径导数得到真实时间导数)
+
+</details>
+
+<details class="blog-question">
+<summary>7. 三次逆动力学调用怎样得到 A、D、g，依赖哪些模型假设？</summary>
+
+g=ID(q,0,0)，A=ID(q,0,q′)−g，D=ID(q,q′,q″)−g。于是 τ=Ax′/2+Dx+g。依赖刚体惯性及速度二次项结构，线性摩擦、接触等需额外建模。
+
+[回看三次逆动力学计算](#62-如何用现有逆动力学获得系数)
+
+</details>
+
+<details class="blog-question">
+<summary>8. 为什么 TimeOpt 的局部高效求解不意味着全局最优？</summary>
+
+TimeOpt 固定几何，只求当前路径的时间律，并采用具体参数化、有限采样与局部数值方法。不能据求解速度证明跨所有路径的全局最优。
+
+[回看固定几何的优化边界](#53-timeopt-改善什么不能改变什么)
+
+</details>
+
+<details class="blog-question">
+<summary>9. 物体几何附着与负载惯性更新各自改变什么？</summary>
+
+几何附着改变碰撞包络与扫掠体积，惯性更新改变质量、重心和动力学力矩。只更新一个不能替代另一个。
+
+[回看抓取后需要更新的两类量](#grasp)
+
+</details>
+
+### 对照计时和输出接口 {#review-10}
+
+<details class="blog-question">
+<summary>10. 规划时间、计划执行时长和真机周期为什么不能直接比较？</summary>
+
+规划时间是生成方案的计算延迟，执行时长是轨迹规定的物理时间。本文真机周期是完成一次抓放的总时间，还包括夹爪与其他处理。它与控制器的更新间隔不同，也不能直接由规划时间取倒数得到。
+
+[回看三个计时口径](#experiments)
+
+</details>
+
+<details class="blog-question">
+<summary>11. 文中固定版本怎样选用 RRT、打开 TimeOpt 并限定为一轮求解？</summary>
+
+在配置中指定 `graph_planner_algorithm="rrt"` 和 `enable_timeopt=True`。调用 `plan_pose` 时设 `max_attempts=1` 和 `enable_graph_attempt=0`，让第一轮即有资格尝试图规划。默认的图规划器为 PRM。
+
+[回看固定提交的配置和调用](#123-一个-v2-风格的姿态规划骨架)
+
+</details>
+
+<details class="blog-question">
+<summary>12. 为什么需要按输出自身的关节名称、有效长度与时间戳接入控制器？</summary>
+
+输出可能含活动臂以外关节、缓冲填充与实际有效区间。必须按 joint_names、有效长度和时间戳映射、裁剪、重采样，再检查当前状态与控制接口，不能直接把全部数组按固定列数下发。
+
+[回看输出关节的映射和时间戳](#limits)
+
+</details>
+
+**动手验收** 运行 `python3 -B timeopt_sanity.py --check`，手算链式法则和静态负载反例。对一条规划结果分别核对关节名称、有效区间和时间戳。单次 GPU 查询成功还需要配合完整的几何、约束与控制接口检查。
 
 ## 参考资料
 

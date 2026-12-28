@@ -1,7 +1,7 @@
 ---
 title: "大模型分布式训练与显存优化指南：从 DDP、ZeRO 到 FSDP"
 date: 2026-08-27
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["Distributed Training", "GPU Memory", "PyTorch"]
 categories: ["人工智能"]
@@ -13,14 +13,18 @@ images: ["assets/zero-memory-comparison.png"]
 description: "建立训练显存账本，解释 DDP、NCCL、ZeRO 与 FSDP 的数据所有权，用双进程实验验证变长 token 的累积梯度，并梳理混合精度与 OOM 排查。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "PyTorch 训练循环与 GPU 基础"
-reading_focus: "沿参数、梯度、优化器状态和激活的生命周期追踪显存，不只计算权重大小。"
+reading_focus: "对照前向、反向和参数更新，找出哪些张量同时占着显存。"
 related_posts:
   - "/posts/ai/internvl-3-5"
   - "/posts/cuda/warp"
   - "/posts/ai/transformer-attention"
 ---
 
-一个 1B 模型，BF16 权重只有 2 GB，为什么训练时仍可能占用十几 GB，甚至在第一次 `optimizer.step()` 才 OOM？因为权重只是训练状态的一部分，激活、梯度、优化器状态和通信缓冲会在不同阶段分配与释放。
+一个有十亿个参数的模型，用 BF16 存权重只需约 2 GB。为什么训练时显存占用能涨到十几 GB，甚至第一次更新参数才报显存不足？
+
+<!-- reading-guide -->
+
+权重只是训练状态的一部分。激活、梯度、优化器状态和通信缓冲会在不同阶段占用显存。第一次调用 `optimizer.step()` 时还可能新建优化器状态。
 
 **本文围绕两个问题展开：每张 GPU 此刻持有什么，以及下一次通信为什么发生。** 先用同一份 1B 显存账本比较 DDP 与 ZeRO，再沿集合通信理解 FSDP，最后定位实际训练峰值。
 
@@ -82,6 +86,7 @@ $$
 | World Size | 默认通信组的总进程数 | 2 节点 × 8 GPU = 16 |
 | Process Group | 一组参与同一 Collective 的 Rank | DP、TP、PP 可使用不同通信组 |
 | Node | 一台服务器 | 节点内常有 NVLink，节点间常用 InfiniBand/RoCE |
+{.table-readable}
 
 `rank` 不是 GPU 编号，`local_rank` 才通常用于选择本机 CUDA device。多维并行时，同一个 Rank 可能同时属于一个数据并行组、一个张量并行组和一个流水线组。
 
@@ -413,7 +418,9 @@ $$
 N_{\mathrm{valid}}=\sum_{r,j}n_{rj}.
 $$
 
-在默认 DDP 按 $K$ 个数据并行 Rank 平均梯度的条件下，每次反向应使用 $K S_{rj}/N_{\mathrm{valid}}$，并在窗口末尾同步。分母必须提前从整个窗口的有效标签数汇总，排除 padding 与 `ignore_index`，且整个窗口的 $N_{\mathrm{valid}}>0$；此时不要再除以累积步数。这里由目标函数推导权重，使用自定义通信 hook 或其他 Loss 归约方式时需要重新推导。
+在默认 DDP 按 $K$ 个数据并行 Rank 平均梯度的条件下，每次反向应使用 $K S_{rj}/N_{\mathrm{valid}}$，并在窗口末尾同步。
+
+分母必须提前从整个窗口的有效标签数汇总，排除 padding 与 `ignore_index`，且整个窗口的 $N_{\mathrm{valid}}>0$；此时不要再除以累积步数。这里由目标函数推导权重，使用自定义通信 hook 或其他 Loss 归约方式时需要重新推导。
 
 这与 [InternVL 的 Square averaging](/posts/ai/internvl-3-5/#52-square-averaging-如何改变样本权重)回答的是同一个问题：训练究竟希望每个 token 等权，还是每个样本按另一种规则加权？先确定目标，再决定分母。
 
@@ -436,7 +443,9 @@ python -B ddp_token_mean.py --output ddp-token-results.json
 
 第一种情况下，正确 DDP 梯度与单进程参考的最大绝对差约 `2.78e-17`；错误地平均两个 Rank 的局部均值，差异约 `0.0880`。这些数字是固定小模型的正确性检查，不是大模型训练收益或 GPU 性能数据。第二个不足两步的窗口也逐参数验证，避免遗漏最后一组更新。
 
-全 mask micro-batch 仍调用模型和反向，并使用 `cross_entropy(..., reduction="sum", ignore_index=-100)`；不要在某一个 Rank 上单独跳过最终同步，也不要对空集合使用没有定义的 token 平均。全局空窗口的“跳过更新”是本例明确选择的训练行为，学习率调度、EMA 和更新计数也应遵守同一约定。[PyTorch CrossEntropyLoss 归约规则](https://docs.pytorch.org/docs/2.8/generated/torch.nn.CrossEntropyLoss.html)
+全 mask micro-batch 仍调用模型和反向，并使用 `cross_entropy(..., reduction="sum", ignore_index=-100)`；不要在某一个 Rank 上单独跳过最终同步，也不要对空集合使用没有定义的 token 平均。
+
+全局空窗口的“跳过更新”是本例明确选择的训练行为，学习率调度、EMA 和更新计数也应遵守同一约定。[PyTorch CrossEntropyLoss 归约规则](https://docs.pytorch.org/docs/2.8/generated/torch.nn.CrossEntropyLoss.html)
 
 用于 LLM 时，计数必须针对**移位后实际参与预测的标签**，排除 padding、提示区间和其他 `ignore_index`；如果使用类别权重、样本权重或额外辅助损失，分母与组合权重需要按新的目标重新推导。本例提前缓存一个小累积窗口以取得计数，大型训练可以先读取标签元数据，但不能在尚不知道总分母时随意平均各批均值。
 
@@ -508,7 +517,9 @@ $$
   </figcaption>
 </figure>
 
-常用于同步初始化参数、配置或控制信息。在 PyTorch 中，`src` 使用的是**全局 Rank**，即使传入了子通信组；PyTorch 2.8 的 `group_src` 才表示组内 Rank，二者不能同时指定。例如子组由全局 Rank `[4,5,6,7]` 构成，要从该组第一个进程广播，可写 `src=4` 或 `group_src=0`。组成员参与广播；建组还需遵守全局一致的创建顺序。[broadcast 的 Rank 语义](https://docs.pytorch.org/docs/2.8/distributed.html#torch.distributed.broadcast)
+常用于同步初始化参数、配置或控制信息。在 PyTorch 中，`src` 使用的是**全局 Rank**，即使传入了子通信组；PyTorch 2.8 的 `group_src` 才表示组内 Rank，二者不能同时指定。
+
+例如子组由全局 Rank `[4,5,6,7]` 构成，要从该组第一个进程广播，可写 `src=4` 或 `group_src=0`。组成员参与广播；建组还需遵守全局一致的创建顺序。[broadcast 的 Rank 语义](https://docs.pytorch.org/docs/2.8/distributed.html#torch.distributed.broadcast)
 
 #### All-Gather：分片拼成完整张量
 
@@ -698,7 +709,9 @@ ZeRO 的核心是消除数据并行 Rank 之间重复保存的模型状态：
 }
 ```
 
-上面三个数值字段均按**元素个数**计：`reduce_bucket_size` 是归约桶大小，`stage3_prefetch_bucket_size` 是预取参数数量，`stage3_param_persistence_threshold` 是小参数保持不分片的阈值。`500000000` 个 BF16 元素的原始数据就有 1 GB，若按 FP32 归约则为 2 GB，且仍未计入并发副本。它不是“约 500 MB”的小桶。[DeepSpeed 字段定义](https://deepspeed.readthedocs.io/en/stable/zero3.html#deepspeed.runtime.zero.config.DeepSpeedZeroConfig)
+上面三个数值字段均按**元素个数**计：`reduce_bucket_size` 是归约桶大小，`stage3_prefetch_bucket_size` 是预取参数数量，`stage3_param_persistence_threshold` 是小参数保持不分片的阈值。
+
+`500000000` 个 BF16 元素的原始数据就有 1 GB，若按 FP32 归约则为 2 GB，且仍未计入并发副本。它不是“约 500 MB”的小桶。[DeepSpeed 字段定义](https://deepspeed.readthedocs.io/en/stable/zero3.html#deepspeed.runtime.zero.config.DeepSpeedZeroConfig)
 
 更大的桶可能提高带宽利用率，也会增加峰值并推迟通信启动；`overlap_comm=true` 还可能同时保留多个缓冲区。先按可用显存缩小到能完成整步的配置，再根据 profiler 调整。
 
@@ -1011,6 +1024,12 @@ NCCL:    通信后端，不是训练并行策略
 
 最稳妥的优化原则是：**先测量显存由谁占用，再选择分片对象；先定位暴露通信，再谈重叠；先保证正确性，再追求利用率。**
 
+## 每张卡还有 2 GiB，为什么仍会溢出？ {#worked-case}
+
+假设某一步开始时每张卡有 2 GiB 可用。下一层需要临时聚合 1.5 GiB 参数，算子还要申请 0.75 GiB 工作区。两块内存若同时存活，缺口至少有 0.25 GiB。步前和步后的显存快照都可能看不到它。
+
+先在时间线上圈出这两次申请与释放，再缩小聚合单元或减少预取，观察峰值和每步时间是否一起变化。即使常驻分片大小不变，临时副本的生命周期也能改变可运行的批量上限。
+
 ## 14. 官方参考资料
 
 - [PyTorch DistributedDataParallel](https://docs.pytorch.org/docs/2.8/generated/torch.nn.parallel.DistributedDataParallel.html)
@@ -1024,25 +1043,40 @@ NCCL:    通信后端，不是训练并行策略
 
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 10 亿参数、8 张卡，每个参数对应 16 字节持久状态。为什么 ZeRO-3 的估算是每卡 2 GB，运行中却可能超过它？</summary>
 
-1. 按实际 dtype 分别列出参数、梯度、优化器状态和激活；把估算与同一训练阶段的峰值测量比较，不混用 GB 与 GiB。
-2. 保存并恢复一次小规模训练，检查步数、优化器状态及各 Rank 的一致性；只恢复权重不能证明训练可续跑。
+按文中的精度假设，DDP 每卡保存 16 GB。逐步切分优化器状态、梯度和参数后，ZeRO-1、2、3 的每卡下限依次为 5.5、3.75、2 GB。计算时还会临时聚合参数，并持有激活、通信桶和工作缓冲。比较同一阶段的峰值前要统一单位，1 GB 是 10⁹ 字节，1 GiB 是 2³⁰ 字节。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 先按实际 dtype 计算参数、梯度和优化器的持久状态，再单列激活、通信桶、临时缓冲及分配器开销。1 GB=10⁹ Byte，1 GiB=2³⁰ Byte；峰值测量须注明训练阶段。正文 1B/8 卡账本的 DDP、ZeRO-1/2/3 下限分别为 16、5.5、3.75、2 GB/卡，不包含全部峰值开销。
-
-2. 恢复训练需包含模型、优化器、调度器、步数与所需随机/数据状态，并保持各 Rank 一致。用同一下一批比较不中断与重载后的更新；仅 loss 接近或权重能加载不足以证明连续恢复。另需按真实样本权重处理末尾累积窗口与不同 token 数的 Rank。
-
-**补充算例核对**
-
-- 1B、8 卡、每参数 16 Byte 的全参数训练账本：DDP 16 GB，ZeRO-1 5.5 GB，ZeRO-2 3.75 GB，ZeRO-3 理论下限 2 GB/卡。
-- 总量 1B、其中 10M 可训练，按第 3.4 节的 dtype 假设，未分片持久状态为 2.14 GB；冻结后层仍能把梯度传回可训练前层。
-- 10 个等权 micro-batch、累积 4 次，对应 `4、4、2` 三个窗口，最后一个窗口除以 2。
-- 100 与 300 个有效 token 的两个 Rank，应按 `1/4、3/4` 贡献全局 token mean；直接平均两个本地 mean 会改变目标权重。
+[回看 ZeRO 各阶段的分片对象](#6-zero-1zero-2zero-3)
 
 </details>
 
-**通过条件：** 持久显存账本与峰值差额可解释，保存/恢复后的同一步更新一致；10 个等权 micro-batch 按 4、4、2 分窗，末窗除以 2。
+<details class="blog-question">
+<summary>2. 只训练其中的 1000 万个参数，未分片的持久显存也会缩到原来的百分之一吗？</summary>
+
+按第 3.4 节的设定，全模型低精度权重仍占 2 GB。每个可训练参数另外保留 14 字节，合计 `2 + 0.01 × 14 = 2.14 GB`。为了更新前面的层，反向传播还可能经过被冻结的后层。
+
+[回看按状态拆分的显存公式](#11-通用计算公式)
+
+</details>
+
+<details class="blog-question">
+<summary>3. 10 个等权微批次每 4 次更新一次，最后一次除以几？两个进程各有 100 和 300 个有效词元时又怎样加权？</summary>
+
+三个累积窗口分别有 4、4、2 个微批次，末窗均值除以 2。若目标改成按有效词元求平均，两个进程的局部均值应分别贡献 1/4 和 3/4。若 DDP 已对两份梯度取平均，可先把两边的局部均值分别乘 0.5 和 1.5。
+
+[回看 DDP 的梯度同步](#42-distributeddataparallelddp)
+
+</details>
+
+<details class="blog-question">
+<summary>4. 重新加载权重后，第一批的损失与中断前相近。怎样验证训练真的接上了？</summary>
+
+从同一保存点做两次相同的下一步更新，一次不中断，一次重新加载。逐个进程核对模型参数、优化器、调度器、全局步数、随机状态与数据位置。比较同一批数据更新后的参数及优化器状态，可以发现只恢复权重时遗漏的动量。
+
+[回看分布式检查点](#73-分布式-checkpoint)
+
+</details>
+
+**动手验收** 列出各状态的实际数据类型和持久占用，解释一次峰值差额。保留末窗的分母、各进程的有效词元数以及恢复前后同一步的更新差异。

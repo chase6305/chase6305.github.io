@@ -1,7 +1,7 @@
 ---
-title: 'PySide6 将.ui文件编译为.py文件'
+title: "用 PySide6 把 .ui 文件转换为 Python 界面类"
 date: 2022-07-01
-lastmod: 2026-11-09
+lastmod: 2026-12-27
 draft: false
 tags: ["PySide6", "Qt", "Python"]
 categories: ["编程开发"]
@@ -14,21 +14,27 @@ comments: false
 description: "将 Qt UI 文件转换为 PySide6 界面类，分离生成代码和业务逻辑，并解释 Unicode 转义与真正国际化的区别。"
 contentLanguage: "zh-CN"
 reading_prerequisites: "Python 模块与 Qt Designer"
-reading_focus: "先确认生成类和窗口基类，再连接业务信号，保持生成文件可重复构建。"
+reading_focus: "沿界面文件、生成类和信号连接追踪一次按钮改名。"
 related_posts:
   - "/posts/qt/pyside6_matplotlib"
   - "/posts/unicode"
 ---
 
+在设计器里改了按钮名，运行程序后为什么还在找旧按钮？
+
+<!-- reading-guide -->
+
 ## UI 文件与业务代码分开维护
 
-Qt Designer / Qt Creator 保存的 `.ui` 是界面描述文件。`pyside6-uic` 将其转换成 Python 类，业务逻辑通过导入生成类来使用；不要直接编辑生成文件，否则下次转换会覆盖修改。
+沿着三个文件依次查。Qt Designer 或 Qt Creator 把控件名称保存在 `.ui` 文件里，`pyside6-uic` 把它转换成 Python 类，业务代码再导入这个类并连接信号。
+
+控件改名后，重新生成界面类，并同步检查业务代码里的引用。直接修改生成文件，下次转换就会覆盖修改。
 
 ![在设计器中编辑机器人设置对话框](robot_dialog_ui.png)
 
 ## 1. 使用同一 PySide6 环境转换
 
-先下载本文的 [最小 UI 文件](robot-dialog.ui)，保存到项目的 `UI/robot-dialog.ui`；新建空的 `UI/__init__.py`，目录结构如下。它是专门用于复现的两控件示例，并非历史截图中完整的机器人界面。
+下载 [最小对话框工程](robot-dialog.zip)，解压后进入含 `main.py` 的目录。包内保留设计文件和业务代码，生成类由你本地的 `pyside6-uic` 生成。也可以只下载 [两控件 UI 文件](robot-dialog.ui)，保存为 `UI/robot-dialog.ui` 并新建空的 `UI/__init__.py`。下图的目录树展示转换后的结果。
 
 ```text
 demo/
@@ -85,6 +91,10 @@ if __name__ == "__main__":
 
 执行 `python main.py`，连续点击两次“应用设置”，应显示“已应用 2 次”。修改 `.ui` 的窗口标题并重新转换，业务类不需要改动；再次启动后，按钮仍应正常计数。每次启动计数重新从零开始，并不持久化设置。
 
+![从压缩包内 UI 文件生成的对话框，点击两次后，标签显示已应用 2 次，下方保留应用设置按钮](dialog-applied.png)
+
+这是用 PySide6 6.8.3 重新生成后，在虚拟 X11 会话里截取的窗口内容。如果按一下就显示“已应用 2 次”，先在 `apply_settings()` 首行加断点。若同一次点击进了两回，核对是不是在初始化和显示窗口时各连了一次信号。
+
 有图标等 Qt 资源时，还需要使用 `pyside6-rcc` 处理对应 `.qrc` 文件，并确认生成模块的导入路径。无桌面 CI 可用 `QT_QPA_PLATFORM=offscreen` 验证控件创建和信号，但这不能代替桌面平台插件、字体和实际显示的测试。
 
 ## 3. Unicode 转义不等于国际化失败
@@ -98,20 +108,30 @@ if __name__ == "__main__":
 参考：[Qt for Python：使用 UI 文件](https://doc.qt.io/qtforpython-6/tutorials/basictutorial/uifiles.html)。
 
 
+## 按钮改名后，错误会出现在哪一层？ {#worked-case}
+
+设计器中把对象名从 `saveButton` 改成 `applyButton`，但按钮上显示的文字仍是“保存”。重新生成界面类后，原来的信号连接还在访问 `saveButton`，窗口可能在初始化时就报属性错误。
+
+先在生成文件里确认新属性，再改业务层的连接。最后从原始界面文件重新生成一次，打开窗口并点击按钮，检查回调恰好触发一次。这样既能发现旧名称，也能查出重复连接。
+
 ## 阅读自测与验收
 
-先独立作答或操作，再核对下方参考答案与解析；实践结果以实际记录为准。
+<details class="blog-question">
+<summary>1. 修改一次布局后重新生成界面，保存按钮的业务逻辑全没了。代码应该搬到哪里？</summary>
 
-1. 修改一次 .ui 后重新生成代码，检查业务逻辑是否仍完整；业务代码不应依靠手动修改生成文件来保存。
-2. 在实际解释器中核对 PySide6 及 pyside6-uic 来源，测试窗口关闭与信号槽连接，避免系统工具和虚拟环境混用。
+让生成文件只描述界面。在独立的业务类里创建界面对象，调用 `setupUi` 后再连接按钮和处理函数。这样下一次生成可以覆盖界面定义，业务逻辑仍由自己的模块维护。
 
-<details>
-<summary>参考答案与解析（2 项，顺序对应上文）</summary>
-
-1. 修改 .ui 后重新生成，生成文件只承载界面定义，业务逻辑放在独立类或模块。再次生成后业务行为应保持，不能靠手工修改生成文件保存功能。
-
-2. PySide6 与 pyside6-uic 应来自同一目标环境。实际打开与关闭窗口，点击控件验证信号槽只连接预期次数；导入成功不足以确认生命周期正常。
+[回看界面生成文件与业务类的分工](#ui-文件与业务代码分开维护)
 
 </details>
 
-**通过条件：** 两次生成后功能仍完整，解释器与 uic 来源一致；窗口正常关闭且无重复回调。
+<details class="blog-question">
+<summary>2. 窗口可以打开，按一次按钮却保存了两次。怎样分辨是重复连接还是用了旧版界面？</summary>
+
+先确认运行解释器、`PySide6` 和 `pyside6-uic` 来自目标环境，生成代码含最新控件名。再记录窗口初始化与槽函数调用次数，检查反复显示窗口时是否又执行了一次连接逻辑。
+
+[回看业务类中的信号连接](#2-在业务文件中实例化)
+
+</details>
+
+**动手验收** 连续修改并生成两次界面。每次都从同一解释器启动、点击一次、关闭，再重新打开，检查每次点击只触发一次业务操作。

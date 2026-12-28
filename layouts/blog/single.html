@@ -1,22 +1,35 @@
 {{ define "main" }}
+  {{- $zh := eq (.Params.contentLanguage | default .Language.Lang) "zh-CN" -}}
   <div class="hx:mx-auto hx:flex hextra-max-page-width">
     {{ partial "sidebar.html" (dict "context" . "disableSidebar" true "displayPlaceholder" true) }}
     {{ partial "toc.html" . }}
     <article lang="{{ .Params.contentLanguage | default .Language.Locale | default .Language.Lang }}" class="hx:w-full hx:break-words hx:flex hx:min-h-[calc(100vh-var(--hextra-navbar-height))] hx:min-w-0 hx:justify-center hx:pb-8 hx:pr-[calc(env(safe-area-inset-right)-1.5rem)]">
       <main id="content" class="hx:w-full hx:min-w-0 hextra-max-content-width hx:px-6 hx:pt-4 hx:md:px-12">
         {{ partial "custom/page-begin.html" . }}
-        {{ partial "breadcrumb.html" (dict "page" . "enable" true) }}
+        {{- with partial "blog/topic-data.html" . }}
+          <nav class="blog-post-path" aria-label="文章位置" lang="zh-CN">
+            <a href="{{ relURL "posts/" }}">技术博客</a> <span aria-hidden="true">›</span>
+            <a href="{{ relURL "learning-paths/" }}#{{ .topic.id }}">{{ .topic.title }}</a>
+            <span>第 {{ .position }}/{{ .count }} 篇</span>
+          </nav>
+        {{- else }}
+          {{ partial "breadcrumb.html" (dict "page" . "enable" true) }}
+        {{- end }}
         {{ if .Title }}
           <div class="hx:flex hx:flex-col hx:sm:flex-row hx:items-start hx:sm:items-center hx:sm:justify-between hx:gap-4 hx:mt-2">
-            <h1 class="hx:mb-0 hx:text-4xl hx:font-bold hx:tracking-tight hx:text-slate-900 hx:dark:text-slate-100">{{ .Title }}</h1>
+            <h1 class="blog-post-title">{{ .Title }}</h1>
             {{ partial "components/page-context-menu" . }}
           </div>
         {{ end }}
         {{ if .Draft }}<p class="blog-draft-notice" lang="zh-CN">草稿预览 · 本文尚未正式发布，请勿作为已验证结论引用。</p>{{ end }}
-        <div class="hx:mt-4 hx:mb-16 hx:text-gray-500 hx:dark:text-gray-400 hx:text-sm hx:flex hx:items-center hx:flex-wrap hx:gap-y-2">
-          {{- with $date := .Date }}<span class="hx:mr-1">{{ partial "utils/format-date" $date }}</span>{{ end -}}
+        <div class="blog-post-meta">
+          {{- with $date := .Date }}
+            <time datetime="{{ $date.Format "2006-01-02" }}">{{ if $zh }}{{ if $.Draft }}撰写{{ else }}发布{{ end }} {{ $date.Format "2006-01-02" }}{{ else }}{{ partial "utils/format-date" $date }}{{ end }}</time>
+          {{- end }}
+          {{- if and $zh site.Params.displayUpdatedDate (.Lastmod.After .Date) (ne (.Lastmod.Format "2006-01-02") (.Date.Format "2006-01-02")) }}
+            <time datetime="{{ .Lastmod.Format "2006-01-02" }}">更新 {{ .Lastmod.Format "2006-01-02" }}</time>
+          {{- end }}
           {{- $lazyLoading := site.Params.enableImageLazyLoading | default true -}}
-          {{ if and .Date .Params.authors }}<span class="hx:mx-1">·</span>{{ end -}}
           {{- with $.Params.authors -}}
             {{- range $i, $author := . -}}
               {{- if reflect.IsMap $author -}}
@@ -43,11 +56,18 @@
           {{- end -}}
         </div>
         <div class="content">
+          {{- /* Split only the rendered article, so both halves share references and heading IDs. */ -}}
+          {{- $parts := split (string .Content) "<!-- reading-guide -->" -}}
+          {{- if gt (len $parts) 2 -}}
+            {{- errorf "Multiple reading-guide markers in %s" .RelPermalink -}}
+          {{- else if eq (len $parts) 2 -}}
+            <div class="blog-lede">{{ index $parts 0 | safeHTML }}</div>
+          {{- end -}}
           {{ partial "custom/content-begin.html" . }}
-          {{ .Content }}
+          {{ index $parts (sub (len $parts) 1) | safeHTML }}
           {{ partial "custom/content-end.html" . }}
         </div>
-        {{- partial "components/last-updated.html" . -}}
+        {{- if not $zh }}{{ partial "components/last-updated.html" . }}{{ end -}}
         {{- partial "components/comments.html" . -}}
         {{ partial "custom/page-end.html" . }}
       </main>

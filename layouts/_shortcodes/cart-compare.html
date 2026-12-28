@@ -1,0 +1,47 @@
+{{- /* The earlier cart-lab shortcode loads the common styles and script. */ -}}
+{{- $frame := eq (.Get 0) "frame" -}}
+<section class="cart-compare" data-compare="{{ .Get 0 }}" aria-labelledby="compare-title">
+  <strong id="compare-title">{{ if $frame }}同一张照片，推力的影响一样吗？{{ else }}同一次试飞，往哪边调？{{ end }}</strong>
+  {{- if $frame }}
+    <p>只算 0.1 秒。车重 1 千克，初速为每秒 1 米，向后的阻力恒为 1 牛顿。</p>
+    <div hidden data-compare-controls>
+      <label for="compare-input">把这段时间分成几步？</label>
+      <input type="range" id="compare-input" min="1" max="100" step="1" value="1">
+      <div class="cart-lab__choices">
+        {{- range slice 1 2 5 10 100 }}
+          <button type="button" data-choice="{{ . }}">{{ . }} 步</button>
+        {{- end }}
+      </div>
+      <label class="cart-compare__balance"><input type="checkbox" data-balance> 推力改为 1 牛顿，抵消阻力</label>
+    </div>
+    <div role="status" aria-atomic="true">
+      <p>向前推 <b data-thrust>3</b> 牛顿，分 <b data-count>1</b> 步算。末速度为每秒 <b data-end-speed>1.2</b> 米。</p>
+      <p>每行先看走了多远，再看全程多推 1 牛顿会多走多远。</p>
+      <dl>
+        {{- range $row := slice (slice "旧速度" "10" "0") (slice "首尾平均" "11" "0.5") (slice "新速度" "12" "1") }}
+          <div><dt>{{ index $row 0 }}</dt><dd><b data-distance>{{ index $row 1 }}</b> 厘米，多走 <b data-extra>{{ index $row 2 }}</b> 厘米</dd></div>
+        {{- end }}
+      </dl>
+      <p data-comment>用旧速度只算一步，推力尚未影响位置。</p>
+    </div>
+  {{- else }}
+    <p>目标在 +1。旧策略的均值为 0，标准差为 1，平均得分为 −1。只看第一次更新前的方向。</p>
+    <div hidden data-compare-controls>
+      <label for="compare-input">这次落点</label>
+      <input type="range" id="compare-input" min="-2" max="3" step="0.1" value="2">
+      <div class="cart-lab__choices">
+        {{- range $i, $label := slice "−1" "0" "+1" "+2" "+3" }}
+          <button type="button" data-choice="{{ sub $i 1 }}">{{ $label }}</button>
+        {{- end }}
+      </div>
+    </div>
+    <div role="status" aria-atomic="true">
+      <p>落点 <b data-action>+2</b>，得分 <b data-score>−0.5</b>，优势 <b data-advantage>+0.5</b>。</p>
+      <dl>
+        <div><dt>APG</dt><dd><b data-path>−1，向左</b>。<span data-path-note>左移会更接近目标。</span></dd></div>
+        <div><dt>PPO</dt><dd><b data-ratio>+1，向右</b>。<span data-ratio-note>高于平均分，让这里附近的动作更常出现。</span></dd></div>
+      </dl>
+      <p>再加入落点 −1 的记录，两条取平均，APG 给出 <b data-path-average>+0.5</b>，PPO 给出 <b data-ratio-average>+1</b>。</p>
+    </div>
+  {{- end }}
+</section>

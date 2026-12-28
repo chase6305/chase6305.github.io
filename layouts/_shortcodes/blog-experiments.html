@@ -1,0 +1,52 @@
+{{- $groups := slice -}}
+{{- range hugo.Data.blog_experiments -}}
+  {{- $group := . -}}
+  {{- $items := slice -}}
+  {{- range .items -}}
+    {{- $id := .id -}}
+    {{- with site.GetPage .post -}}
+      {{- $page := . -}}
+      {{- $experiments := partialCached "blog/experiments.html" . .RelPermalink -}}
+      {{- $route := partialCached "blog/topic-data.html" $page $page.RelPermalink -}}
+      {{- range where $experiments.links "id" $id -}}
+        {{- $items = $items | append (merge . (dict "page" $page "route" $route)) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if $items -}}
+    {{- $groups = $groups | append (dict "id" .id "title" .title "items" $items) -}}
+  {{- end -}}
+{{- end -}}
+{{- $practice := resources.FromString "downloads/geometry-practice.html" (partial "blog/geometry-practice.html" . | string) -}}
+<div class="experiment-index" lang="zh-CN">
+  <nav id="experiments" class="blog-topic-index__jump" aria-label="按问题选择实验">
+    {{- range $groups }}
+      <a href="#{{ .id }}">{{ .title }} <span>{{ len .items }} 项</span></a>
+    {{- end }}
+  </nav>
+  <div class="experiment-index__practice">
+    <a href="{{ $practice.RelPermalink }}" download="geometry-practice.html">下载几何练习册（离线 HTML）</a>
+    <p>用相机反投影、三维 A*、路径简化和槽口间隙做四组对照。下载后在浏览器打开，可并排记录两次结果并导出文本。</p>
+  </div>
+  <p class="experiment-index__help">调节参数需要 JavaScript。关闭脚本时可查看默认算例和原文。</p>
+  {{- range $groups }}
+    <section>
+      <h2 id="{{ .id }}">{{ .title }}</h2>
+      {{- range .items }}
+        <div class="experiment-index__item" id="experiment-{{ .id }}">
+          <div class="experiment-index__meta">
+            <span>{{ .label }}</span>
+            <a href="{{ .page.RelPermalink }}" aria-label="阅读原文 · {{ .page.Title }}">阅读原文</a>
+          </div>
+          <h3><a class="experiment-index__open" href="{{ .url }}">{{ .question }}</a></h3>
+          <p>{{ .tryIt }}</p>
+          {{- with .route }}
+            <a class="experiment-index__stage" href="{{ relURL "learning-paths/" }}#{{ .topic.id }}-{{ .stage.id }}">同组学习 · {{ .stage.title }}</a>
+          {{- end }}
+        </div>
+      {{- end }}
+      <a class="experiment-index__back" href="#experiments">返回实验目录 ↑</a>
+    </section>
+  {{- end }}
+  <p>还可以按<a href="{{ relURL "learning-paths/" }}">专题学习路线</a>继续阅读，或到<a href="{{ relURL "posts/" }}">文章列表</a>查找随文源码与数据。</p>
+</div>
