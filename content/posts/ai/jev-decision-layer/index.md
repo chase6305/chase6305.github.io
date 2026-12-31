@@ -98,7 +98,7 @@ TypeSafe 把其训练方向称为 **Reinforcement Learning for Calibrated Decisi
 
 ### 2.1 OneJev、Jev、Flide 分别是什么 {#onejev-model-and-engine}
 
-先沿图 1 看两条输入到输出的路径，再对照下表区分名称。
+先沿[图 1](#fig-jev-onejev-deployment) 看两条输入到输出的路径，再对照下表区分名称。
 
 <figure class="article-figure" id="fig-jev-onejev-deployment">
   {{< post-image src="assets/jev-onejev-deployment.png" alt="托管 Jev 读取文字或结构化状态，本地 OneJev 由 Flide 引擎加载并读取文字与媒体；两路返回 Noul、Choice、Score 类型化答案，再由独立程序检查与执行技能" >}}
@@ -107,7 +107,7 @@ TypeSafe 把其训练方向称为 **Reinforcement Learning for Calibrated Decisi
 
 | 名称 | 在系统中扮演什么角色 | 应怎样理解它与其他项的关系 |
 | --- | --- | --- |
-| TypeSafe Jev | TypeSafe 托管的决策模型与服务 | 本文早期实验固定为 Jev 1.13；2026-11-02 的官方模型页另列出文本模型 Jev 1.14 |
+| TypeSafe Jev | TypeSafe 托管的决策模型与服务 | 本文早期实验固定为 Jev 1.13；<time>2026-11-02</time> 的官方模型页另列出文本模型 Jev 1.14 |
 | OneJev | OmniJev 发布的开源多模态决策模型 | 基于 Qwen 微调，提供自己的权重；使用兼容的接口，不代表拥有 TypeSafe Jev 的权重或训练配方 |
 | System One API | 请求与返回值的协议 | 定义 `state`、`questions`、`answers` 等字段；OneJev 还通过 `media` 传图像和视频帧 |
 | Flide | 支持 OneJev 等模型的推理引擎 | 负责加载权重、共享状态计算和提供 HTTP 服务；换引擎不等于重新训练一个模型 |
@@ -153,7 +153,7 @@ $$
   <figcaption><span class="article-figure__number">图 2</span><span class="article-figure__text"><strong>最高概率与 confidence 分开读。</strong>K = 3、T = 1 的构造例得到概率 (0.8, 0.1, 0.1)，Choice confidence 为 0.7；这些值不表示机器人执行成功率。</span></figcaption>
 </figure>
 
-图 2 使用三选一；后面的完整客户端会增加 `handoff`，变为四选一，均匀基线也随之改变。需要重画时，将[绘图脚本](make_onejev_readout_figure.py)与[复算脚本](onejev_examples.py)放在同一目录；绘图另需 Matplotlib。
+[图 2](#fig-onejev-probability-readout) 使用三选一；后面的完整客户端会增加 `handoff`，变为四选一，均匀基线也随之改变。需要重画时，将[绘图脚本](make_onejev_readout_figure.py)与[复算脚本](onejev_examples.py)放在同一目录；绘图另需 Matplotlib。
 
 Noul 用两个标签表示肯定与否定，返回肯定项的概率。Score 则先得到各有序等级的概率，再计算等级下标的期望。沿用前文 $(0.1,0.6,0.3)$，分数是 1.2；所核对代码还根据概率相对众数等级的平均距离计算 Score confidence，结果为 0.4。Choice 与 Score 的 confidence 也不能互换阈值。
 
@@ -166,7 +166,7 @@ Noul 用两个标签表示肯定与否定，返回肯定项的概率。Score 则
   <figcaption><span class="article-figure__number">图 3</span><span class="article-figure__text"><strong>共享前缀，各题分别读出。</strong>在共享前缀路径中，各分支复用状态与模型权重，仅读取共同状态和自身问题；新观测进入下一轮请求。</span></figcaption>
 </figure>
 
-沿图 3 可以按四步理解推理过程：
+沿[图 3](#fig-onejev-state-forking) 可以按四步理解推理过程：
 
 1. 把图像或视频帧编码为视觉特征，与文字状态一起形成共同输入。
 2. 计算共同状态的前缀，保留后续问题需要的注意力缓存和递归状态。
@@ -322,7 +322,7 @@ python3 -B onejev_examples.py read-response onejev-response-example.json
 | `progress_confidence` | `answers.progress.confidence` | Score 按等级距离计算的 confidence 为 0.85 |
 {.table-readable}
 
-加入第四项后，Choice 的均匀基线从 $1/3$ 变成 $1/4$，所以同样的最高概率 0.8 得到 $(0.8-0.25)/(1-0.25)\approx0.733333$，高于图 2 的 0.7。差别来自归一化规则，不能据此比较两次判断的可靠性。[答案组装实现][onejev-answers]
+加入第四项后，Choice 的均匀基线从 $1/3$ 变成 $1/4$，所以同样的最高概率 0.8 得到 $(0.8-0.25)/(1-0.25)\approx0.733333$，高于[图 2](#fig-onejev-probability-readout) 的 0.7。差别来自归一化规则，不能据此比较两次判断的可靠性。[答案组装实现][onejev-answers]
 
 Score confidence 的 0.85 也能手算：众数为等级 1，两个边缘等级各有 0.05 概率，平均等级距离为 0.1；三级均匀分布的距离基线为 2/3，用 1 减去这两个数的比值，得到 0.85。它与 Choice confidence 使用的统计量不同。
 
@@ -422,7 +422,7 @@ $$
 \end{aligned}
 $$
 
-先用图 2 的三选一算例：标注第一项正确，故 $y=(1,0,0)$。交叉熵只剩 $-\log0.8\approx0.223144$；Brier 累加三项平方差，得到 $0.06$。公开配置取 $\lambda=1$，总损失约 **0.283144**。候选维先求和，再对批内问题平均。
+先用[图 2](#fig-onejev-probability-readout) 的三选一算例：标注第一项正确，故 $y=(1,0,0)$。交叉熵只剩 $-\log0.8\approx0.223144$；Brier 累加三项平方差，得到 $0.06$。公开配置取 $\lambda=1$，总损失约 **0.283144**。候选维先求和，再对批内问题平均。
 
 这两项用标注更新模型参数；`confidence` 则只是从一次预测分布读出的统计量。损失下降是否带来校准，要在独立记录上比较概率与事件发生频率，见[第 8.6 节](#calibration-and-cost)。
 

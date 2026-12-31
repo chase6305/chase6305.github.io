@@ -1,7 +1,7 @@
 ---
 title: "PyRUA-Lean 详解：持久 Python 闭环、选择性观测与机器人智能体训练"
 date: 2026-11-18
-lastmod: 2026-12-27
+lastmod: 2026-12-30
 draft: false
 tags: ["PyRUA-Lean", "LLM Agents", "Agent Harness", "VLA", "VLM", "GRPO", "Evaluation"]
 categories: ["人工智能"]
@@ -42,18 +42,16 @@ related_posts:
 
 本文以 **arXiv:2610.01939v2，2026 年 10 月 13 日版本**的 29 页论文为主，正文、实验和附录分开解读。源码说明固定到官方仓库提交 `e754cf43c822b91f4728777a78071fa4e012c371`，核对日期为 2026 年 11 月 18 日。仓库后续扩展的运行方式与榜单更新，不替换论文中的实验配置和历史比较。[论文 v2](https://arxiv.org/abs/2610.01939v2)、[固定版本源码](https://github.com/DAGroup-PKU/PyRUA-Lean/tree/e754cf43c822b91f4728777a78071fa4e012c371)
 
-| 想弄清的问题 | 建议入口 |
-| --- | --- |
-| 一次模型调用怎样执行多步动作 | [接口与两层闭环](#execution) |
-| 怎样判断程序应继续，还是交回模型 | [一段抓放程序的接管边界](#handoff) |
-| 程序怎样算出碗的放置位置 | [几何算例](#placement) |
-| token 为什么会被反复计入 | [上下文记账](#token-accounting) |
-| 14%、65% 与 2.2 倍分别比较什么 | [主实验](#main-results)、[消融与失败](#ablations) |
-| 没有深度和 VLA，怎样完成 RoboDojo | [RGB 感知与几何原语](#robodojo) |
-| 45 个实例怎样训练出一个 4B planner | [GRPO 与行为变化](#coder) |
-| DataFarm、RSIJudge、REAL 与 Dex 分别延伸了什么 | [PyRUA 后续工作专题](../pyrua-followups/) |
-| 怎样亲自复算和检查代码 | [离线程序与源码探针](#reproduce) |
-| 怎样将方法迁移到自己的执行系统 | [设计方法与四个检查问题](#design) |
+**从抓放任务读起**
+
+- [一次调用怎样执行多步动作？](#execution) 看程序何时能继续，何时要[交回模型判断](#handoff)。
+- [碗该放在哪里？](#placement) 跟着坐标算一遍，再看没有深度和 VLA 时，[RoboDojo 怎样利用 RGB 图像](#robodojo)。
+- [为什么同一段输入会多次计入 token？](#token-accounting) 对照[主实验的三个数字](#main-results)和[消融与失败案例](#ablations)，分清 14%、65% 与 2.2 倍各自的比较对象。
+
+**复算或迁移到自己的系统**
+
+- 运行[离线程序](#reproduce)，再用[四个问题](#design)检查自己的执行接口。
+- 看[如何用 45 个实例训练 4B 规划模型](#coder)，或继续读 [DataFarm、RSIJudge、REAL 与 Dex](../pyrua-followups/)。
 
 <figure class="article-figure" id="fig-pyrua-runtime">
 {{< post-image src="assets/runtime-feedback.png" alt="模型生成 Python cell；持久运行时完成测量、动作、检查和局部重试，调用机器人原语并接收结构化结果；选中的打印与图像反馈在 cell 结束后返回模型。变量与辅助函数仅在本次 episode 内保留。" >}}
@@ -279,6 +277,7 @@ $$
 | RoboCasa365 atomic | 18 | 5 | 90 | 40 |
 | RoboCasa365 composite | 32 | 5 | 160 | 100 |
 | 合计 | 140 | — | 700 | — |
+{.table-compact}
 
 两者均使用 GPT-6 Astra、high reasoning、相同任务实例和 RPent 原语实现，并关闭跨 episode 记忆。冻结的 VLA 分别为 LIBERO-PRO 的 $\pi_{0.5}$、RoboTwin 的 LingBot-VLA、RoboCasa365 的 RLDX-1；分割使用 SAM 3。提供操作指南时，两者获得相同指南，RoboCasa365 没有这类指南。
 
@@ -361,6 +360,7 @@ $$
 | 工具，自动发图 | 83.0% | 19.9 | 1.07M |
 | 工具，按需发图 | 68.5% | 22.8 | 1.07M |
 | 代码，按需发图 | 94.0% | 7.4 | 222k |
+{.table-compact}
 
 这一表的开销使用**三个版本都成功的 131 个实例**，所以不能将它的 222k 与主表 LIBERO-PRO 的 273k 当作同一集合的两次测量。
 
@@ -420,6 +420,7 @@ RoboDojo 实验面向双臂 ARX-X5 桌面工作站，42 个任务分为 Generali
 | 夹爪 | `set_gripper` | 是否夹到物体、开度等 |
 | 感知 | `locate`、`segment`、`back_project` | 位置、顶部、平面轮廓、抓取朝向、参与观测的相机数 |
 | 观测 | `state`、`show`、`image`、`camera_meta` 等 | 本体状态、图像及相机标定 |
+{.table-compact}
 
 运动库求解逆运动学，并执行抓取参考点的直线运动或关节空间摆动。模型仍需根据感知结果与这些运动能力编写程序；没有一个工具可以直接回答“整道任务已经如何解决”。
 
@@ -544,7 +545,7 @@ $$
 
 | 训练设置 | 论文 v2 配置 |
 | --- | --- |
-| 基础模型 | Qwen3.5-4B，全参数更新 |
+| 基础模型 | <span class="table-term">Qwen3.5-4B</span>，全参数更新 |
 | 每组 rollout | 同一实例 8 段 |
 | 每迭代 | 16 个实例，128 段，2 个各含 64 段的优化器 step |
 | 优化器 | Adam，学习率 $10^{-6}$，$\beta=(0.9,0.98)$，weight decay 0.1 |

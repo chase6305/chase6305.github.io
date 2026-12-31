@@ -3,9 +3,9 @@
 <section class="cart-stop" data-stop-mode="{{ .Get 0 }}" aria-labelledby="stop-title">
   <strong id="stop-title">{{ if $brake }}想停稳，应该刹多狠？{{ else }}到达同一条线，车速相同吗？{{ end }}</strong>
   <p>小车从静止出发，停车线在 3 米处。{{ if $brake }}第一秒向前推 2 牛顿。{{ else }}第二秒的力自动调整，让车在两秒末到线。{{ end }}</p>
-  <div hidden data-stop-controls>
+  <div hidden data-stop-controls data-lab-fields>
     <label for="stop-input">{{ $label }}</label>
-    <input id="stop-input" type="range" min="{{ cond $brake "0" "1.5" }}" max="{{ cond $brake "1" "3" }}" step="{{ cond $brake "0.01" "0.05" }}" value="{{ cond $brake "0" "2" }}">
+    <input id="stop-input" type="range" name="{{ cond $brake "brake" "thrust" }}" min="{{ cond $brake "0" "1.5" }}" max="{{ cond $brake "1" "3" }}" step="{{ cond $brake "0.01" "0.05" }}" value="{{ cond $brake "0" "2" }}">
     <div class="cart-lab__choices">
       {{- if $brake }}
         {{- range slice "0" "0.5" "0.8" "1" }}
@@ -29,3 +29,4 @@
     {{- end }}
   </div>
 </section>
+{{ partial "blog/lab-share.html" (dict "inline" true) }}

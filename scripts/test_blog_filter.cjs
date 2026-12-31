@@ -3,14 +3,25 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const {normalize, readState, selectArticles, selectRows} = require("../assets/js/blog-filter.js");
+const {normalize, readState, selectArticles, selectRows, unpackArticles} = require("../assets/js/blog-filter.js");
 const root = path.resolve(__dirname, "..");
 const publicDir = path.resolve(process.argv[2] || path.join(root, "public"));
 const drafts = process.argv.includes("--include-drafts");
 const text = fs.readFileSync(path.join(publicDir, "posts/index.html"), "utf8");
 const match = text.match(/<script\b[^>]*\bid=(?:"blog-filter-data"|'blog-filter-data'|blog-filter-data)[^>]*>([\s\S]*?)<\/script>/);
 assert(match, "Missing filter inventory");
-const articles = JSON.parse(match[1]);
+const packed = JSON.parse(match[1]);
+const articles = unpackArticles(packed);
+const catalog = [{name: "C++", url: "/project/tags/c++/"}, {name: "机器人", url: "/project/tags/机器人/"}];
+const rows = ids => unpackArticles({tags: catalog, articles: ids.map(tags => ({tags}))});
+assert.deepEqual(rows([[1,0],[0],[]]).map(a=>a.tags), [[catalog[1],catalog[0]], [catalog[0]], []]);
+for (const ids of [null, "0", [false], [-1], [2], ["0"], [1.5]]) {
+  assert.throws(() => rows([ids]), TypeError);
+}
+for (const tags of [null, [...catalog,...catalog], [{name:"C",url:"//other/"}], [null], [{}]]) {
+  assert.throws(() => unpackArticles({tags,articles:[]}), TypeError);
+}
+assert.deepEqual(new Set(articles.flatMap(a => a.tags.map(t => t.url))), new Set(packed.tags.map(t=>t.url)));
 const review = JSON.parse(fs.readFileSync(path.join(root, "docs/blog-editorial-review.json"))).posts;
 const visible = review.filter(post => drafts || !post.draft);
 const route = p => "/" + p.replace(/^content\//, "").replace(/\/index\.md$|\.md$/, "").toLowerCase() + "/";
@@ -126,7 +137,8 @@ for (const sort of ["newest", "oldest", "shortest"]) {
     else assert(sort === "newest" ? a.date >= b.date : a.date <= b.date);
   }
 }
-assert.deepEqual(articles, JSON.parse(match[1]), "Filtering must not mutate source order");
+assert.deepEqual(packed, JSON.parse(match[1]), "Decoding must leave the tag catalog unchanged");
+assert.deepEqual(articles, unpackArticles(packed), "Filtering must not mutate source order");
 console.log(JSON.stringify({articles: articles.length, drafts: articles.filter(a => a.draft).length,
   experiments: allLabs.flatMap(row => row.labs).length,
   fileReferences: articles.reduce((sum,a)=>sum+a.files.length,0),

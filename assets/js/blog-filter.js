@@ -10,6 +10,23 @@
     ["data", [".json", ".csv", ".yaml", ".urdf", ".ui"]]
   ]);
   const normalize = value => String(value).normalize("NFKC").toLocaleLowerCase("en").trim();
+  const localPath = value => typeof value === "string" && value.startsWith("/") && !value.startsWith("//");
+  // Resolve tag references once, before enhancing the native list. Never infer
+  // a URL from its visible name (case, punctuation and site prefixes matter).
+  const unpackArticles = ({articles, tags}) => {
+    if (!Array.isArray(articles) || !Array.isArray(tags) ||
+        tags.some(tag => !tag || typeof tag.name !== "string" || !tag.name || !localPath(tag.url)) ||
+        new Set(tags.map(tag => tag.url)).size !== tags.length) {
+      throw new TypeError("Invalid article tag catalog");
+    }
+    return articles.map(article => {
+      if (!Array.isArray(article.tags) || article.tags.some(id =>
+          !Number.isInteger(id) || id < 0 || id >= tags.length)) {
+        throw new TypeError("Invalid article tag reference");
+      }
+      return {...article, tags: article.tags.map(id => tags[id])};
+    });
+  };
   const readState = (search, topics) => {
     const params = new URLSearchParams(search);
     const material = params.get("material");
@@ -72,7 +89,7 @@
   };
   if (typeof module !== "undefined" && module.exports) {
     const selectArticles = (articles, state) => selectRows(articles, state).map(row => row.article);
-    module.exports = {normalize, readState, selectArticles, selectRows};
+    module.exports = {normalize, readState, selectArticles, selectRows, unpackArticles};
   }
   if (typeof document === "undefined") return;
 
@@ -92,11 +109,10 @@
     const reset = form.querySelector("[data-blog-reset]");
     const defaultStatus = status.textContent;
     const topics = new Map(Array.from(topic.options, option => [option.value, option.text]));
-    const localPath = value => typeof value === "string" && value.startsWith("/") && !value.startsWith("//");
     let articles;
     try {
-      articles = JSON.parse(root.querySelector("#blog-filter-data").textContent);
-      if (!Array.isArray(articles) || !articles.every(article =>
+      articles = unpackArticles(JSON.parse(root.querySelector("#blog-filter-data").textContent));
+      if (!articles.every(article =>
         localPath(article.url) && typeof article.title === "string" &&
         typeof article.summary === "string" && typeof article.date === "string" &&
         (article.caseTitle === undefined || typeof article.caseTitle === "string") &&
@@ -105,8 +121,7 @@
           article.labs.every(lab => typeof lab.label === "string" && typeof lab.question === "string" &&
             (localPath(lab.jump) || /^#try-[a-z0-9-]+$/.test(lab.jump)))) &&
         Array.isArray(article.files) && article.files.every(name => typeof name === "string" && name.length) &&
-        typeof article.minutes === "number" && Array.isArray(article.tags) &&
-        article.tags.every(tag => typeof tag.name === "string" && localPath(tag.url)))) return;
+        typeof article.minutes === "number")) return;
       for (const article of articles) article.topicTitle = topics.get(article.topic);
     } catch {
       return; // Keep the server-rendered list usable if data cannot be read.

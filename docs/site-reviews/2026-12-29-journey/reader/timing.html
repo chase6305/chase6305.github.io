@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>多算一步，小车会更准吗？ · 小车实验室</title>
+<style>
+/* lab styles */
+:root {
+  --chase-surface:#fff; --chase-text:#182e3b; --chase-border:#b0c5ce;
+  --chase-accent:#00665e; --chase-on-accent:#fff; --chase-muted:#465c69;
+  --paper:#f4f7f6; --note:#e2f1ed; --ink:#893414;
+}
+@media screen and (prefers-color-scheme:dark) {
+  :root {
+    color-scheme:dark; --chase-surface:#17282d; --chase-text:#f2f6f7; --chase-border:#56747c;
+    --chase-accent:#8ae6d7; --chase-on-accent:#15282a; --chase-muted:#c2d6d9;
+    --paper:#0b181e; --note:#183d3d; --ink:#ffbd93;
+  }
+}
+* {box-sizing:border-box}
+body {margin:0 auto;background:var(--paper);color:var(--chase-text);font:1.055rem/1.74 system-ui,sans-serif;overflow-wrap:anywhere}
+main {max-width:44rem;margin:auto;padding:0 clamp(.85rem,4vw,2rem)}
+article {padding:1.7rem 0 2.4rem}
+article+article {border-top:2px solid var(--chase-border)}
+h1,h2 {font-size:clamp(1.56rem,5vw,2.12rem);letter-spacing:.01em;line-height:1.36;text-wrap:balance;margin:.58em 0}
+.prompt {font-size:1.1em;margin:1.2em 0 .35em}
+header {color:var(--chase-accent);font-size:.92em;font-weight:650;display:flex;gap:.1em 1em;align-items:center;justify-content:space-between;flex-wrap:wrap}
+a {color:var(--chase-accent);text-underline-offset:.24em;text-decoration-thickness:.08em}
+nav a,summary {min-height:44px;padding:.45em 0}
+nav a {display:inline-block}
+:focus-visible {outline:3px solid var(--chase-accent);outline-offset:2px}
+p {margin:.65em 0}
+b,strong,dt {font-weight:650}
+summary {cursor:pointer;color:var(--chase-accent);font-weight:650}
+.cart-physics>strong {font-size:1.12em}
+.cart-physics button {color:inherit;font-family:inherit}
+.cart-physics [data-comment] {color:var(--ink)}
+.cart-physics [data-physics-controls] {margin-block:.6em 1em}
+.cart-physics .cart-lab__choices {max-width:none}
+article:has([data-physics-controls][hidden]) .screen {display:none}
+@media screen {
+  .content .cart-physics dd {flex-basis:18em;text-wrap:pretty}
+  .content .cart-physics b {font-variant-numeric:tabular-nums}
+  .content :is(p,dd,footer) {text-wrap:pretty}
+}
+.cart-physics details {border-top:1px dashed var(--chase-border);margin-top:.9em;padding-top:.35em}
+.hint {border-inline-start:.25em solid var(--chase-accent);background:var(--note);padding:.6em .95em;margin-block:1em}
+.timeline {margin:.7em 0}
+.timeline div {display:flex;gap:.15em .65em;flex-wrap:wrap;border-top:1px solid var(--chase-border);padding:.46em 0}
+.timeline dt {flex:0 0 4.6em;color:var(--chase-accent);font-variant-numeric:tabular-nums}
+.timeline dd {margin:0;flex:1 1 15em}
+footer {color:var(--chase-muted);font-size:.91em;margin-top:1.4em}
+@media print {
+  @page {size:A4;margin:15mm 16mm}
+  body {background:white;font:11pt/1.56 "Noto Sans CJK SC",sans-serif;color:#162733}
+  main {padding:0;max-width:none}
+  article {padding:0}
+  article+article {border:none;break-before:page}
+  header {border-bottom:1px solid currentColor;padding-bottom:.4em}
+  h1,h2 {font-size:20pt;margin:.5em 0}
+  .prompt {margin:.8em 0 .25em}
+  nav,.screen {display:none}
+  p {margin:.38em 0}
+  .content .cart-physics {margin:.7em 0;padding:.75em 1em}
+  .content .cart-physics dl {margin:.3em 0}
+  .cart-physics dl>div {padding-block:.24em}
+  .cart-physics details {padding-top:.2em;margin-top:.45em}
+  summary {min-height:0;padding:0;list-style:none}
+  .hint {margin:.7em 0;padding:.4em .8em}
+  footer {border-top:1px solid var(--chase-border);padding-top:.45em;margin-top:.8em}
+}
+</style>
+</head>
+<body>
+<main class="content">
+<article id="one">
+<header><span>小车实验室　/　可微仿真与 APG</span><span>01　位置</span></header>
+<h1>多算一步，小车会更准吗？</h1>
+<p>一辆 1 千克的小车从零刻度出发，要在两秒后抵达 3 米线。车在直轨上行驶，没有阻力。每隔一秒，控制器量一次剩余距离，乘上一个叫作<strong>增益</strong>的数，决定推多大力。第一秒推 1.5 牛顿，第二秒要等读到位置再决定。</p>
+<p>仿真可以把每秒切成很多小步，每步都用末速度算位移。加速时，末速度偏大，路程就会多算。用首尾平均速度能算出这辆车在恒力下的精确位置。</p>
+<p class="screen"><b>先选 5，再选 6。</b> 两次都只发两条指令。看车有没有越线，再看哪一次调整经得起精确复算。</p>
+<!-- force -->
+<h2 class="prompt">该把增益往哪边调？</h2>
+<p>解析策略梯度（APG）从终点误差往回算，估计把增益调大一点，损失会怎样变。这里损失是到目标线的距离平方的一半。<b>损失梯度为正，就往小调。梯度为负，就往大调。</b></p>
+<p>比较 5 步和 6 步。两次都预测加大增益能走得更远。每秒 5 步，车越线 3 厘米，建议少推。6 步时还差约半厘米，建议多推。按平均速度复算，两种建议分别让车离线 19.62 厘米和 18.60 厘米。只有后者比原来的 18.75 厘米更近。</p>
+<p class="hint"><b>再看 7 步。</b> 如果第二秒照原计划推 1.125 牛顿，引擎刚好算出 3 米。按第一秒的读数重新选力，车却差约 3.06 厘米。哪一条轨迹才体现了控制器的反馈？</p>
+<footer>后一条。控制器把第二秒的推力降到了约 1.071 牛顿。要检验一次训练更新，换用平均速度，从相同起点重跑，比较调整前后的距离。</footer>
+<nav aria-label="下一题"><a href="#two">下一题　如果半路上又发了一条指令呢？</a></nav>
+</article>
+<article id="two">
+<header><span>小车实验室　/　仿真步长与控制周期</span><span>02　速度</span></header>
+<h2>半路再看一眼车速，谁会领先？</h2>
+<p>换两辆有阻力的车，甲和乙都要跟上同一个目标速度。控制器看到自己偏快，就少推一点。现在的问题是，甲一开始比乙快，过一会儿，两车的速度差会缩小吗？</p>
+<p>引擎每隔多久算一次运动，叫作<strong>仿真步长</strong>。控制器每隔多久看一次车速、重新选力，叫作<strong>控制周期</strong>。比如把半秒分成两步算，仿真步长是 0.25 秒。控制周期可以仍是半秒，也可以缩到 0.25 秒。</p>
+<p class="screen"><b>选 2 步。</b> 先看 0.4 秒，再换成 0.5 秒。注意每一行的精确值都按这一行的发令时间计算。</p>
+<!-- period -->
+<h3 class="prompt">负号和差距变大是一回事吗？</h3>
+<p>看正负号，知道谁更快。去掉符号再和 1 比，才知道差距变大还是变小。在 0.4 秒里只发一次指令，按初始加速度算一步，会得到 −1.15416。改算两步，第二步重新计算阻力，结果变成 −0.93874。精确值是 −0.77546，乙反超了甲，差距却缩小了。</p>
+<h3 class="prompt">把半秒分成两步，再看一次</h3>
+<p>先猜猜中途谁更快。下面把向前的力记为正，向后的力记为负。按每段恒力精确复算，两种开法在前半程完全一样。分歧出现在控制器看到第二次读数时。</p>
+<dl class="timeline">
+  <div><dt>出发时</dt><dd>甲比乙快 1 米每秒。为了缩小速度差，控制器给甲的推力比乙小。</dd></div>
+  <div><dt>0.25 秒</dt><dd>乙已经反超了甲约 0.191 米每秒。如果重新选力，这一次就轮到甲获得更大的推力。如果保持原指令，甲的推力仍然更小。</dd></div>
+  <div><dt>0.5 秒</dt><dd>保持原指令，乙比甲快约 1.119 米每秒。中途重新选力，甲又反超了乙，差距只剩约 0.037 米每秒。</dd></div>
+</dl>
+<p class="hint"><b>自己做实验时，先记下发令时间。</b> 想检查积分误差，就保持发令时间不变，只把每段运动算得更细。想比较控制周期，再试试更频繁地读取速度。</p>
+<footer>取自 Chase《可微仿真》和《解析策略梯度 APG》。第二题用单位质量、单位线性阻尼模型，反馈增益约为 4.3854。结果用于说明模型差异，未做实车测量。</footer>
+<nav aria-label="上一题"><a href="#one">返回第一题　比较 5 步和 6 步</a></nav>
+</article>
+</main>
+<script>
+/* calculations */
+</script>
+</body>
+</html>

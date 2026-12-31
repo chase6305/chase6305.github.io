@@ -11,15 +11,19 @@
       </dl>
       <p class="blog-reading-guide__meta">预计时间含代码阅读，练习另计。</p>
     </details>
+    {{- $experiments := partialCached "blog/experiments.html" . .RelPermalink -}}
     <dl>
+      {{- with .Params.cartPrimer }}
+        {{- $primer := site.GetPage "/two-second-cart" -}}
+        <div class="blog-primer-link"><dt>短版</dt><dd><a href="{{ $primer.RelPermalink }}#{{ . }}">{{ if eq . "policy" }}两秒小车 · 改策略{{ else }}两秒小车 · 改车速{{ end }}</a></dd></div>
+      {{- end }}
       {{- with partial "blog/case-title.html" . }}
         <div><dt>案例</dt><dd><a href="#worked-case">{{ . }}</a></dd></div>
       {{- end }}
-      {{- $experiments := partialCached "blog/experiments.html" . .RelPermalink -}}
-      {{- with $experiments.links }}
+      {{- if and $experiments.links (le (len $experiments.links) 2) }}
         <div id="article-experiments" tabindex="-1">
           <dt>实验</dt>
-          <dd>{{ range . }}<a href="{{ .jump }}">{{ .label }}</a>{{ end }}</dd>
+          <dd>{{ range $experiments.links }}<a href="{{ .jump }}">{{ .label }}</a>{{ end }}</dd>
         </div>
       {{- end }}
       {{- range .Fragments.HeadingsMap }}
@@ -29,6 +33,18 @@
         {{- end }}
       {{- end }}
     </dl>
+    {{- if gt (len $experiments.links) 2 }}
+      <details class="blog-experiment-list">
+        <summary>动手实验 <span>{{ len $experiments.links }} 个问题</span></summary>
+        <div id="article-experiments" tabindex="-1">
+          <ul>
+            {{- range $experiments.links }}
+              <li><a href="{{ .jump }}"><strong>{{ .label }}</strong><span>{{ .question }}</span></a></li>
+            {{- end }}
+          </ul>
+        </div>
+      </details>
+    {{- end }}
     {{ partial "blog/downloads.html" . }}
   </aside>
   {{ partial "blog/mobile-toc.html" . }}

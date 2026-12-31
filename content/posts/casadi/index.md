@@ -176,6 +176,7 @@ $$
 | 驻点条件 | $\nabla f+J_g^\top\lambda_g+\lambda_x\approx0$ | 单看 $\nabla f$ 是否接近零 |
 | 对偶符号 | 上界乘子非负、下界乘子非正 | 只看乘子绝对值 |
 | 互补条件 | 未激活边界的乘子应接近零；乘子与相应松弛量之积接近零 | 求解器打印了成功 |
+{.table-compact}
 
 CasADi 返回 `lam_g` 和 `lam_x`，分别对应一般约束和变量边界的有符号乘子；等式乘子不受非负限制。这里的目标和约束都是无量纲标量。机器人问题混用 m、rad、N 时，要先按问题尺度定义残差和容差；把所有量直接放进同一个无量纲阈值会掩盖建模错误。[CasADi NLP 接口](https://web.casadi.org/docs/#nonlinear-programming)
 

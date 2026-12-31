@@ -1,0 +1,29 @@
+{{- /* policy-baseline in the same article loads the common script and CSS. */ -}}
+<section class="cart-physics" data-route-change aria-labelledby="route-change-title">
+  <strong id="route-change-title">多走下路，平均分会更高吗？</strong>
+  <p>原来有 25% 的车走下路，其中 75% 到站后会扫码。滑块每向右移一格，走下路的概率增加 1 个百分点，到站后扫码的概率减少 1 个百分点。</p>
+  <div hidden data-lab-fields data-physics-controls>
+    <label for="route-shift">改动幅度（百分点）</label>
+    <input type="range" id="route-shift" name="shift" min="0" max="75" step="1" value="50">
+    <div class="cart-lab__choices" role="group" aria-label="按百分点选择改动幅度">
+      {{- range slice 0 5 33 34 50 }}
+        <button type="button" data-choice="{{ . }}">{{ . }}</button>
+      {{- end }}
+    </div>
+  </div>
+  <p>改动 <b data-shift>50</b> 个百分点。走下路的概率变为 <b data-lower>75%</b>，到站后扫码的概率变为 <b data-scan>25%</b>。</p>
+  <table class="table-compact table-numeric" tabindex="0">
+    <caption>每次从路口出发，平均多得几分？</caption>
+    <thead>
+      <tr><th scope="col">变化</th><th scope="col">按旧频率</th><th scope="col">按新频率</th></tr>
+    </thead>
+    <tbody>
+      <tr><th scope="row">选路</th><td data-old-fork>+3.5</td><td data-new-fork>+3.5</td></tr>
+      <tr><th scope="row">到站</th><td data-old-station>−1.5</td><td data-new-station>−4.5</td></tr>
+      <tr><th scope="row">合计</th><td data-predicted>+2</td><td data-actual>−1</td></tr>
+    </tbody>
+  </table>
+  <p data-verdict role="status" aria-atomic="true">按旧频率估计增加 2 分。按新策略重算，平均分从 0.75 降到 −0.25，少得 1 分。</p>
+  <p>先试 5，再试 50。想找出两列结论开始相反的位置，比较 33 和 34。</p>
+</section>
+{{ partial "blog/lab-share.html" (dict "inline" true) }}

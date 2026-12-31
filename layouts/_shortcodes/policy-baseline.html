@@ -1,0 +1,38 @@
+{{- $style := resources.Get "css/cart-lab.css" | minify | fingerprint -}}
+{{- $script := resources.Get "js/policy-baseline.js" | minify | fingerprint -}}
+<link rel="stylesheet" href="{{ $style.RelPermalink }}" integrity="{{ $style.Data.Integrity }}">
+<section class="cart-physics" data-policy-baseline aria-labelledby="policy-choice-title">
+  <strong id="policy-choice-title">减去均分，梯度的波动就小了吗？</strong>
+  <p>小车只选一次。左转得 1 分，右转得 3 分。要调的是控制右转概率的参数。正的梯度让右转更常见，负的让右转更少见。</p>
+  <div hidden data-lab-fields data-physics-controls>
+    <label for="right-turn">右转概率（%）</label>
+    <input type="range" id="right-turn" name="right" min="1" max="99" step="1" value="50">
+    <div class="cart-lab__choices" role="group" aria-label="选择右转概率">
+      {{- range slice 50 83 84 90 }}
+        <button type="button" data-choice="{{ . }}">{{ . }}%</button>
+      {{- end }}
+    </div>
+  </div>
+  <p>左转 <b data-left-rate>50%</b>，右转 <b data-right-rate>50%</b>。平均得分是 <b data-expected>2</b>。</p>
+  <table class="table-compact table-numeric" tabindex="0">
+    <caption>右转参数的梯度估计</caption>
+    <thead>
+      <tr><th scope="col">统计项</th><th scope="col">用原分数</th><th scope="col">先减均分</th></tr>
+    </thead>
+    <tbody>
+      <tr><th scope="row">抽到左转</th><td data-raw-left>−0.5</td><td data-centered-left>0.5</td></tr>
+      <tr><th scope="row">抽到右转</th><td data-raw-right>1.5</td><td data-centered-right>0.5</td></tr>
+      <tr><th scope="row">均值</th><td data-raw-mean>0.5</td><td data-centered-mean>0.5</td></tr>
+      <tr><th scope="row">方差</th><td data-raw-variance>1</td><td data-centered-variance>0</td></tr>
+    </tbody>
+  </table>
+  <p data-verdict role="status" aria-atomic="true">两列的平均梯度都是 0.5。原来的方差是 1。减去均分后，方差变为零。</p>
+  <p>方差越大，抽一次得到的梯度就越不稳定。均值和方差都按两条路各自的概率计算。可以回看<a href="#92-纯策略梯度方法">左右转的梯度怎么算</a>。</p>
+  <details>
+    <summary>换一个基线，能让左右转的贡献一样吗？</summary>
+    <p>按当前概率，两边都减去 <b data-equal-base>2</b> 分，抽到左转的贡献是 <b data-equal-left>0.5</b>，右转也是 <b data-equal-right>0.5</b>。方差正好为零。</p>
+    <p>这里已知两条路各得几分，且每条路只有一种结果。如果只观察到一次左转，就还不知道右转能得多少分。</p>
+  </details>
+</section>
+{{ partial "blog/lab-share.html" (dict "inline" true "load" true) }}
+<script src="{{ $script.RelPermalink }}" integrity="{{ $script.Data.Integrity }}" defer></script>

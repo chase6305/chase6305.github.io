@@ -1,0 +1,33 @@
+{{- /* cart-lab loads the shared asset pair on this article. */ -}}
+<section class="cart-force cart-physics" aria-labelledby="force-title">
+  <strong id="force-title">改完增益，车更接近目标吗？</strong>
+  <p>小车从静止出发，两秒后看离 3 米线有多远。每秒选一次力，起初每差 1 米就推 0.5 牛顿。每次从增益 0.5 开始，学习率取 0.01。</p>
+  <div hidden data-physics-controls data-lab-fields>
+    <label for="force-input">引擎每秒算几步？</label>
+    <input type="range" id="force-input" name="steps" min="1" max="100" step="1" value="5">
+    <div class="cart-lab__choices">
+      {{- range slice 1 5 6 10 100 }}
+        <button type="button" data-preset="{{ . }}" aria-label="每秒 {{ . }} 步">{{ . }}</button>
+      {{- end }}
+    </div>
+  </div>
+  <div role="status" aria-atomic="true">
+    <p>每秒 <b data-count>5</b> 步。引擎算出的终点在 <b data-end>3.03</b> 米处，<span data-side>越过了目标</span>。</p>
+    <p>损失梯度为 <b data-gradient>+0.1656</b>，增益从 0.5 <b data-move>调小</b>到 <b data-gain>0.498344</b>。</p>
+    <dl>
+      <div><dt>引擎重跑</dt><dd data-local>距目标从 3 减到 2.09 厘米</dd></div>
+      <div><dt>精确复算</dt><dd data-exact>距目标从 18.75 增到 19.62 厘米</dd></div>
+    </dl>
+    <p data-comment>用平均速度复算，车反而离目标更远了。</p>
+  </div>
+  <details>
+    <summary>第二秒少推一点，能抵消多少误差？</summary>
+    <p>先不调增益。按平均速度算，第一秒走了 0.75 米，第二秒推 1.125 牛顿，终点在 2.8125 米处，离目标还差 <b>18.75 厘米</b>。</p>
+    <dl>
+      <div><dt>照原计划</dt><dd>引擎算出第一秒走了 <b data-first-x>0.9</b> 米。仍推 1.125 牛顿，终点在 <b data-fixed-x>3.075</b> 米处，比精确值多 <b data-excess>26.25</b> 厘米。</dd></div>
+      <div><dt>重新选力</dt><dd>按引擎读数改推 <b data-second-force>1.05</b> 牛顿，少走 <b data-offset>4.5</b> 厘米。</dd></div>
+    </dl>
+    <p>最后仍比精确值多走 <b data-net>21.75</b> 厘米。把这个数和 18.75 厘米比较，就知道车有没有越线。</p>
+  </details>
+</section>
+{{ partial "blog/lab-share.html" (dict "inline" true) }}

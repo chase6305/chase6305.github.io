@@ -14,7 +14,12 @@ const selectors = ['.latest-card h3 a', '.latest-card__link', '.chase-button', '
   '.blog-card h2 a', '.blog-card__case a', '.blog-card__read', '.taxonomy-card', '.archive-year__posts a',
   '.collection-nav a', '.blog-topic-nav a', '.blog-related__grid a', '.blog-topic-index a', '.blog-post-path a',
   '.blog-reading-guide a[href="#worked-case"]', '.blog-reading-guide ~ details:not(.blog-mobile-toc) > summary',
-  '.blog-preparation > summary', '.cart-stop input', '.cart-stop button',
+  '.blog-preparation > summary', '.blog-experiment-list > summary', '.blog-chapters-link',
+  '.cart-lab input', '.cart-lab button', '.cart-lab summary',
+  '.cart-primer input', '.cart-primer button', '.cart-primer .primer-resume', '.primer-split summary',
+  '.target-width input', '.target-width select', '.target-width button', '.target-gate summary',
+  '.cart-step input', '.cart-step button', '.cart-step summary',
+  '.cart-stop input', '.cart-stop button',
   '.cart-compare input', '.cart-compare button',
   '.blog-code-tools button', '.blog-review-tools button', '.blog-card__files', '.blog-files summary',
   '.blog-card__lab', '.experiment-index__open', '.experiment-index__meta a', '.experiment-index nav a',
@@ -24,6 +29,7 @@ const selectors = ['.latest-card h3 a', '.latest-card__link', '.chase-button', '
 const routes = ['/', '/zh-cn/', '/posts/', '/projects/', '/zh-cn/projects/', '/archives/',
   '/tags/', '/categories/', '/learning-paths/', '/experiments/', '/posts/ai/morphmimic/',
   '/posts/ai/algorithms/astar/astar-cpp/', '/posts/thesis/coacd/', '/posts/?material=lab', '/posts/ai/lento-1/',
+  '/experiments/two-second-cart/',
   '/posts/robotics/dynamics/differentiable-simulation/', '/posts/robotics/dynamics/analytic-policy-gradient/'];
 
 // An outside outline sits on its parent's painted background. Resolve alpha

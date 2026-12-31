@@ -1,0 +1,40 @@
+{{- /* The earlier cart-lab loads the shared controls, styles and replay links. */ -}}
+<section class="cart-physics target-width" aria-labelledby="target-width-title">
+  <strong id="target-width-title">反复投同样多的球，哪种估计更稳？</strong>
+  <p>靶心在 +1，瞄准 0。落点服从标准正态分布。每一批都从同一个准星位置开始。</p>
+  <div hidden data-physics-controls data-lab-fields>
+    <p>把半径从 2 改到 0.1，再把每批次数从 32 增到 128。哪一步改变了平均斜率？</p>
+    <label for="score-width">高分区半径</label>
+    <input type="range" id="score-width" name="width" min="0.1" max="2" step="0.1" value="2">
+    <div class="cart-lab__choices" role="group" aria-label="选择高分区半径">
+      {{- range slice "0.1" "0.5" "1" "1.1" "2" }}
+        <button type="button" data-preset="{{ . }}">{{ . }}</button>
+      {{- end }}
+    </div>
+    <label for="throw-count">每批投球次数</label>
+    <select id="throw-count" name="batch">
+      {{- range slice 1 8 32 128 512 }}
+        <option value="{{ . }}"{{ if eq . 32 }} selected{{ end }}>{{ . }}</option>
+      {{- end }}
+    </select>
+  </div>
+  <div role="status" aria-atomic="true">
+    <p>半径 <b data-radius>2</b>，每批 <b data-count>32</b> 次。平均得分 <span data-score>0.8093</span>。</p>
+    <dl>
+      <div><dt>平均斜率</dt><dd data-mean>+0.1619</dd></div>
+      <div><dt>APG 标准误</dt><dd data-apg>0.0261</dd></div>
+      <div><dt>PPO 标准误</dt><dd data-ppo>0.0454</dd></div>
+    </dl>
+    <p data-comment>APG 的估计更稳。PPO 的标准误约为它的 1.74 倍。</p>
+  </div>
+  <details class="target-gate">
+    <summary>换成一道门，会有球跨过门柱吗？</summary>
+    <p>沿用上面的半径。门内得 1 分，门外和门柱上得 0 分。把同一批落点都向右移 0.01。</p>
+    <div aria-live="polite" aria-atomic="true">
+      <p>门柱在 <b data-gate-left>−1</b> 和 <b data-gate-right>3</b>。每一万球平均有 <b data-gate-enter>24.08</b> 球进门，<b data-gate-leave>0.45</b> 球出门。</p>
+      <p>独立投 <b data-gate-count>32</b> 球，<strong>每一球得分都不变</strong>的概率为 <b data-gate-untouched>92.44%</b>。</p>
+    </div>
+    <p>只算没有球跨过门柱的情况。一进一出时总分也没变，但有两球改变得分。</p>
+  </details>
+</section>
+{{ partial "blog/lab-share.html" (dict "inline" true) }}

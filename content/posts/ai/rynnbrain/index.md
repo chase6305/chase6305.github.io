@@ -114,6 +114,7 @@ $$
 | `layer_types` | 每组三层 `linear_attention`，一层 `full_attention` | 不能套用全层普通 Attention 的缓存模型 |
 | `spatial_merge_size` | 2 | 视觉侧有空间合并配置 |
 | `deepstack_visual_indexes` | 空列表 | 不应仅凭论文的家族描述宣称这个文件启用了指定 DeepStack 注入层 |
+{.table-readable}
 
 这里的重点不是记参数，而是学会交叉验证：**论文解释设计思路，配置描述具体检查点，运行实现决定实际行为。** 三者有出入时，要记录差异，而不是选择最容易讲故事的一份。
 
@@ -721,6 +722,7 @@ python infer_image.py --image /absolute/path/to/scene.jpg --prepare-only
 | `image_size`、`image_frame` | 是否对应用于标注与叠加显示的原图 |
 | `input_tokens`、`reserved_output_tokens` | 完整输入长度与计划生成上限 |
 | `inputs` | 各张量的形状与 dtype，供后续运行对照 |
+{.table-readable}
 
 `reserved_output_tokens` 只是计划输出预算，不表示已分配 KV Cache。`model_weights_loaded=false` 与 `model_forward_executed=false` 明确标出检查范围；首次会按需下载 Tokenizer、Processor 等小文件。
 

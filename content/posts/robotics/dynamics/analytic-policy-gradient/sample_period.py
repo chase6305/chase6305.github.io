@@ -73,14 +73,18 @@ def check(gains):
     for kp, kf in gains.values():
         for h in (0.1, 0.4, 0.5):
             exact, euler = factors(kp, h)
-            for n in (1, 2, 4, 16, 64):
+            for n in range(1, 65):
                 for refresh, expected in enumerate(split_euler(kp, h, n)):
-                    v, u = 1., -kp
+                    v, u, analytic, command = 1., -kp, 1., -kp
                     for _ in range(n):
                         if refresh:
                             u = -kp*v
+                            command = -kp*analytic
                         v += (u-v)*(h/n)
+                        analytic = command + (analytic-command)*exp(-h/n)
                     close(v, expected, "internal step versus control update")
+                    close(analytic, factors(kp,h/n)[0]**n if refresh else exact,
+                          "exact transition on each command interval")
             for use_euler, factor in ((False, exact), (True, euler)):
                 # Two rollouts share the reference, with an initial speed gap of 1.
                 pair = [-0.3, 0.7]
@@ -102,7 +106,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path, nargs="?", default=Path(__file__).with_name("velocity.csv"))
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--steps", type=int, help="show both command schedules for 1 to 64 substeps")
     args = parser.parse_args()
+    if args.steps is not None and not 1 <= args.steps <= 64:
+        parser.error("steps must be between 1 and 64")
     gains = read_gains(args.csv)
     if args.check:
         check(gains)
@@ -116,3 +123,9 @@ if __name__ == "__main__":
             print(f"{h:.1f}     {q:+.5f}  {qe:+.5f}  {abs(q)**6:.5f}")
         held, refreshed = split_euler(kp, 0.4, 2)
         print(f"0.4 s, two Euler steps: held={held:+.5f} refreshed={refreshed:+.5f}")
+        if args.steps:
+            n = args.steps
+            for h in (0.4, 0.5):
+                held, refreshed = split_euler(kp, h, n)
+                print(f"h={h} steps={n} held={held:+.5f} exact={factors(kp,h)[0]:+.5f} "
+                      f"refreshed={refreshed:+.5f} exact={factors(kp,h/n)[0]**n:+.5f}")

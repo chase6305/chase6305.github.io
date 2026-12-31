@@ -77,6 +77,7 @@
     // Old policy N(0,1), fixed actions -1 and 1 with advantages -1 and 1.
     const negative = Math.exp(-mu-mu*mu/2), positive = Math.exp(mu-mu*mu/2);
     const low = negative < 1-width, high = positive > 1+width;
+    const outside = [negative, positive].filter(ratio => ratio < 1-width || ratio > 1+width).length;
     const first = low ? 0 : negative*(1+mu);
     const second = high ? 0 : positive*(1-mu);
     let note;
@@ -88,7 +89,7 @@
     return {
       inputs: '候选均值 ' + mu + '，裁剪半径 ' + width,
       values: [negative, positive, first, second, 1-mu, (first+second)/2],
-      note
+      note: '概率比越界比例为 ' + (outside*50) + '%。' + note
     };
   }
 

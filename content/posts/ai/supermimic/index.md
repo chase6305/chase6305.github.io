@@ -558,7 +558,7 @@ python3 -B survival_credit.py --theta 0.2 --gamma 0.9
 
 ## 6. G1 的观测、动作与网络结构 {#interfaces}
 
-训练时，世界模型与 critic 为 actor 提供学习信号；部署时，完整参考目标与本体历史经过 actor，直接形成低层控制设定值。图 3 把这两条路径放在一起，便于逐项核对哪些信息可以带到真机。
+训练时，世界模型与 critic 为 actor 提供学习信号；部署时，完整参考目标与本体历史经过 actor，直接形成低层控制设定值。[图 3](#fig-supermimic-deployment) 把这两条路径放在一起，便于逐项核对哪些信息可以带到真机。
 
 <figure class="article-figure" id="fig-supermimic-deployment">
   {{< post-image src="assets/train-deploy-interface.webp" alt="训练与真机部署的区别：训练模型读取模拟器转移和物理上下文；部署的运动编码器读取未来十帧参考，三十二维潜变量与十帧本体历史进入共享解码器，输出二十九维动作，经关节设定值与 PD 控制 G1" >}}

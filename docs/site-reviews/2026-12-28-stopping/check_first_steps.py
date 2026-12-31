@@ -18,7 +18,7 @@ def check_math(page):
         const box = input.closest('aside');
         const number = name => Number(box.querySelector('[data-'+name+']').textContent);
         const count = Math.round((+input.max - +input.min)/+input.step);
-        const fields = input.id==='speed' ? ['hold','reset','sensor'] : ['end','error','loss'];
+        const fields = input.id==='speed' ? ['hold','reset','sensor'] : ['end','error','loss','intermediate','final'];
         for(let i=0;i<=count;i++){
           input.value = +input.min + i*+input.step;
           input.dispatchEvent(new Event('input'));
@@ -32,7 +32,7 @@ def check_math(page):
         if key == 'speed':
             expected = (2*u, 1+u, 1.5+u/2)
         else:
-            expected = (3*u*(2-u), 3*(1-u)**2, 4.5*(1-u)**4)
+            expected = (3*u*(2-u), 3*(1-u)**2, 4.5*(1-u)**4, 1.5*(1+u), 3-3*(1-u)**2)
         for got, target in zip(actual, expected):
             assert math.isclose(got, target, abs_tol=1e-11), (key, u, got, target)
 
@@ -42,6 +42,8 @@ def check_paper(page, scripts):
     output = subprocess.check_output(['pdftotext', '-layout', '-', '-'], input=pdf)
     pages = [re.sub(r'\s+', '', t) for t in output.decode().strip().split('\f')]
     assert len(pages) == 2, len(pages)
+    assert ('甲跑得最远，也正好到线' if scripts else '甲跑得最远，也离目标最近') in pages[0]
+    assert ('后移42厘米' if scripts else '再前移1.47厘米') in pages[1]
     assert '甲车刚好到线' in pages[0] and '0.226875' in pages[1]
     assert ('起步速度为每秒1.5米' if scripts else '起步速度为每秒1.1米') in pages[0]
     assert ('比例为1.2' if scripts else '比例为0.51') in pages[1]
@@ -55,11 +57,15 @@ def check_page(browser, file, scripts):
     page.set_default_timeout(5000)
     page.goto(file.as_uri())
     page.evaluate('document.fonts.ready')
+    assert page.get_by_role('banner').get_by_role('heading', level=1).inner_text() == '两秒小车'
+    assert page.get_by_role('main').count() == 1
     assert page.evaluate('document.images.length===2 && [...document.images].every(i=>i.naturalWidth>0)')
     assert page.locator('#speed').is_visible() == scripts
     assert page.locator('#gain').is_visible() == scripts
     assert page.locator('[data-sensor]').inner_text() == '2.05'
     assert page.locator('[data-end]').inner_text() == '2.2797'
+    assert page.locator('[data-early]').text_content() == '前移 1.5 厘米'
+    assert page.locator('[data-late]').text_content() == '再前移 1.47 厘米'
     if scripts:
         check_math(page)
     for width in (320,390,768,1440):

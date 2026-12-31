@@ -1,0 +1,28 @@
+{{- /* Shared assets come from the cart-lab shortcode above this section. */ -}}
+<section class="cart-physics cart-period" aria-labelledby="period-title">
+  <strong id="period-title">多算一步，也要多发一次指令吗？</strong>
+  <p>开始时甲比乙快 1 米每秒。下方显示结束时甲减乙的速度差，单位为米每秒。正数表示甲快，负数表示乙快。</p>
+  <div hidden data-physics-controls data-lab-fields>
+    <label for="period-input">引擎把整段时间分成几步？</label>
+    <input type="range" id="period-input" name="steps" min="1" max="64" step="1" value="2">
+    <div class="cart-lab__choices">
+      {{- range slice 1 2 4 8 64 }}
+        <button type="button" data-preset="{{ . }}" aria-label="分成 {{ . }} 步">{{ . }}</button>
+      {{- end }}
+    </div>
+    <label for="period-duration">两车一共跑多久？</label>
+    <select id="period-duration" name="duration">
+      <option value="0.4" selected>0.4 秒</option>
+      <option value="0.5">0.5 秒</option>
+    </select>
+  </div>
+  <div role="status" aria-atomic="true">
+    <p><b data-duration>0.4</b> 秒分 <b data-count>2</b> 步。两种开法都先用欧拉法估算，再按各自的发令时间精确复算。</p>
+    <dl>
+      <div><dt>只发一次</dt><dd>估算 <b data-held>−0.93874</b>，精确值 <b data-held-exact>−0.77546</b></dd></div>
+      <div><dt>每步都发</dt><dd>估算 <b data-refreshed>+0.00594</b>，精确值 <b data-refreshed-exact>+0.00057</b></dd></div>
+    </dl>
+    <p data-comment>只发一次，乙反超了甲。每步都发，甲仍稍快。两种开法的速度差都缩小了。</p>
+  </div>
+</section>
+{{ partial "blog/lab-share.html" (dict "inline" true) }}

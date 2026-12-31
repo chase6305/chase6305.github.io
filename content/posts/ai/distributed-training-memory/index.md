@@ -37,6 +37,7 @@ related_posts:
 | ZeRO/FSDP 能运行但很慢 | [第 5～7 节：通信与分片](#5-nccl-与集合通信)、[第 10 节：重叠](#10-让计算覆盖通信而不是让-gpu-空等) | 找到参数聚合和暴露通信的代价 |
 | 仍然 OOM 或保存时失败 | [第 8～11 节：精度、激活与排错](#8-bf16fp32-与混合精度) | 按发生阶段定位新增分配 |
 | 需要确定落地顺序 | [第 12 节：选型与配置](#12-如何选择-ddpzero-和-fsdp) | 每次只改变一个变量并验证恢复能力 |
+{.table-compact}
 
 本文的 Python 分布式接口以 **PyTorch 2.8 文档**为基线，FSDP1 与 FSDP2 分开说明。显存与通信数字是条件明确的理论算例；DDP/FSDP 代码用于展示训练结构，实际容量和吞吐仍需在目标硬件测量。
 
@@ -768,6 +769,7 @@ optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4)
 | 分梯度和优化器 | ZeRO-2 | FSDP1 `SHARD_GRAD_OP` 有相似的通信/驻留权衡；FSDP2 需按参数生命周期比较 |
 | 分参数、梯度、优化器 | ZeRO-3 | `FULL_SHARD` / FSDP2 `fully_shard` |
 | Offload | ZeRO-Offload / Infinity | CPU Offload 策略 |
+{.table-readable}
 
 FSDP2 的 `reshard_after_forward=False` 表示前向后保留完整参数，省去反向前的一次 All-Gather；它并不表示参数从此永久复制在每张卡上。默认反向后仍会重新分片，因此不能将这个开关直接等同于 ZeRO-2。
 
@@ -996,6 +998,7 @@ ZeRO/FSDP 属于数据并行维度的状态分片。更大的模型通常把多�
 | Context/Sequence Parallel（CP/SP） | 序列维或激活 | Ring/P2P/Collective | 超长序列激活和 Attention |
 | Expert Parallel（EP） | MoE Experts | All-to-All | 专家参数与稀疏路由 |
 | Data Parallel / FSDP | 数据与模型状态 | AR 或 RS+AG | 提升吞吐并减少副本状态 |
+{.table-readable .table-compact}
 
 例如可以在节点内做 TP、节点间做 FSDP/DP。并行维度越多，通信组、Checkpoint 和性能调优越复杂；只有确认单一策略的容量或吞吐瓶颈后再叠加下一维。
 

@@ -36,6 +36,7 @@ Qt 启动时要选中 `xcb` 并找到 `libqxcb.so`。接着，动态加载器要
 | 某个 `.so` 显示 `not found` | 依赖加载 | 第 2 节，核对实际插件的依赖 |
 | `undefined symbol` 或符号版本缺失 | 二进制接口匹配 | 第 3 节及 Qt 版本冲突文章 |
 | `could not connect to display` | 显示连接与授权 | 第 4 节，核对会话 |
+{.table-compact}
 
 这些是排查入口，不是仅凭一个关键词得出的最终根因。例如，磁盘上存在 `libqxcb.so` 只证明文件存在，不证明它的依赖完整，更不证明它能访问桌面。[Qt 官方插件诊断说明](https://doc.qt.io/qt-6/deployment-plugins.html)
 

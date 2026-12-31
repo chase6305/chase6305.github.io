@@ -1,0 +1,49 @@
+:root{--hextra-navbar-height:4rem}
+/* Use the same offset for native jumps, keyboard jumps and the current chapter. */
+html{scroll-padding-top:0}
+#content{scroll-margin-top:calc(var(--hextra-navbar-height) + 1px)}
+#content .content :is(h2,h3,h4,h5,h6)[id]{scroll-margin-top:calc(var(--hextra-navbar-height) + 1rem)}
+body{margin:0;background:#fff;color:var(--chase-text);font-family:var(--chase-font)}
+body #content{max-width:49rem!important;width:100%!important;margin:auto!important;padding:clamp(1.1rem,4vw,2.5rem) clamp(15px,3.7vw,1.6rem) 3rem!important;overflow-wrap:anywhere}
+body article{display:block!important;width:100%!important;margin:0!important;padding:0!important}
+.dark body{background:#0f172a}
+.warm body{background:var(--chase-surface)}
+:where(a,button,summary,input):focus-visible{outline:3px solid var(--chase-accent);outline-offset:3px}
+body .offline-head{display:block;position:sticky;top:0;z-index:20;border-bottom:1px solid var(--chase-border);background:var(--chase-surface);padding:0}
+.offline-head nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;justify-items:center;max-width:49rem;margin:auto;flex-wrap:wrap;gap:.2rem;padding:.25rem clamp(12px,3.7vw,1.6rem)}
+.offline-head nav:has(#paper-color[hidden]){grid-template-columns:repeat(3,minmax(0,1fr))}
+.hextra-nav-container.offline-head nav > a:first-child:has(+ .blog-chapters-link){container:none;max-width:none}
+.offline-head nav a,.offline-head nav button{margin:0!important;display:inline-flex;align-items:center;justify-content:center;border-radius:.45rem;min-height:44px;min-width:44px;font-size:.9rem;font-weight:600;color:var(--chase-text);text-decoration:underline;text-underline-offset:.22em;background:none;border:0;padding:.2em .08em;cursor:pointer}
+.offline-head nav button{background:transparent;border:1px solid var(--chase-border);text-decoration:none}
+.offline-head nav [hidden],.lab-share [data-copy-settings]{display:none!important}
+#content .blog-post-title{font-size:clamp(1.65rem,4vw,2.5rem);line-height:1.35;margin:0 0 .55rem;text-wrap:balance}
+#content .blog-post-title .reader-phrase{display:inline-block;max-width:100%}
+#content .blog-post-meta{margin-bottom:1.3rem}
+#reader-online{display:block;margin-top:.4em}
+#content .content{padding:0!important;width:100%;max-width:100%}
+#content .blog-mobile-toc{display:block!important;margin-block:.85rem 1rem}
+#content .blog-mobile-toc nav{max-height:60vh;overflow:auto;padding:.2rem .25rem}
+#content .blog-mobile-toc a,#content .content a{overflow-wrap:anywhere}
+#blog-chapters .blog-chapters-list a {overflow-wrap:anywhere}
+body .offline-nav{display:flex;flex-wrap:wrap;gap:.5rem;margin:1.5rem 0 0;border-top:1px solid var(--chase-border);padding-top:.9rem}
+.offline-nav a{display:inline-block;color:var(--chase-accent);padding:.4rem .6rem;text-decoration:underline;text-underline-offset:.2em;min-height:44px}
+#content .blog-experiment [data-share-tools] a{white-space:normal}
+@media screen and (max-height:430px){
+  :root{--hextra-navbar-height:max(44px,2.25rem)}
+  .hextra-nav-container.offline-head nav{min-height:44px;padding-block:0}
+  .offline-head nav :is(a,button){line-height:1.35;padding-block:.08em}
+  #content .blog-mobile-toc summary{min-height:44px;line-height:max(36px,1.26rem);padding:.25rem .5rem}
+  #content .blog-mobile-toc nav{
+    --list-top:calc(var(--hextra-navbar-height) + max(50px,2.3rem));
+    scroll-margin-top:var(--list-top);
+    max-height:clamp(88px,calc(100dvh - var(--list-top) - 6px),60vh)
+  }
+}
+@media print{body .offline-head,body .offline-nav,#reader-online,#content .blog-mobile-toc,.lab-share,.hextra-code-copy-btn-container,dialog{display:none!important}
+body #content{padding:0!important;max-width:none!important}
+:root{--hextra-navbar-height:0}}
+
+/* Keep decimals intact. Tables scroll independently of the surrounding prose. */
+@media screen {
+  #content .content table { overflow-wrap: normal; }
+}

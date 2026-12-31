@@ -3,9 +3,9 @@
 <section class="cart-step" data-step-mode="{{ .Get 0 }}" aria-labelledby="step-title">
   <strong id="step-title">只学一次 · {{ cond $closed "调整增益" "调整车速" }}</strong>
   <p>每次都从{{ cond $closed "增益 0.5" "每秒 1 米" }}重新算，与上面滑块的当前位置无关。目标仍在 3 米处。</p>
-  <div hidden data-step-controls>
+  <div hidden data-step-controls data-lab-fields>
     <label for="step-size" data-controls-label>学习率 <b aria-hidden="true" data-current-rate>0.10</b></label>
-    <input id="step-size" type="range" min="0" max="0.6" step="0.01" value="0.1">
+    <input id="step-size" type="range" name="rate" min="0" max="0.6" step="0.01" value="0.1">
     <div class="cart-lab__choices">
       {{ range slice "0.10" "0.25" "0.50" "0.60" }}
         <button type="button" data-rate="{{ . }}" aria-label="学习率 {{ . }}">{{ . }}</button>
@@ -24,4 +24,17 @@
     <p>损失从 {{ cond $closed "0.28125" "0.5" }} 变为 <b data-new-loss>{{ cond $closed "0.02573613" "0.18" }}</b>。</p>
     <p data-conclusion>{{ cond $closed "还差 0.226875 米，比原来更近。" "还差 0.6 米，比原来更近。" }}</p>
   </div>
+  <details data-step-units>
+    <summary>把米换成厘米，学习率还合适吗？</summary>
+    <p>把旗标的位置写成 300 厘米，仍用误差数值的平方除以二打分。时间仍按秒算。</p>
+    {{ if $closed }}
+      <p>增益 0.5 表示走一半，换单位后还是 0.5。原来差 75 厘米，终点对增益的导数从 3 米换算成 300 厘米。损失对增益的导数是 −75 × 300 = −22500，放大了一万倍。</p>
+      <p role="status" aria-atomic="true">照用学习率 <b data-raw-rate>0.10</b>，增益会变成 <b data-raw-next>2250.5</b>。把学习率除以一万，改用 <b data-unit-rate>0.00001</b>，增益就和上面一样，都是 <b data-unit-next>0.725</b>。</p>
+    {{ else }}
+      <p>每秒走 100 厘米，两秒后差 100 厘米。每秒多走 1 厘米，终点就前移 2 厘米。损失对车速的导数是 −100 × 2 = −200。</p>
+      <p role="status" aria-atomic="true">仍用学习率 <b data-unit-rate>0.10</b>，新速度为每秒 <b data-unit-next>120</b> 厘米，两秒后到 <b data-unit-end>240</b> 厘米处。速度和导数的数值都放大了 100 倍，车走的路没变。</p>
+    {{ end }}
+    <p>这里只做一次普通梯度下降。如果只改屏幕显示，内部仍用米计算，就不必改学习率。</p>
+  </details>
 </section>
+{{ partial "blog/lab-share.html" (dict "inline" true) }}

@@ -33,7 +33,7 @@
 {{- else if eq $kind "clipping" -}}
   {{- $title = "改变均值，检查哪一项被裁剪" -}}
   {{- $inputs = "候选均值 0.3，裁剪半径 0.2" -}}
-  {{- $note = "两项都进入裁剪平台。旧样本的 PPO 梯度为零，APG 仍有梯度。" -}}
+  {{- $note = "概率比越界比例为 100%。两项都进入裁剪平台。旧样本的 PPO 梯度为零，APG 仍有梯度。" -}}
   {{- $fields = slice
     (dict "name" "mu" "label" "候选均值" "options" (slice "0.3" "-0.5" "-0.3" "-0.1" "0" "0.1" "0.2" "0.31" "0.4" "0.5"))
     (dict "name" "width" "label" "裁剪半径" "options" (slice "0.2" "0.1" "0.3" "0.4")) -}}
@@ -62,7 +62,7 @@
 {{ if in (slice "damping" "policy") $kind }}<link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">{{ end }}
 <section class="gradient-lab" data-gradient="{{ $kind }}" aria-labelledby="{{ $id }}-title">
   <p id="{{ $id }}-title"><strong>{{ $title }}</strong></p>
-  <div data-controls hidden>
+  <div data-controls hidden data-lab-fields>
     <div class="gradient-lab__presets" role="group" aria-label="载入实验参数并重新计算">
       {{ range $presets }}
         <button type="button" data-preset="{{ delimit (after 1 .) "," }}">{{ index . 0 }}</button>
@@ -82,4 +82,5 @@
     <dl>{{ range $rows }}<div><dt>{{ index . 0 }}</dt><dd>{{ index . 1 }}</dd></div>{{ end }}</dl>
   </div>
 </section>
+{{ partial "blog/lab-share.html" (dict "inline" true) }}
 {{ if in (slice "damping" "policy") $kind }}<script src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}" defer></script>{{ end }}

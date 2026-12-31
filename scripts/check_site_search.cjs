@@ -78,34 +78,39 @@ const output = process.argv[4] || '/tmp/chase-site-search';
     assert.equal(await browser.evaluate(`document.querySelector('.hextra-search-input').getAttribute('aria-expanded')`),'false');
     await browser.cdp('Emulation.setEmulatedMedia',{features:[]});
 
-    for (const width of [320, 390, 768, 1440]) for (const theme of ['light', 'dark', 'warm']) {
-      await browser.viewport(width);
+    // Load each theme once. Reopening after a resize checks that the same
+    // dialog adapts and avoids rebuilding the full index for every width.
+    for (const theme of ['light', 'dark', 'warm']) {
+      await browser.viewport(320);
       await browser.evaluate(`localStorage.setItem('color-theme',${JSON.stringify(theme)})`);
       await browser.navigate(base + '/posts/');
-      await browser.evaluate(`document.querySelector('[data-search-open]').focus();document.querySelector('[data-search-open]').click()`);
-      await query('');
-      await browser.pause(400);
-      const emptyContrast = await browser.evaluate('(' + contrastAudit.toString() + ')("#hextra-search-dialog")');
-      await query('Ｃ＋＋');
-      await browser.pause(400);
-      const state = await browser.evaluate(`(() => {
-        const dialog=document.getElementById('hextra-search-dialog'), rect=dialog.getBoundingClientRect();
-        return {open:dialog.open,left:rect.left,right:rect.right,pageWidth:document.documentElement.scrollWidth,
-          results:dialog.querySelectorAll('a[role=option]').length,
-          highlights:[...dialog.querySelectorAll('.hextra-search-match')].map(e=>e.textContent),
-          maxLength:dialog.querySelector('input').maxLength,
-          innerOverflow:dialog.querySelector('[data-search-inner]').scrollWidth>dialog.querySelector('[data-search-inner]').clientWidth+1};
-      })()`);
-      assert(state.open && state.left >= -1 && state.right <= width + 1 && state.pageWidth <= width + 1);
-      assert(state.results > 0 && state.highlights.some(text => text === 'C++'));
-      assert(!state.innerOverflow && state.maxLength === 120);
-      const contrast = await browser.evaluate('(' + contrastAudit.toString() + ')("#hextra-search-dialog")');
-      assert(contrast.checked > 0);
-      report.layouts.push({width, theme, ...state, contrast, emptyContrast});
-      await browser.screenshot(path.join(output, `${width}-${theme}.png`));
-      await browser.key('Escape', 'Escape', 27); await browser.pause(450);
-      assert(await browser.evaluate(`!document.getElementById('hextra-search-dialog').open`));
-      assert(await browser.evaluate(`document.activeElement===document.querySelector('[data-search-open]')`));
+      for (const width of [320, 390, 768, 1440]) {
+        await browser.viewport(width);
+        await browser.evaluate(`document.querySelector('[data-search-open]').focus();document.querySelector('[data-search-open]').click()`);
+        await query('');
+        await browser.pause(400);
+        const emptyContrast = await browser.evaluate('(' + contrastAudit.toString() + ')("#hextra-search-dialog")');
+        await query('Ｃ＋＋');
+        await browser.pause(400);
+        const state = await browser.evaluate(`(() => {
+          const dialog=document.getElementById('hextra-search-dialog'), rect=dialog.getBoundingClientRect();
+          return {open:dialog.open,left:rect.left,right:rect.right,pageWidth:document.documentElement.scrollWidth,
+            results:dialog.querySelectorAll('a[role=option]').length,
+            highlights:[...dialog.querySelectorAll('.hextra-search-match')].map(e=>e.textContent),
+            maxLength:dialog.querySelector('input').maxLength,
+            innerOverflow:dialog.querySelector('[data-search-inner]').scrollWidth>dialog.querySelector('[data-search-inner]').clientWidth+1};
+        })()`);
+        assert(state.open && state.left >= -1 && state.right <= width + 1 && state.pageWidth <= width + 1);
+        assert(state.results > 0 && state.highlights.some(text => text === 'C++'));
+        assert(!state.innerOverflow && state.maxLength === 120);
+        const contrast = await browser.evaluate('(' + contrastAudit.toString() + ')("#hextra-search-dialog")');
+        assert(contrast.checked > 0);
+        report.layouts.push({width, theme, ...state, contrast, emptyContrast});
+        await browser.screenshot(path.join(output, `${width}-${theme}.png`));
+        await browser.key('Escape', 'Escape', 27); await browser.pause(450);
+        assert(await browser.evaluate(`!document.getElementById('hextra-search-dialog').open`));
+        assert(await browser.evaluate(`document.activeElement===document.querySelector('[data-search-open]')`));
+      }
     }
 
     await browser.evaluate(`document.querySelector('[data-search-open]').click()`);
@@ -176,12 +181,56 @@ const output = process.argv[4] || '/tmp/chase-site-search';
     report.chineseDiscovery = true;
 
     report.resultLanguages = [];
+    const dynamics = '/posts/robotics/dynamics/';
+    const simulation = dynamics + 'differentiable-simulation/';
+    const policy = dynamics + 'analytic-policy-gradient/';
+    const chapterQueries = [
+      ['Differentiable Simulation', simulation, 'worked-case'],
+      ['可微分仿真', simulation, 'worked-case'],
+      ['可微仿真入门', simulation, 'same-replay'],
+      ['可微物理引擎', simulation, 'step'],
+      ['MuJoCo 可微仿真', simulation, 'mujoco-cart'],
+      ['碰撞 梯度', simulation, 'event-time'],
+      ['奖励 不可导', simulation, 'zeroth'],
+      ['Analytic Policy Gradient', policy, 'feedback'],
+      ['如何训练控制器', policy, 'source'],
+      ['推力控制器', policy, 'velocity'],
+      ['APG vs PPO', policy, 'apg-ppo'],
+      ['Reinforcement Learning', '/posts/rl/', '1-基本概念'],
+      ['强化学习入门', '/posts/rl/', '41-累计回报']
+    ];
+    report.chapterQueries = chapterQueries.length;
     for (const [route, uiLanguage] of [['/', 'en'], ['/zh-cn/', 'zh-cn']]) {
       await browser.navigate(base + route);
       await browser.evaluate(`document.querySelector('[data-search-open]').click()`);
       await query('动手实验');
       assert(await browser.evaluate(`!!document.querySelector('#hextra-search-results a[role=option][href="/experiments/"]')`),
         'The experiment directory should be searchable from ' + route);
+      await query('两秒小车');
+      assert.equal(await browser.evaluate(`document.querySelector('#hextra-search-results a[role=option]')?.getAttribute('href')`),
+        '/experiments/two-second-cart/', 'Find the primer before the longer articles on ' + route);
+      await query('同一条规则用两次');
+      assert(await browser.evaluate(`!!document.querySelector('#hextra-search-results a[role=option][href="/experiments/two-second-cart/#policy"]')`),
+        'The feedback activity needs a direct chapter link on ' + route);
+      await query('六道练习');
+      assert(await browser.evaluate(`!!document.querySelector('#hextra-search-results a[role=option][href="/experiments/two-second-cart/practice/"]')`),
+        'Find the printable exercises on ' + route);
+      await query('这一球投过了头');
+      assert(await browser.evaluate(`!!document.querySelector('#hextra-search-results a[role=option][href="/experiments/two-second-cart/practice/#overshoot"]')`),
+        'Open the APG and PPO practice question directly from ' + route);
+      for (const [term, expected] of [['可微仿真', simulation], ['解析策略梯度', policy], ['APG vs PPO', policy]]) {
+        await query(term);
+        assert.equal(await browser.evaluate(`document.querySelector('#hextra-search-results a[role=option]')?.getAttribute('href')`),
+          expected, 'Find the main article first for ' + term + ' on ' + route);
+      }
+      for (const [term, article, anchor] of chapterQueries) {
+        await query(term);
+        const target = article + '#' + anchor;
+        const excerpts = await browser.evaluate(`[...document.querySelectorAll('#hextra-search-results a[role=option]')]
+          .filter(a => decodeURIComponent(a.getAttribute('href')) === ${JSON.stringify(target)})
+          .map(a => a.querySelector('.hextra-search-excerpt')?.textContent)`);
+        assert(excerpts.length === 1 && excerpts[0], 'Missing or repeated excerpt for ' + term + ' on ' + route);
+      }
       await query('MorphMimic');
       const actual = await browser.evaluate(`(() => {
         const dialog=document.getElementById('hextra-search-dialog');
@@ -232,6 +281,42 @@ const output = process.argv[4] || '/tmp/chase-site-search';
     }
 
     const restore = savedTheme === null ? `localStorage.removeItem('color-theme')` : `localStorage.setItem('color-theme',${JSON.stringify(savedTheme)})`;
+    // End should scroll the results alone. The field must still be visible at
+    // large text sizes and on short screens.
+    report.largeText = [];
+    await browser.cdp('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
+    await browser.evaluate(`document.querySelector('[data-search-open]').click()`);
+    for (const [width, height, zoom] of [[320, 740, 100], [390, 844, 200], [740, 318, 200], [768, 680, 150], [1440, 900, 200]]) {
+      await browser.viewport(width, height);
+      await browser.evaluate(`document.documentElement.style.fontSize = '${zoom}%'`);
+      if (width === 320) {
+        await query('Differentiable Simulation');
+        assert(await browser.evaluate(`(() => {
+          const text = document.querySelector('.hextra-search-excerpt');
+          return text && text.clientHeight > parseFloat(getComputedStyle(text).lineHeight)
+            && text.scrollHeight <= text.clientHeight + 1;
+        })()`), 'Narrow screens should show the introductory excerpt across several lines');
+      }
+      await query('机器人');
+      await browser.evaluate(`document.querySelector('#hextra-search-results a[role=option]').focus()`);
+      await browser.key('End', 'End', 35);
+      const geometry = await browser.evaluate(`(() => {
+        const panel = document.querySelector('#hextra-search-dialog');
+        const input = panel.querySelector('input').getBoundingClientRect();
+        const list = panel.querySelector('[data-search-inner]');
+        const last = [...list.querySelectorAll('a[role=option]')].at(-1);
+        const d = panel.getBoundingClientRect(), r = last.getBoundingClientRect();
+        return {focused:document.activeElement === last, input:input.top >= d.top - 1 && input.bottom < d.bottom,
+          list:list.scrollTop > 0 && list.scrollWidth <= list.clientWidth + 1,
+          visible:r.top >= input.bottom - 1 && r.bottom <= d.bottom + 1 && d.bottom <= innerHeight + 1,
+          panel:panel.scrollTop === 0 && panel.scrollHeight <= panel.clientHeight + 1};
+      })()`);
+      report.largeText.push({width, height, zoom, geometry});
+      assert(Object.values(geometry).every(Boolean), JSON.stringify(report.largeText.at(-1)));
+      await browser.evaluate(`document.querySelector('.hextra-search-input').focus()`);
+    }
+    await browser.key('Escape','Escape',27);
+    await browser.evaluate(`document.documentElement.style.removeProperty('font-size')`);
     await browser.evaluate(restore);
     const failures = report.layouts.filter(row => row.contrast.issues.length || row.emptyContrast.issues.length);
     report.summary = {layouts: report.layouts.length, contrastFailures: failures.length, runtimeExceptions: browser.exceptions.length};

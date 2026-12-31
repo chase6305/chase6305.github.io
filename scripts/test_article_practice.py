@@ -2,9 +2,11 @@
 """Exercise article downloads offline without GPUs, display servers, network or devices."""
 from contextlib import redirect_stdout
 import csv
+from fractions import Fraction
 import io
 import json
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -24,7 +26,111 @@ def run(file, *args, success=True):
     return result.stdout
 
 
+class CartPractice(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = POSTS.parents[1] / "data/cart_practice.json"
+        cls.tasks = json.loads(path.read_text(encoding="utf-8"))
+
+    def check_answer(self, index, setting, *values):
+        task = self.tasks[index - 1]
+        self.assertEqual(task["setting"], setting)
+        numbers = [Fraction(item.replace("−", "-"))
+                   for item in re.findall(r"−?\d+(?:\.\d+)?", task["answer"])]
+        for value in values:
+            self.assertIn(value, numbers, task)
+
+    def test_two_seconds(self):
+        speed, goal = Fraction(9, 10), 3
+        positions = [2 * speed, speed + 1, speed + (goal - speed) / 2]
+        self.assertLess(positions[0], positions[1])
+        self.assertLess(positions[1], positions[2])
+        self.check_answer(1, "speed=0.9", *positions)
+        gain = Fraction(55, 100)
+        first = gain * goal
+        second = gain * (goal - first)
+        self.assertLess(second, Fraction(3, 4))
+        self.check_answer(2, "gain=0.55", first, goal - first, second, first + second,
+                          (Fraction(3, 4) - second) * 1000,
+                          (first + second - Fraction(9, 4)) * 100)
+
+    def test_action_hold(self):
+        # Each second has one action. The n substeps update velocity before position.
+        def end(gain, n=0):
+            x = v = Fraction(0)
+            for _ in range(2):
+                a = gain * (3 - x)
+                if n:
+                    for _ in range(n):
+                        v += a / n
+                        x += v / n
+                else:
+                    x += v + a / 2
+                    v += a
+            return x
+
+        base = Fraction(1, 2)
+
+        def update(n):
+            def slope(h):
+                x1, x2 = end(base + h, n), end(base - h, n)
+                return ((x1 - 3) ** 2 - (x2 - 3) ** 2) / (4 * h)
+
+            # The loss is quartic. Extrapolation removes the exact h² error.
+            h = Fraction(1, 100)
+            return base - (4 * slope(h / 2) - slope(h)) / 300
+
+        self.assertEqual(end(base, 5), Fraction("3.03"))
+        self.assertEqual(round(end(base, 6), 3), Fraction("2.995"))
+        self.assertLess(update(5), base)
+        self.assertGreater(update(6), base)
+        errors = [abs(3 - end(k)) * 100 for k in [base, update(5), update(6)]]
+        self.assertGreater(errors[1], errors[0])
+        self.assertLess(errors[2], errors[0])
+        self.check_answer(3, "steps=5", *(round(e, 2) for e in errors))
+
+    def test_throw_and_turns(self):
+        u = Fraction(3, 2)
+        reward = -(u - 1) ** 2 / 2
+        advantage = reward + 1
+        self.check_answer(4, "action=1.5", 1 - u, advantage, u * advantage)
+        p = Fraction(4, 5)
+        baseline = 1 + 2 * p
+        left, right = (1 - baseline) * -p, (3 - baseline) * (1 - p)
+        equal = 3 - 2 * p
+        mean = left * (1 - p) + right * p
+        self.assertEqual((1 - equal) * -p, mean)
+        self.assertEqual((3 - equal) * (1 - p), mean)
+        self.check_answer(5, "right=80", baseline, left, right, mean, equal)
+
+        def score(percent):
+            ratio = Fraction(percent, 50)
+            return (min(ratio - 2, Fraction(-4, 5)) + min(ratio, Fraction(6, 5))) / 2
+
+        self.assertEqual(score(60), score(61))
+        self.check_answer(6, "right=60", Fraction(4, 5), Fraction(6, 5), score(60),
+                          score(59), score(60) - score(59))
+
+
 class Practice(unittest.TestCase):
+    def test_route_exercises(self):
+        cases = (("delivery_value.py", "--lower 50 80"),
+                 ("policy_baseline.py", "--right 50 80 90"),
+                 ("ppo_clip.py", "--right 30 40 50 60 70"),
+                 ("route_change.py", "--shift 5 33 34 50"))
+        with TemporaryDirectory() as folder, zipfile.ZipFile(POSTS / "rl/fork-examples.zip") as bundle:
+            names = ["README.txt", "reference.txt", *(name for name, _ in cases)]
+            self.assertCountEqual(bundle.namelist(), ["fork-examples/" + name for name in names])
+            bundle.extractall(folder)
+            root = Path(folder) / "fork-examples"
+            guide = (root / "README.txt").read_text(encoding="utf-8")
+            output = []
+            for name, options in cases:
+                command = f"python3 {name} --check {options}"
+                self.assertIn(command, guide)
+                output.extend((command, run(root / name, "--check", *options.split())))
+            self.assertEqual("\n".join(output), (root / "reference.txt").read_text(encoding="utf-8"))
+
     def test_addresses(self):
         file = POSTS / "network-protocol/fixed_IP/prefix_check.py"
         with redirect_stdout(io.StringIO()):

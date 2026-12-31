@@ -1,6 +1,6 @@
 """Two seconds to a 3 m target. Run without dependencies or add --mujoco / --torch."""
 import argparse
-from math import isclose
+from math import isclose, sqrt
 
 
 def cart(value, feedback=False):
@@ -39,6 +39,41 @@ def check():
             first, end, loss, slope = cart(value, feedback)
             print(f"{feedback=} {value=:.4f} {first=:.6f} {end=:.6f} {loss=:.8f} {slope=:.6f}")
             value -= .1 * slope
+
+
+def cue_check():
+    """Constant deceleration until rest. One dial unit adds 0.01 m/s."""
+    deceleration = 0.5  # magnitude of deceleration, m/s^2
+    target = 1.1  # distance between the starting center and target, m
+
+    def roll(dial):
+        speed = 1.0 + 0.01 * dial
+        time = speed / deceleration
+        return time, 0.5 * speed * time
+
+    _, initial = roll(0)
+    # Use neighboring dial settings to estimate a slope in metres per unit.
+    h = 1e-4
+    slope = (roll(h)[1] - roll(-h)[1]) / (2 * h)
+    close(slope, 0.02)
+    exact_dial = (sqrt(2 * deceleration * target) - 1.0) / 0.01
+    close(roll(exact_dial)[1], target)
+    for dial in (0, 1, 4, 5, 6, exact_dial):
+        time, distance = roll(dial)
+        estimate = initial + slope * dial
+        close(distance - estimate, 0.0001 * dial**2)
+        # Replay in short, constant-acceleration intervals. The final step
+        # may stop partway through an interval. Never let the ball reverse.
+        x, v, elapsed = 0., 1. + 0.01 * dial, 0.
+        while v > 0:
+            dt = min(0.03, v / deceleration)
+            x += v * dt - 0.5 * deceleration * dt**2
+            v = max(0., v - deceleration * dt)
+            elapsed += dt
+        close(x, distance)
+        close(elapsed, time)
+        print(f"cue dial={dial:.4f} stop_s={time:.5f} predicted_cm={100*estimate:.3f} "
+              f"actual_cm={100*distance:.3f} beyond_mm={1000*(distance-target):+.3f}")
 
 
 def compare_rates():
@@ -207,6 +242,82 @@ def mujoco_check():
         print(f"MuJoCo {mj.__version__} {value=:.3f} end={data.qpos[0]:.6f} slope={slope:.6f}")
 
 
+def trace_readings(start, speed):
+    """Both camera readings, then the terminal loss. Scalars or CPU tensors."""
+    first = start + speed
+    end = first + speed
+    return first, end, .5 * (end - 3)**2
+
+
+def trace_check(use_torch=False, use_mujoco=False):
+    """One input direction versus one output weight. Distances in m, times in s."""
+    base = (0., 1.)
+    first, end, loss = trace_readings(*base)
+    gradient = (end - 3, 2 * (end - 3))
+    print(f"trace loss={loss:.6f} dL/dx={gradient[0]:.6f} dL/dv={gradient[1]:.6f}")
+    if use_torch:
+        import torch
+        from torch.func import jvp, vjp
+        torch.set_num_threads(1)
+
+        def tensor(x):
+            return torch.tensor(x, device="cpu", dtype=torch.float64)
+
+        inputs = tuple(map(tensor, base))
+        outputs, pullback = vjp(trace_readings, *inputs)
+        for actual, expected in zip(outputs, (first, end, loss)):
+            close(actual.item(), expected)
+        for actual, expected in zip(pullback(tuple(map(tensor, (0., 0., 1.)))), gradient):
+            close(actual.item(), expected)
+        print("torch.func.vjp: terminal loss gradient matched")
+    if use_mujoco:
+        import mujoco as mj
+        import numpy as np
+        model = slide_model(.1)
+        data = mj.MjData(model)
+        data.qvel[0] = base[1]
+        # Save the twenty local maps. Reverse order matters for general systems.
+        maps = []
+        for _ in range(20):
+            matrix = np.empty((2, 2))
+            mj.mjd_transitionFD(model, data, 1e-6, True, matrix, None, None, None)
+            maps.append(matrix)
+            mj.mj_step(model, data)
+        reverse = np.array([data.qpos[0] - 3, 0.])
+        for matrix in reversed(maps):
+            reverse = matrix.T @ reverse
+        np.testing.assert_allclose(reverse, gradient, rtol=0, atol=1e-7)
+        print("MuJoCo: reverse pass through 20 transition matrices matched")
+
+    for dx, dv in [(0., .01), (-.02, 0.), (-.02, .01), (.02, -.01)]:
+        def run(scale):
+            return trace_readings(base[0] + scale * dx, base[1] + scale * dv)
+
+        change = (dx + dv, dx + 2*dv, (end - 3) * (dx + 2*dv))
+        close(change[-1], gradient[0]*dx + gradient[1]*dv)
+        h = .001
+        for a, b, expected in zip(run(h), run(-h), change):
+            close((a-b)/(2*h), expected)
+        x1, x2, new_loss = run(1.)
+        close(new_loss-loss, change[-1] + .5*change[1]**2)
+        if use_torch:
+            _, slopes = jvp(trace_readings, inputs, (tensor(dx), tensor(dv)))
+            for slope, expected in zip(slopes, change):
+                close(slope.item(), expected)
+        if use_mujoco:
+            tangent = np.array([dx, dv])
+            replay = mj.MjData(model)
+            replay.qpos[0], replay.qvel[0] = base[0] + dx, base[1] + dv
+            for step, matrix in enumerate(maps, 1):
+                tangent = matrix @ tangent
+                mj.mj_step(model, replay)
+                if step in (10, 20):
+                    close(tangent[0], change[step//10-1])
+                    close(replay.qpos[0], x1 if step == 10 else x2)
+        print(f"dx={dx:+.2f} dv={dv:+.2f} first={x1:.2f} end={x2:.2f}"
+              f" linear={change[-1] or 0.:+.6f} actual={new_loss-loss:+.6f}")
+
+
 def torch_check():
     import torch
     torch.set_num_threads(1)
@@ -242,10 +353,16 @@ if __name__ == "__main__":
     parser.add_argument("--mujoco", action="store_true", help="compare MuJoCo transition finite differences")
     parser.add_argument("--torch", action="store_true", help="compare CPU reverse-mode gradients")
     parser.add_argument("--rates", action="store_true", help="compare learning rates in both lessons")
+    parser.add_argument("--cue", action="store_true", help="predict and replay the cue ball's stopping point")
     parser.add_argument("--stop", action="store_true", help="compare arrival and stopping under applied forces")
     parser.add_argument("--frame", action="store_true", help="split the same 0.1 s frame into shorter steps")
+    parser.add_argument("--trace", action="store_true", help="compare two camera readings with a loss gradient")
     args = parser.parse_args()
     check()
+    if args.trace:
+        trace_check(args.torch, args.mujoco)
+    if args.cue:
+        cue_check()
     if args.rates:
         compare_rates()
     if args.frame:

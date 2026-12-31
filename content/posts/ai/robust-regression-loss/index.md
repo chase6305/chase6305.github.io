@@ -114,7 +114,7 @@ assert isclose(loss, 1.5 * radians(1)**2)
 
 第一行是开头的表盘。第三行可以想象成夹住一块方糖，左右夹指互换也能夹稳。如果一侧装有必须接触指定表面的探头，就得按第二行算。**先选出能完成任务的朝向，再给剩余的误差打分。**
 
-下面先看第二行。假如能把误差减小一点，哪种损失降得最快？看表格最后一行，同样差 179°，测地半平方的斜率最大，矩阵弦长的斜率最小。图 2 画出了从对齐到半圈之间的整个变化过程。
+下面先看第二行。假如能把误差减小一点，哪种损失降得最快？看表格最后一行，同样差 179°，测地半平方的斜率最大，矩阵弦长的斜率最小。[图 2](#fig-rotation-slopes) 画出了从对齐到半圈之间的整个变化过程。
 
 表中角度用度数标记，求导时换算为弧度。Huber 阈值取 $5^\circ$，约为 0.0873 弧度。三列斜率依次为 $\theta$、$\min(\theta,\delta)$ 和 $\sin\theta$。
 
@@ -324,7 +324,7 @@ Pseudo-Huber 和 Log-Cosh 在原点附近都近似半平方，远处的斜率幅
 
 还可以对照表格的后两列。Cauchy 的导数越来越接近零，损失却仍按对数增长。Welsch 的损失逐渐接近上限，Tukey 的损失在有限距离就达到上限。[Ceres 鲁棒损失与残差块](https://ceres-solver.readthedocs.io/latest/nnls_modeling.html#lossfunction)
 
-图 2 和图 3 是按公式绘制的曲线。在安装 Matplotlib、Pillow 和中文字体的环境中运行 `python plot_loss_curves.py --output figures` 即可重画。[下载绘图脚本](plot_loss_curves.py)
+[图 2](#fig-rotation-slopes) 和[图 3](#fig-robust-slopes) 是按公式绘制的曲线。在安装 Matplotlib、Pillow 和中文字体的环境中运行 `python plot_loss_curves.py --output figures` 即可重画。[下载绘图脚本](plot_loss_curves.py)
 
 **分位数损失怎样区分低估和高估？** 假设真实开度是 23 mm。预测 20 mm 和预测 26 mm 都差 3 mm。若取 $\tau=0.9$，低估时每毫米扣 0.9 分，高估时每毫米只扣 0.1 分。所以前者扣 2.7 分，后者扣 0.3 分。
 
@@ -357,6 +357,7 @@ Pseudo-Huber 和 Log-Cosh 在原点附近都近似半平方，远处的斜率幅
 | MAE | 0 mm | 五个数排序后第三个是 0，移动到正数会同时离三个零更远。 |
 | Huber，$\delta=2$ mm | 1 mm | 在 $a=1$ 处，截断后的五个残差为 $(-1,-1,-1,1,2)$，恰好相抵。 |
 | 分位数损失，$\tau=0.9$ | 18 mm | 在 2 和 18 之间每提高预测 1 mm，四个低读数合计增加 0.4 的损失，最高读数减少 0.9；越过 18 后五项损失都上升。 |
+{.table-compact}
 
 Huber 的 1 mm 也可以直接解出来。在 $0\le a\le2$ 内，三个零各贡献 $-a$，读数 2 贡献 $2-a$，读数 18 的贡献封顶为 2。令总和 $-3a+(2-a)+2=0$ 即得 $a=1$。因为目标关于 $a$ 凸，这个平衡点就是全局最小点。
 
@@ -447,6 +448,7 @@ $$
 | 10 | 横、纵坐标各算一次 Huber，再相加 | $H_2(3)+H_2(4)=4+6$ |
 | 8 | 先算直线距离，再对整个点算一次 Huber | $\sqrt{3^2+4^2}=5$，所以 $H_2(5)=8$ |
 | 16 | Ceres 的 `Evaluate` 返回的第一项，求解器还要乘 ½ | $2\times2\times5-2^2=16$ |
+{.table-readable .table-compact}
 
 **怎样让两边都得到 8？** 在 PyTorch 里，先用 `vector_norm` 把一行的两个坐标变成一个长度 5。在 Ceres 里，让同一个 `CostFunction` 输出原始分量 3 和 4，给这个块挂一个尺度为 2 的 `HuberLoss`。
 

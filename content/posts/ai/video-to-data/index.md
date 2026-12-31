@@ -313,7 +313,7 @@ CHORD 论文 §3.2 对高噪声重建给出另一种选择：降低对人手接�
 
 因此，无辅助采集与评估要同时把全局初值、reset 辅助尺度、衰减步数和冻结步数置零，并关闭课程。当前源导出器与 GR00T 闭环入口已经这样设置；只改全局目标会漏掉 reset 阶段。[源采集设置](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/scripts/rsl_rl/export_parallel_rollouts.py)、[闭环设置](https://github.com/nvidia-isaac/video_to_data/blob/193382a184308f6800331f3db829f76dc4294cfe/robotic_grounding/scripts/rsl_rl/gr00t_infer.py)
 
-下载配套 [voc_schedule_lab.py](voc_schedule_lab.py) 后，可在文件所在目录离线打印全局目标、reset 尺度与参考推进次数；推进次数按尚未触及轨迹末端计算，真实环境还会截到该轨迹的最后参考帧。图 4 可用 `python3 -B scripts/plot_v2d_voc.py` 重建：
+下载配套 [voc_schedule_lab.py](voc_schedule_lab.py) 后，可在文件所在目录离线打印全局目标、reset 尺度与参考推进次数；推进次数按尚未触及轨迹末端计算，真实环境还会截到该轨迹的最后参考帧。[图 4](#fig-voc-clocks) 可用 `python3 -B scripts/plot_v2d_voc.py` 重建：
 
 ```bash
 python3 -B voc_schedule_lab.py --iteration 12500 --steps 0 40 45 50 51
@@ -484,7 +484,7 @@ print(result["success"], result["max_hold_samples"])  # True 33
 
 33 次连续保持包括峰值那一次、下降到 6 cm 的 10 次、停留的 20 次，以及随后 5.5、5 cm 的两次；并非只计算代码中显式写出的停留。这个构造序列用于核对评估逻辑，初次抬升没有模拟动力学，不能作为可执行机器人轨迹。
 
-`positions_in_action_order()` 只重排实测位置，用途见第 6.2 节。图 5、图 7 可由 `python3 -B scripts/plot_v2d_contracts.py` 重建，图 6 对应 `python3 -B scripts/plot_v2d_control_clocks.py`。曲线结论已与固定版本官方评估器交叉核对。
+`positions_in_action_order()` 只重排实测位置，用途见第 6.2 节。[图 5](#fig-state-action-layout)、[图 7](#fig-height-criteria) 可由 `python3 -B scripts/plot_v2d_contracts.py` 重建，[图 6](#fig-control-clocks) 对应 `python3 -B scripts/plot_v2d_control_clocks.py`。曲线结论已与固定版本官方评估器交叉核对。
 
 ### 6.5 转换后的文件与终止字段怎样读 {#dataset-files}
 

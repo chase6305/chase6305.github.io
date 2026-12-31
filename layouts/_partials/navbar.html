@@ -10,6 +10,7 @@
 
 {{- $page := . -}}
 {{- $iconHeight := 24 -}}
+{{- $hasChapters := partial "blog/has-mobile-toc.html" . -}}
 
 <div class="hextra-nav-container hx:sticky hx:top-0 hx:z-20 hx:w-full hx:bg-transparent hx:print:hidden">
   <div
@@ -18,6 +19,9 @@
 
   <nav class="hextra-max-navbar-width hx:mx-auto hx:flex hx:items-center hx:justify-end hx:gap-1 hx:md:gap-2 hx:h-[var(--hextra-navbar-height)] hx:px-6">
     {{ partial "navbar-title.html" . }}
+    {{- if $hasChapters -}}
+      <a class="blog-chapters-link" lang="zh-CN" href="#TableOfContents" aria-label="本文目录">目录</a>
+    {{- end -}}
 
     {{- $currentPage := . -}}
     {{- range .Site.Menus.main -}}
@@ -60,3 +64,13 @@
     </button>
   </nav>
 </div>
+
+{{- if $hasChapters -}}
+  <dialog id="blog-chapters" lang="zh-CN" aria-labelledby="blog-chapters-title">
+    <div class="blog-chapters-bar">
+      <strong id="blog-chapters-title">本文目录</strong>
+      <button type="button">关闭</button>
+    </div>
+    <div class="blog-chapters-list"></div>
+  </dialog>
+{{- end -}}

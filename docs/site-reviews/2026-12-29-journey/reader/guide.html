@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>同样提速，谁跑得更远？ · 小车实验室</title><link rel="stylesheet" href="guide.css"></head>
+<body><main>
+<div class="strip"><strong>小车实验室</strong><nav aria-label="阅读导航"><a href="#route">按问题读</a><a href="#read">完整文章</a><a href="worksheet.html">练习与答案</a></nav></div>
+
+<header class="banner">
+<div>
+<h1>同样提速，<span>谁跑得更远？</span></h1>
+<p class="lead">三辆车原来都在两秒后开到 2 米处。让它们第一秒都多走 10 厘米。第二秒结束时，还会并排吗？</p>
+<nav aria-label="开始动手"><a class="primary" href="first-steps.html">调一调起步速度</a><a href="#find">查实验与页码</a></nav>
+</div>
+<figure><img width="1672" height="941" src="cart-speed.webp" alt="直轨上的小车，右侧设有目标线">
+<figcaption>三辆车的目标都在 3 米处。差别在第二秒的开法。</figcaption></figure>
+</header>
+<section id="route" aria-labelledby="path-heading">
+<h2 id="path-heading">从一个问题开始</h2>
+<ol class="rows">
+<li><h3><small>01　可微仿真</small><a href="differentiable-simulation.html#same-replay">录像里藏着斜率吗？</a></h3>
+<p>第二秒可以保持原速，也可以看还剩多远再决定。从两辆车开始，再试试<a href="differentiable-simulation.html#cue-shot">差十厘米的那杆台球</a>。</p></li>
+<li><h3><small>02　解析策略梯度</small><a href="analytic-policy-gradient.html#feedback">为什么第二秒反而少走了？</a></h3>
+<p>两秒共用同一个旋钮。看第一秒多走的路怎样改变第二秒的决定，再<a href="analytic-policy-gradient.html#try-cart-gain">调一次增益</a>。</p></li>
+<li><h3><small>03　物理引擎</small><a href="analytic-policy-gradient.html#force-loop">多算一步，为什么更新方向反了？</a></h3>
+<p>用 <a href="analytic-policy-gradient.html#mjx-calls">MJX-JAX</a> 查看两次选力的影响。再把<a href="analytic-policy-gradient.html?lab=control-period&amp;steps=2&amp;duration=0.5#try-control-period">半秒拆成两步</a>，中途要再发一次指令吗？</p></li>
+<li><h3><small>04　APG 与 PPO</small><a href="comparison.html">球投过了头，准星还要往右移吗？</a></h3>
+<p>比一比 +2.4 和 +2.5，哪一球比平时好？再加一球 −1，观察平均方向。最后看<a href="analytic-policy-gradient.html#clip-example">裁剪生效的条件</a>。</p></li>
+<li><h3><small>05　强化学习</small><a href="reinforcement-learning.html#92-纯策略梯度方法">左转得了正分，下次要多左转吗？</a></h3>
+<p>左转得 1 分，右转得 3 分。把<a href="reinforcement-learning.html?lab=policy-baseline&amp;right=90#try-policy-baseline">右转概率调到 90%</a>，比较三种基线。</p></li>
+<li><h3><small>06　PPO 概率比</small><a href="reinforcement-learning.html?lab=ppo-ratio&amp;right=30#try-ppo-ratio">两条记录都越界，还能学吗？</a></h3>
+<p>先试 30%，再试 70%。只改新策略，每次都用同样两条记录。回到<a href="analytic-policy-gradient.html#try-clipping">连续动作</a>，看看结论怎么变。</p></li>
+<li><h3><small>07　回报和价值</small><a href="reinforcement-learning.html#delivery-map">两条路都扣一分，该走哪条？</a></h3>
+<p>上路到栏杆为止。下路经过中间站，还能送达。先算<a href="reinforcement-learning.html#delivery-returns">一趟送货的总分</a>，再看<a href="reinforcement-learning.html#delivery-td">只试一步能学到什么</a>。</p></li>
+<li><h3><small>08　投球的波动</small><a href="analytic-policy-gradient.html?lab=target-width&amp;width=0.1&amp;batch=32#try-target-width">靶心没动，哪种估计更稳？</a></h3>
+<p>先把高分区半径从 0.1 改成 2。再回到窄靶，试试<a href="analytic-policy-gradient.html?lab=target-width&amp;width=0.1&amp;batch=128#try-target-width">每批投 128 次</a>。哪一步改变了平均斜率，哪一步只让估计更稳？</p></li>
+<li><h3><small>09　旧路线与新策略</small><a href="reinforcement-learning.html?lab=route-change&amp;shift=5#try-route-change">多得 2 分的策略，跑一趟反而少了 1 分？</a></h3>
+<p>先改 5 个百分点，再<a href="reinforcement-learning.html?lab=route-change&amp;shift=50#try-route-change">改 50 个百分点</a>。同一处失误，偶尔到站和经常到站，代价相差多少？</p></li>
+</ol></section>
+<aside class="track">
+<h2>遮住答案，自己算一轮</h2>
+<p>六道短题各改一个条件。可以在屏幕上逐题揭晓，也可以打印第一张纸作答。</p>
+<nav aria-label="练习方式"><a href="worksheet.html">逐题练习</a><a href="worksheet.pdf">练习和答案 PDF</a><a href="first-steps.pdf">两秒小车 PDF</a><a href="comparison.pdf">投球对照 PDF</a></nav>
+</aside>
+<section id="read" aria-labelledby="read-heading"><h2 id="read-heading">完整文章</h2>
+<div class="tiles">
+<section><h3>可微仿真</h3><p>从初速度到终点误差，再看阻尼、碰撞时刻和机械臂。</p><nav aria-label="可微仿真"><a href="differentiable-simulation.html">读正文</a><a href="differentiable-simulation.pdf">PDF</a></nav></section>
+<section><h3>解析策略梯度</h3><p>从两次决策到闭环训练，比较 APG 与 PPO，追踪长时域误差。</p><nav aria-label="解析策略梯度"><a href="analytic-policy-gradient.html">读正文</a><a href="analytic-policy-gradient.pdf">PDF</a></nav></section>
+<section><h3>强化学习</h3><p>从状态和回报读起，查阅价值函数、策略梯度与 Actor-Critic。</p><nav aria-label="强化学习"><a href="reinforcement-learning.html">读正文</a><a href="reinforcement-learning.pdf">PDF</a></nav></section>
+</div></section>
+<section class="locator" aria-labelledby="find">
+<h2 id="find">查实验与页码</h2>
+<p>想动手，展开下方目录，选一个问题。想在纸上找，打开<a href="index.pdf">两页速查表</a>。第一页按问题找章节，第二页列出每个实验所在的页码。</p>
+<details><summary>按文章查找 19 个实验</summary>
+<div id="experiments"><!-- experiment-index --></div>
+</details>
+</section>
+<h2>想对照代码？</h2>
+<p>解压<a href="gradient-lab.zip" download>小车与物理引擎练习包</a>，先读里面的 <code>README.txt</code>。基础计算只需 Python 标准库。引擎示例需要另装对应依赖。想复算策略梯度或 PPO，可以打开 <a href="fork-examples.zip" download>选路练习包</a>，按说明运行四份短程序。</p>
+<footer>
+<p>请先解压整个文件夹，再在浏览器中打开本页。这里的三篇正文、插图、公式、实验和 PDF 可以离线使用。原文中的其他文章、百科和官方文档需要联网。</p>
+<p>纸面版保留默认实验结果和完整推导。想换参数，请打开对应的网页。章节目录可以用键盘操作，按 Esc 关闭弹窗。</p>
+<p><a href="README.txt">文件说明</a>　<a href="NOTICE.txt">样式和字体来源</a></p>
+</footer>
+</main></body></html>

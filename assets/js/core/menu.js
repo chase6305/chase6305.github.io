@@ -84,6 +84,14 @@ document.addEventListener('DOMContentLoaded', function () {
     toggleMenu({ focusOnOpen: e.detail === 0 });
   });
 
+  // Both the native contents and the optional dialog lead into the article.
+  // Release its inert state even when this browser has no modal dialog API.
+  document.querySelector('.blog-chapters-link')?.addEventListener('click', event => {
+    if (!isMenuOpen() || event.defaultPrevented || event.button !== 0
+      || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    toggleMenu({ restoreFocusOnClose: false });
+  });
+
   // A print snapshot must expose the article to PDF tagging as well as paint it.
   // Leaving the mobile overlay open keeps the article inert even when print CSS
   // hides the navigation. Close it synchronously and release the body scroll lock.

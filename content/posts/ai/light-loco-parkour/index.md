@@ -738,6 +738,7 @@ python validate_pendulum.py \
 | 多阶段训练 | 专家选择、学生采集、PPO／DAgger／AMP 接线 | 每个阶段究竟使用哪些标签与奖励？ |
 | 循环数据管线 | 帧窗口、隐藏状态、过去动作、episode 边界 | 重放是否保持 rollout 时的条件？ |
 | 部署与评测 | 观测预处理、时间戳、动作映射、分项结果 | 学生是否在真实传感器条件下完成任务？ |
+{.table-readable .table-compact}
 
 这些工作不是几个待填写的模型超参数，而是论文能力赖以成立的数据与控制系统。`LightLocoParkour` 当前的薄封装可以组织已有 agent，却不能代替它们。
 

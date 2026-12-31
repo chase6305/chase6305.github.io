@@ -122,6 +122,42 @@ async function check() {
       assert.equal(await evaluate('count()'), status(1));
       report.layouts.push({width, size, n, contents:width >= 1280, before});
     }
+    // Changing text size and activating a chapter can happen in one task.
+    // Cover both adding and removing hints above the destination. Waiting a
+    // frame before clicking hides the race with the ResizeObserver callback.
+    await b.viewport(1440, 840);
+    await b.navigate(url);
+    await evaluate('document.fonts.ready');
+    await frames();
+    report.reflow = [];
+    const measure = `(() => {
+      const target = document.getElementById('self-check');
+      const list = document.querySelector('.hextra-toc .hextra-scrollbar');
+      return {top: target.getBoundingClientRect().top,
+        margin: parseFloat(getComputedStyle(target).scrollMarginTop),
+        focus: document.activeElement === target,
+        active: list.querySelector('a[aria-current="location"]')?.hash,
+        hints: [...document.querySelectorAll('.blog-table-scroll-hint, .blog-math-scroll-hint')]
+          .filter(el => el.getClientRects().length).length};
+    })()`;
+    for (const size of [200, 100]) {
+      const immediate = await evaluate(`(() => {
+        const guide = document.querySelector('.blog-reading-guide a[href="#self-check"]');
+        guide.focus();
+        document.documentElement.style.fontSize = '${size}%';
+        guide.click();
+        return ${measure};
+      })()`);
+      await frames(); await frames();
+      const settled = await evaluate(measure);
+      report.reflow.push({size, immediate, settled});
+      assert(immediate.focus && settled.focus);
+      assert(Math.abs(immediate.top - immediate.margin) <= 1, JSON.stringify(immediate));
+      assert(Math.abs(immediate.top - settled.top) <= 1, JSON.stringify({immediate, settled}));
+      assert.equal(settled.active, '#self-check');
+    }
+    assert(report.reflow[0].settled.hints > report.reflow[1].settled.hints,
+      'The selected article must exercise a real change in the number of hints.');
     assert.deepEqual(b.exceptions, []);
     console.log('Passed ' + report.layouts.length + ' answer, history and print layouts with desktop contents checks.');
   } finally {

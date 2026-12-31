@@ -54,3 +54,93 @@ for (const [schema,settings] of [
   check(schema,{...fields,lab:'another'},null);
 }
 console.log('Validated', valid, 'settings and rejected', invalid, 'malformed links');
+
+// A decimal or negative slider encodes the value the reader sees. Do not let
+// the browser clamp a typo, round a finer time to the nearest tick, or silently
+// restore half a snapshot. Test every selectable number in the two articles.
+const previous = valid, previousBad = invalid;
+for (const [id,name,scale,from,to,increment] of [
+  ['cart-speed','speed',100,0,200,1],
+  ['cart-gain','gain',1000,0,1300,5],
+  ['speed-step','rate',100,0,60,1],
+  ['gain-step','rate',100,0,60,1],
+  ['cart-arrival','thrust',100,150,300,5],
+  ['cart-brake','brake',100,0,100,1],
+  ['cart-vote','action',10,-20,30,1],
+  ['bounce','time',1000,550,1250,1],
+  ['force-loop','steps',1,1,100,1],
+  ['cart-frame','steps',1,1,100,1],
+]) {
+  const schema = spec(id,[{name,min:from/scale,max:to/scale,step:increment/scale}]);
+  const frame = id === 'cart-frame';
+  if (frame) schema.choices = [{name:'balanced', options:['0','1']}];
+  for (let n=from;n<=to;n+=increment) {
+    for (const balanced of frame ? ['0','1'] : [null]) {
+      const values = {[name]:String(n/scale)};
+      if (frame) values.balanced = balanced;
+      check(schema,{lab:id,...values,from:'other'},values);
+    }
+  }
+  for (const value of [String((from-1)/scale),String((to+1)/scale),String((from+.1)/scale),
+    '0.7223','0.6000000000000001','2.05e-1','-0','01','-01','1.00',' .9','+1','ｘ','','NaN']) {
+    check(schema,{lab:id,[name]:value,...(frame?{balanced:'0'}:{})},null);
+  }
+  if (frame) {
+    for (const balanced of ['true','2','',null])
+      check(schema,{lab:id,steps:'2',...(balanced===null?{}:{balanced})},null);
+  }
+}
+for (const [id,options] of Object.entries({
+  damping:{b:['1','0.5','1.4','1.9','2','2.1'], k:['2','1','3','6','12','24'], n:['1','2','4','16','64']},
+  apg:{theta:['-0.5','-1','-0.8','-0.3','0','0.2'],target:['1','0','0.5','1.5'],rate:['0.1','0.01','0.5','1']},
+  impact:{distance:['102','95','97','98','99','100','101','103','105','107'],radius:['5','1','2','3','10']},
+  clipping:{mu:['0.3','-0.5','-0.3','-0.1','0','0.1','0.2','0.31','0.4','0.5'],width:['0.2','0.1','0.3','0.4']},
+})) {
+  const choices = Object.entries(options).map(([name,values])=>({name,options:values}));
+  const schema = {...spec(id,[]),choices};
+  let variants = [{}];
+  for (const [name,values] of Object.entries(options))
+    variants = variants.flatMap(item=>values.map(value=>({...item,[name]:value})));
+  for (const values of variants) check(schema,{lab:id,...values},values);
+  for (const name of ['lab',...Object.keys(options)]) {
+    const query = new URLSearchParams({lab:id,...variants[0]});
+    query.append(name,query.get(name));
+    check(schema,query,null);
+    query.delete(name);
+    check(schema,query,null);
+    query.set(name,'0.1234567');
+    check(schema,query,null);
+  }
+}
+const targetWidth = {
+  ...spec('target-width', [{name:'width',min:0.1,max:2,step:0.1}]),
+  choices:[{name:'batch',options:['1','8','32','128','512']}],
+};
+for (const batch of targetWidth.choices[0].options) {
+  for (let i=1;i<=20;i++) {
+    const width=String(i/10);
+    check(targetWidth,{lab:targetWidth.id,width,batch},{width,batch});
+  }
+  for (const width of ['0','0.01','2.1','1e-1','-1','0.30000000000000004','1.25','']) {
+    check(targetWidth,{lab:targetWidth.id,width,batch},null);
+  }
+}
+for (const batch of ['0','2','8.0','08','-1','1000','']) {
+  check(targetWidth,{lab:targetWidth.id,width:'1',batch},null);
+}
+check(targetWidth,'lab=target-width&width=0.5',null);
+check(targetWidth,'lab=target-width&width=0.5&batch=8&batch=128',null);
+
+const period = spec('control-period',[{name:'steps',min:1,max:64,step:1}]);
+period.choices = [{name:'duration',options:['0.4','0.5']}];
+for (const duration of period.choices[0].options) {
+  for (let i=1;i<=64;i++) {
+    const values = {steps:String(i),duration};
+    check(period,{lab:period.id,...values},values);
+  }
+  for (const steps of ['0','65','1.5','01']) check(period,{lab:period.id,duration,steps},null);
+}
+for (const duration of ['0.3','0.40','1','']) check(period,{lab:period.id,duration,steps:'2'},null);
+check(period,'lab=control-period&steps=2',null);
+check(period,'lab=control-period&steps=2&duration=0.4&duration=0.5',null);
+console.log('Validated',valid-previous,'physics settings and rejected',invalid-previousBad,'malformed ones.');

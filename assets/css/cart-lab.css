@@ -1,4 +1,4 @@
-.content :is(.cart-lab, .cart-step, .cart-stop, .cart-compare) {
+.content :is(.cart-lab, .cart-step, .cart-stop, .cart-compare, .cart-physics) {
   margin-block: 1rem;
   background: var(--chase-surface);
   color: var(--chase-text);
@@ -8,9 +8,9 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-:is(.cart-lab, .cart-step, .cart-stop, .cart-compare) [hidden] { display: none !important; }
-.content :is(.cart-lab, .cart-step, .cart-stop, .cart-compare) p { margin-block: .55em; }
-:is(.cart-lab, .cart-step, .cart-stop, .cart-compare) input {
+:is(.cart-lab, .cart-step, .cart-stop, .cart-compare, .cart-physics) [hidden] { display: none !important; }
+.content :is(.cart-lab, .cart-step, .cart-stop, .cart-compare, .cart-physics) p { margin-block: .55em; }
+:is(.cart-lab, .cart-step, .cart-stop, .cart-compare, .cart-physics) input {
   display: block;
   width: 100%;
   min-width: 0;
@@ -19,7 +19,7 @@
   cursor: pointer;
 }
 .cart-lab__choices { display: flex; flex-wrap: wrap; gap: .5em; }
-:is(.cart-lab, .cart-step, .cart-stop, .cart-compare) button {
+:is(.cart-lab, .cart-step, .cart-stop, .cart-compare, .cart-physics) button {
   cursor: pointer;
   font: inherit;
   color: inherit;
@@ -30,8 +30,8 @@
   border: 1px solid currentColor;
   border-radius: .55rem;
 }
-:is(.cart-lab, .cart-step, .cart-stop, .cart-compare) button:hover { text-decoration: underline; }
-:is(.cart-lab, .cart-step, .cart-stop, .cart-compare) :is(input, button):focus-visible {
+:is(.cart-lab, .cart-step, .cart-stop, .cart-compare, .cart-physics) button:hover { text-decoration: underline; }
+:is(.cart-lab, .cart-step, .cart-stop, .cart-compare, .cart-physics) :is(input, button, select):focus-visible {
   outline: 3px solid var(--chase-accent);
   outline-offset: 2px;
 }
@@ -60,19 +60,49 @@
 .cart-step .cart-lab__road::before, .cart-step .cart-lab__road::after { left: 60%; }
 .cart-stop [data-verdict], .cart-step [data-conclusion] { font-weight: 600; }
 .cart-step [data-calc] { color: var(--chase-muted); }
-.cart-step .cart-lab__choices {
+/* Choose rows by available space inside each experiment, including at large text sizes. */
+:is(.cart-lab, .cart-step, .cart-stop) [data-lab-fields] { container-type: inline-size; }
+:is(.cart-lab, .cart-step, .cart-stop) .cart-lab__choices {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  max-width: 22em;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.cart-step button { min-width: 0; padding-inline: .25em; }
-@media (max-width: 48rem) {
-  .cart-step .cart-lab__choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:is(.cart-lab, .cart-step, .cart-stop) .cart-lab__choices button {
+  min-width: 44px;
+  padding-inline: .25em;
+}
+:is(.cart-step, .cart-stop) .cart-lab__choices { max-width: 24em; }
+@container (min-width: 31em) {
+  .cart-lab .cart-lab__choices { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (min-width: 22em) {
+  :is(.cart-step, .cart-stop) .cart-lab__choices { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (max-width: 14.5em) {
+  .cart-lab .cart-lab__choices { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 10.5em) {
+  .cart-stop[data-stop-mode="arrival"] .cart-lab__choices { grid-template-columns: minmax(0, 1fr); }
+}
+:is(.cart-lab, .cart-step, .cart-stop) button[aria-current=true] {
+  color: var(--chase-accent);
+  text-decoration: underline;
+  text-decoration-thickness: .13em;
+  text-underline-offset: .22em;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+@media screen {
+  .content :is(.cart-lab, .cart-step) summary {
+    min-height: 44px;
+    padding-block: .5em;
+    line-height: 1.55;
+    cursor: pointer;
+    text-wrap: balance;
+  }
 }
 .cart-step [data-controls-label] { display: flex; gap: .5em; flex-wrap: wrap; }
 .cart-step [data-controls-label] b { color: var(--chase-accent); }
-.content .cart-compare dl { margin: .65em 0; }
-.cart-compare dl > div {
+.content :is(.cart-compare, .cart-physics) dl { margin: .65em 0; }
+:is(.cart-compare, .cart-physics) dl > div {
   display: flex;
   flex-wrap: wrap;
   gap: .1em .7em;
@@ -80,15 +110,93 @@
   border-top: 1px solid var(--chase-border);
   break-inside: avoid;
 }
-.content .cart-compare dt { margin: 0; flex: 0 0 4.5em; font-weight: 600; }
-.content .cart-compare dd { margin: 0; padding: 0; flex: 1 1 13em; min-width: 0; }
+.content :is(.cart-compare, .cart-physics) dt { margin: 0; flex: 0 0 4.5em; font-weight: 600; }
+.content :is(.cart-compare, .cart-physics) dd { margin: 0; padding: 0; flex: 1 1 13em; min-width: 0; }
 .cart-compare .cart-compare__balance { display: flex; align-items: center; gap: .55em; min-height: 44px; cursor: pointer; }
 .cart-compare input[type=checkbox] { width: 1.1em; height: 1.1em; flex: none; }
-.cart-compare button[aria-pressed=true] { text-decoration: underline; text-underline-offset: .25em; font-weight: bold; }
-.cart-compare .cart-lab__choices { margin-block: .35em; }
-.cart-compare [data-comment] { font-weight: 600; }
+:is(.cart-compare, .cart-physics) button[aria-pressed=true] { text-decoration: underline; text-underline-offset: .25em; font-weight: bold; }
+:is(.cart-compare, .cart-physics) .cart-lab__choices { margin-block: .35em; }
+:is(.cart-compare, .cart-physics) [data-comment] { font-weight: 600; }
+.content :is(.cart-physics, .cart-lab, .cart-step) p { text-wrap: pretty; }
+.cart-physics > strong { text-wrap: balance; }
+.content .target-width dt { flex-basis: 6.4em; }
+.content .target-width dd { flex: 1 1 6em; font-variant-numeric: tabular-nums; }
+:is(.target-width, .cart-period) select {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: .35em;
+  padding: .3em .5em;
+  border: 1px solid currentColor;
+  border-radius: .55rem;
+  color: var(--chase-text);
+  background: var(--chase-surface);
+  font: inherit;
+}
+@media screen {
+  .content :is(.cart-physics, .cart-compare) > strong {
+    display: block;
+    line-height: 1.55;
+    text-wrap: balance;
+  }
+  :is(.cart-physics, .cart-compare) button[aria-pressed=true] {
+    color: var(--chase-on-accent);
+    background: var(--chase-accent);
+    border-color: var(--chase-accent);
+  }
+  /* Keep the complete caption in view as the reader scrolls between columns. */
+  :is([data-policy-baseline], [data-ppo-ratio], [data-route-change]) { container-type: inline-size; }
+  .content :is([data-policy-baseline], [data-ppo-ratio], [data-route-change]) caption {
+    position: sticky;
+    inset-inline-start: 0;
+    max-width: calc(100cqi - 2px);
+    line-height: 1.5;
+    padding: .25em .35em;
+    text-wrap: balance;
+    font-weight: 600;
+  }
+  /* Keep the columns still while dragging. The variance cells can display
+     eight decimal places even though the default results are integers. */
+  .content .cart-physics table { margin-block: .8em; }
+  .content .cart-physics table.table-compact :is(th, td) {
+    min-width: clamp(5.4em, calc(33.33cqi - 1px), 8.5em);
+    padding-inline: min(.25em, 1.4vw);
+    text-align: center;
+  }
+  .content [data-policy-baseline] table.table-compact td {
+    min-width: clamp(6.05em, calc(36cqi - 1px), 8.5em);
+  }
+  .content [data-policy-baseline] table.table-compact th:first-child {
+    min-width: clamp(4.48em, calc(28cqi - 2px), 7em);
+  }
+  .content .cart-physics tr:last-child td { font-weight: 600; }
+  .content .cart-physics [data-verdict] {
+    padding-inline-start: .65em;
+    border-inline-start: 3px solid var(--chase-accent);
+    font-weight: 500;
+  }
+}
+.cart-physics .cart-lab__choices { max-width: 23em; gap: .33em; }
+.cart-physics button {
+  min-width: 44px;
+  flex: 1 0 2.6em;
+  padding-inline: .15em;
+}
+.cart-bounce button { flex-basis: 3.5em; }
+.cart-lab :is([data-loss], [data-paired-loss]) {
+  display: inline-block;
+  vertical-align: top;
+  max-width: 100%;
+}
 @media print {
-  :is(.cart-lab, .cart-step, .cart-stop, .cart-compare) :is([data-cart-controls], [data-step-controls], [data-stop-controls], [data-compare-controls]) { display: none; }
-  .content :is(.cart-lab, .cart-step, .cart-stop, .cart-compare) { break-inside: avoid; }
+  :is(.cart-lab, .cart-step, .cart-stop, .cart-compare, .cart-physics) :is([data-cart-controls], [data-step-controls], [data-stop-controls], [data-compare-controls], [data-physics-controls]) { display: none; }
+  .content :is(.cart-lab, .cart-step, .cart-stop, .cart-compare, .cart-physics) { break-inside: avoid; }
+  .content .blog-experiment .cart-lab p { margin-block: .12em; }
+  .content .cart-lab details { break-inside: avoid-page; margin-block: .5em; }
+  .content .cart-lab details br { display: none; }
+  .content .target-width .target-gate,
+  .content .cart-force-pair,
+  .content .cart-force details { break-inside: avoid-page; }
+  .content .blog-experiment :is(.target-width, .cart-force) p { margin-block: .18em; }
   .cart-lab__road span { border-color: currentColor; }
 }

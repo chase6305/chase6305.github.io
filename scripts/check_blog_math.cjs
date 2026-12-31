@@ -76,6 +76,11 @@ let browserSocket;
   await cdp("Runtime.enable");
   await viewport(390, 844);
   const checks = [];
+  const readRegion = async () => {
+    const {result: {objectId}} = await cdp("Runtime.evaluate", {expression: "window.__formula"});
+    const {nodes: [node]} = await cdp("Accessibility.getPartialAXTree", {objectId, fetchRelatives:false});
+    return {role:node.role.value, name:node.name?.value, description:node.description?.value};
+  };
   await navigate('/posts/thesis/elmp/');
   for (const theme of ['light', 'dark']) {
     await viewport(390, 844);
@@ -91,10 +96,20 @@ let browserSocket;
       return document.activeElement === formula && formula.tabIndex === 0;
     })()`);
     assert(chosen, 'An overflowing equation must be keyboard focusable');
+    const spoken = await readRegion();
+    assert.equal(spoken.role, 'region');
+    assert.match(spoken.name, /可横向滚动的公式/);
+    assert.match(spoken.description, /Tab.*左右方向键/);
+    assert(await evaluate(`(() => {
+      const hint=__formula.previousElementSibling;
+      return hint.dataset.direction === 'right' && hint.getBoundingClientRect().height
+        <= parseFloat(getComputedStyle(hint).lineHeight) + 1;
+    })()`), 'The visible instruction should fit on one line at 390 pixels');
     await cdp('Input.dispatchKeyEvent', {type:'keyDown', key:'ArrowRight', code:'ArrowRight', windowsVirtualKeyCode:39});
     await cdp('Input.dispatchKeyEvent', {type:'keyUp', key:'ArrowRight', code:'ArrowRight', windowsVirtualKeyCode:39});
     await sleep(250);
     assert(await evaluate('window.__formula.scrollLeft > 0'), 'ArrowRight must scroll the actual formula');
+    assert.deepEqual(await readRegion(), spoken);
     await screenshot('formula-390-' + theme);
     await viewport(1440, 1000);
     await sleep(200);
@@ -109,7 +124,7 @@ let browserSocket;
     assert(await evaluate("document.activeElement !== window.__formula && !window.__formula.hasAttribute('tabindex')"),
       'Fitting equation must drop its temporary tab stop after the reader leaves');
     await screenshot('formula-1440-' + theme);
-    checks.push({theme, keyboardScroll:true, responsiveHint:true, reflowFocus:true, blurCleanup:true});
+    checks.push({theme, keyboardScroll:true, responsiveHint:true, reflowFocus:true, blurCleanup:true, spoken});
   }
   // Reparent a real equation into a closed details block, then open it.
   await viewport(390, 844);
@@ -123,6 +138,39 @@ let browserSocket;
   await evaluate('window.__details.open=true');
   await sleep(200);
   assert(await evaluate('window.__formula.tabIndex === 0 && !document.getElementById(window.__formula.getAttribute("aria-describedby")).hidden'));
+  // A custom accessible label and a separate explanation survive the same
+  // cycle. Reach the equation by an actual Tab press after reopening.
+  await viewport(1440,1000);
+  await sleep(250);
+  await evaluate(`(() => {
+    const f=window.__formula;
+    const extra=document.createElement('p');
+    extra.id='custom-explanation';extra.hidden=true;extra.textContent='公式的上下文';
+    document.body.append(extra);
+    f.setAttribute('aria-describedby',extra.id);
+    f.setAttribute('aria-label','带原文说明的公式');
+    f.setAttribute('role','group');
+    window.__details.querySelector('summary').focus();
+  })()`);
+  await viewport(390,844);
+  await sleep(250);
+  await cdp('Input.dispatchKeyEvent', {type:'keyDown', key:'Tab', code:'Tab', windowsVirtualKeyCode:9});
+  await cdp('Input.dispatchKeyEvent', {type:'keyUp', key:'Tab', code:'Tab', windowsVirtualKeyCode:9});
+  await sleep(200);
+  const custom = await readRegion();
+  assert.equal(custom.role,'group');
+  assert.equal(custom.name,'带原文说明的公式');
+  assert.match(custom.description,/公式的上下文.*左右方向键/);
+  assert(await evaluate(`document.activeElement===__formula &&
+    __formula.previousElementSibling.firstElementChild.innerText==='按左右键看公式'`));
+  await viewport(1440,1000);
+  await sleep(200);
+  assert.deepEqual(await readRegion(), {...custom,description:'公式的上下文'});
+  await evaluate('window.__details.querySelector("summary").focus()');
+  await viewport(390,844);
+  await sleep(200);
+  assert(await evaluate(`__formula.previousElementSibling.firstElementChild.innerText==='左右滚动看公式'`));
+  assert.deepEqual(await readRegion(),custom);
   assert.equal(exceptions.length, 0);
   fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify({checks, collapsedEquation:true, exceptions}, null, 2));
   console.log(JSON.stringify({checks, collapsedEquation:true, exceptions}, null, 2));

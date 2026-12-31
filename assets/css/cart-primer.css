@@ -1,0 +1,242 @@
+/* Used with Hextra on the site and with a plain body in the exercise ZIP. */
+.primer-file {
+  --chase-text: #122c48;
+  --chase-border: #adc3d1;
+  --chase-surface: #f1f7fb;
+  --chase-accent: #17588b;
+  --chase-on-accent: white;
+  background: #e8f1f5;
+  color: var(--chase-text);
+  margin: 0;
+  font: 1.06rem/1.7 system-ui, sans-serif;
+}
+.primer-file > header > h1 {
+  margin: .7em auto .3em;
+  font-size: 1.75em;
+  text-align: center;
+}
+.primer-file .cart-primer {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: clamp(.95rem, 4vw, 2rem);
+  border-radius: 1.2rem;
+  background: white;
+}
+@media (prefers-color-scheme: dark) {
+  .primer-file {
+    --chase-text: #edf5ff;
+    --chase-border: #496079;
+    --chase-surface: #172a42;
+    --chase-accent: #90ceff;
+    --chase-on-accent: #102341;
+    background: #101e2c;
+  }
+  .primer-file .cart-primer { background: #0a1726; }
+}
+.cart-primer, .cart-primer * { box-sizing: border-box; }
+.cart-primer { color: var(--chase-text); overflow-wrap: anywhere; }
+.cart-primer [hidden] { display: none !important; }
+.cart-primer nav, .cart-primer .primer-choices, .primer-more {
+  display: flex;
+  align-items: center;
+  gap: .5em;
+  flex-wrap: wrap;
+}
+.cart-primer nav { justify-content: center; }
+.cart-primer a, .primer-more a {
+  color: var(--chase-accent);
+  text-decoration: underline;
+  text-underline-offset: .25em;
+}
+.cart-primer nav a, .primer-more a {
+  display: inline-block;
+  max-width: 100%;
+  padding: .48em .6em;
+  min-height: 44px;
+  font-weight: 600;
+}
+.cart-primer nav a { border-bottom: 2px solid currentColor; text-decoration: none; }
+.cart-primer nav a:hover { text-decoration: underline; }
+.cart-primer header {
+  display: flex;
+  gap: .55em;
+  align-items: center;
+  justify-content: space-between;
+  margin-block: .85em .45em;
+}
+.cart-primer header img {
+  flex: none;
+  width: min(11em, 32%);
+  height: auto;
+  border-radius: .55em;
+  margin: 0;
+}
+.cart-primer header h2 {
+  font-size: 1.45em;
+  font-weight: 700;
+  line-height: 1.38;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  text-wrap: balance;
+  color: var(--chase-text);
+  scroll-margin-top: 7rem;
+}
+.cart-primer section > h3 {
+  font-size: 1.17em;
+  margin: 1em 0 .35em;
+  line-height: 1.55;
+  color: var(--chase-text);
+}
+.cart-primer section p { margin: .55em 0; line-height: 1.72; }
+.cart-primer section + section { margin-top: 1.5em; border-top: 1px solid var(--chase-border); }
+.cart-primer aside {
+  padding: clamp(.65em, 3vw, 1.2em);
+  background: var(--chase-surface);
+  color: var(--chase-text);
+  border: 1px solid var(--chase-border);
+  border-radius: .85em;
+  margin-block: 1em;
+  font-variant-numeric: tabular-nums;
+}
+.cart-primer aside [role="status"] > :last-child, .cart-primer section footer p { margin-bottom: 0; }
+.cart-primer .primer-resume {
+  display: inline-flex;
+  align-items: center;
+  margin-top: .5em;
+  min-height: 44px;
+  max-width: 100%;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.cart-primer section dl { margin: .6em 0; }
+.cart-primer dl > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .1em .6em;
+  padding: .4em 0;
+  border-block-start: 1px solid var(--chase-border);
+}
+.cart-primer dl > div:last-child { border-block-end: 1px solid var(--chase-border); }
+.cart-primer section :is(dt,dd) { margin: 0; padding: 0; min-width: 0; }
+.cart-primer section dt { font-weight: 400; }
+.cart-primer section dd, .cart-primer label, .cart-primer summary { font-weight: 650; }
+.cart-primer .primer-difference { font-weight: 600; }
+.cart-primer .primer-split dd { display: flex; flex-wrap: wrap; gap: .15em .7em; }
+.cart-primer .primer-split dd > span:last-child { font-weight: 400; }
+.cart-primer input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  display: block;
+  min-height: 44px;
+  accent-color: var(--chase-accent);
+  cursor: pointer;
+}
+.cart-primer .primer-choices { margin: .2em 0 .75em; }
+.cart-primer button {
+  cursor: pointer;
+  border-radius: .5em;
+  font: inherit;
+  line-height: 1.5;
+  border: 1px solid currentColor;
+  color: inherit;
+  background: transparent;
+  padding: .25em .55em;
+  min-height: 44px;
+  min-width: min(44px, 100%);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.cart-primer button[aria-pressed="true"] {
+  color: var(--chase-on-accent);
+  background: var(--chase-accent);
+  border-color: var(--chase-accent);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.cart-primer button:hover { text-decoration: underline; }
+.cart-primer summary {
+  cursor: pointer;
+  padding: .5em 0;
+  min-height: 44px;
+  color: var(--chase-accent);
+}
+.cart-primer section details p {
+  border-left: .2em solid var(--chase-accent);
+  padding-left: .85em;
+  margin: 0 0 .6em;
+}
+.cart-primer footer { margin-top: .7em; }
+.cart-primer footer > a { display: inline-block; padding-block: .5em; min-height: 44px; }
+.cart-primer :focus-visible, .primer-more :focus-visible {
+  outline: 3px solid var(--chase-accent);
+  outline-offset: 3px;
+}
+.primer-more { margin-top: 1.5em; border-top: 1px solid var(--chase-border); }
+@media (max-width: 35em) {
+  .primer-file .cart-primer { border-radius: 0; }
+  .cart-primer header h2 { font-size: 1.22em; }
+  .cart-primer nav { gap: .4em; }
+  .cart-primer nav a { padding-inline: .25em; }
+}
+@media screen {
+  /* Leave the initial controls and result visible on a short screen. */
+  main:has(.cart-primer) > h1 + div:empty { margin-bottom: 1.5rem; }
+  .cart-primer section { container-type: inline-size; }
+}
+@container (width < 14em) {
+  .cart-primer header { flex-direction: column; align-items: flex-start; }
+  .cart-primer header img { width: min(11em, 65%); }
+}
+@media (forced-colors: active) {
+  .cart-primer :focus-visible, .primer-more :focus-visible { outline-color: Highlight; }
+  .cart-primer button[aria-pressed="true"] { border-color: Highlight; }
+}
+@page { size: A4; margin: 15mm 16mm; }
+.cart-primer [data-loss] {
+  display: inline-block;
+  vertical-align: top;
+  max-width: 100%;
+}
+@media print {
+  .primer-file, .primer-file .cart-primer, .content .cart-primer {
+    font: 11.5pt/1.5 sans-serif;
+    max-width: none;
+    padding: 0;
+    color: #111;
+    background: white;
+    --chase-text: #111;
+    --chase-border: #8895a6;
+    --chase-accent: #111;
+  }
+  /* The site shell leaves an empty spacer under its title. Let each
+     lesson start with its own header, including at enlarged text sizes. */
+  main:has(.cart-primer) > h1 { margin: 0; font-size: 18pt; line-height: 1.2; }
+  main:has(.cart-primer) > br,
+  main:has(.cart-primer) > h1 + div:empty,
+  .primer-file > header,
+  .cart-primer nav,
+  .cart-primer .primer-resume,
+  .cart-primer [data-controls],
+  .cart-primer footer a,
+  .primer-more { display: none; }
+  .cart-primer section { margin: 0; padding: 0; }
+  .cart-primer section + section { margin-top: 0; border: 0; break-before: page; }
+  .cart-primer section header { margin-top: 0; padding-bottom: .4em; border-bottom: 2px solid #245684; }
+  .cart-primer section header img { width: 10em; }
+  .cart-primer section header h2 { font-size: 1.65em; }
+  .cart-primer section > h3 { margin: .6em 0 .24em; }
+  .cart-primer section p { margin-block: .34em; line-height: 1.5; }
+  .cart-primer section aside { background: white; margin-block: .6em; padding: .45em .7em; }
+  .cart-primer section dl { margin-block: .25em; }
+  .cart-primer section dl > div { padding: .12em 0; }
+  .cart-primer section .primer-split p { margin-bottom: .2em; }
+  .cart-primer details::details-content { content-visibility: visible; display: block; }
+  .cart-primer summary { list-style: none; color: #111; padding: .35em 0; min-height: 0; }
+  .cart-primer section footer { margin-top: .65em; }
+}

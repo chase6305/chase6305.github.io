@@ -202,6 +202,7 @@ open3d.visualization.draw_geometries(
 | 窗口左边距、上边距 | `left`、`top` |
 | 点云的法线 | `point_show_normal` |
 | 网格线框和三角形背面 | `mesh_show_wireframe`、`mesh_show_back_face` |
+{.table-compact}
 
 **想从同一视角比较两次处理结果**，还要保持相机设置一致。用 `lookat` 指定观察中心，`front` 和 `up` 决定观察方向与画面的朝向，`zoom` 控制缩放。
 

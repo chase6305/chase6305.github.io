@@ -129,7 +129,7 @@
       ],
       "image_decision": "保留已有原理图、照片或实验结果；不重复增加装饰图",
       "image": null,
-      "reviewed_on": "2026-10-28"
+      "reviewed_on": "2026-12-30"
     },
     {
       "id": 7,
@@ -864,20 +864,22 @@
     },
     {
       "id": 47,
-      "summary": "从状态与观测、完整转移表和手算回报理解强化学习，用多种子悬崖实验区分训练与评估，并解释最大化偏差、策略梯度和连续控制。",
-      "prerequisites": "概率、期望与基础优化",
-      "focus": "对照同一条转移计算两种更新目标，分开比较训练回报和评估表现。",
+      "summary": "送货车该走哪条路？先算一趟的回报，再看 SARSA、Q-learning 和 DQN 怎样选路。用三个实验理解策略梯度、到站频率和 PPO 裁剪，再看连续动作怎样学习。",
+      "prerequisites": "会算加权平均就能开始。代码和推导会用到 Python、概率和导数。",
+      "focus": "先算眼前和未来的得分，再比较哪些动作会越来越常见。",
       "related": [
         5,
+        122,
         39
       ],
       "path": "content/posts/rl/index.md",
       "draft": false,
       "related_posts": [
         "/posts/ai/gymnasium/1",
+        "/posts/robotics/dynamics/analytic-policy-gradient",
         "/posts/planner/to_mpc_wbc"
       ],
-      "image_decision": "新增状态历史与更新目标图；用可复现实验替换无依据的历史比较图。",
+      "image_decision": "送货路线图对照同样扣 1 分后的两个结局。DQN 图用一次右转区分同时预测的两个动作和实际参与损失的输出。保留状态历史与更新目标图。",
       "image": "content/posts/rl/assets/sarsa-q-targets.webp"
     },
     {
@@ -897,7 +899,7 @@
       ],
       "image_decision": "保留已有原理图、照片或实验结果；不重复增加装饰图",
       "image": null,
-      "reviewed_on": "2026-10-29"
+      "reviewed_on": "2026-12-30"
     },
     {
       "id": 49,
@@ -1097,7 +1099,8 @@
         "/posts/robotics/control/robot-filters"
       ],
       "image_decision": "用七段曲线、Newton 切线、单侧平台和倒车同步图解释 Step 1；保留原有单轴、七轴和 Time/Phase 对照图。",
-      "image": null
+      "image": null,
+      "reviewed_on": "2026-12-30"
     },
     {
       "id": 60,
@@ -1308,7 +1311,7 @@
         "改变每题回答数 G 来研究零方差组，需要同时记录哪项容易被忽略的成本？",
         "运行原子测试和三个 CPU 训练，保存随机种子、配置、曲线与样本成本。用相同输入手算裁剪和偏好梯度，再对照独立生成结果与偏好对准确率。"
       ],
-      "reviewed_on": "2026-12-15"
+      "reviewed_on": "2026-12-30"
     },
     {
       "id": 69,
@@ -3416,7 +3419,7 @@
     {
       "id": 121,
       "added_on": "2026-12-24",
-      "reviewed_on": "2026-12-26",
+      "reviewed_on": "2026-12-29",
       "path": "content/posts/robotics/dynamics/differentiable-simulation/index.md",
       "draft": false,
       "summary": "小车匀速走两秒，调快一点能更接近目标吗？从距离和误差讲起，用 MuJoCo 验证导数，再看阻尼、积分方法和碰撞怎样改变梯度。",
@@ -3442,16 +3445,16 @@
         "推力变了，显式欧拉的第一帧位置为什么没变？",
         "增加迭代次数后，为什么仍和连续运动有差距？",
         "撞墙时中心差分是零，球就对起点不敏感吗？",
-        "落球时为什么要说明相机由什么触发？",
+        "落球实验中，0.7 秒和 1.1 秒都拍到 60 厘米高的球。为什么把起点抬高后，两次变化方向不同？",
         "把车速调到每秒 1、1.5 和 1.8 米，记录损失导数的符号。用 cart.py 核对初始导数 −2，再比较阻尼实验的两次迭代和方程解。"
       ],
       "image": "assets/cart-speed.webp",
-      "image_decision": "小车和相机展示可观测的终点，落球图解释事件时刻。概念图来自 ImageGen，数值曲线由脚本绘制。"
+      "image_decision": "小车和相机展示可观测的终点，落球图解释事件时刻，机械臂俯视图说明两个转轴的位置和方向，白球与目标间的距离用来复算下一杆。概念图来自 ImageGen，数值曲线由脚本绘制。"
     },
     {
       "id": 122,
       "added_on": "2026-12-24",
-      "reviewed_on": "2026-12-26",
+      "reviewed_on": "2026-12-30",
       "path": "content/posts/robotics/dynamics/analytic-policy-gradient/index.md",
       "draft": false,
       "summary": "让小车每秒根据剩余距离选速度，手算一次 APG 更新，再用 PyTorch 训练推力控制器。比较 APG 与 PPO 在连续误差和成败奖励下的表现。",
@@ -3459,12 +3462,14 @@
       "focus": "看第一秒的动作如何改变第二秒的决定，算出增益该调多少。",
       "related": [
         121,
+        47,
         39,
         68,
         91
       ],
       "related_posts": [
         "/posts/robotics/dynamics/differentiable-simulation",
+        "/posts/rl",
         "/posts/planner/to_mpc_wbc",
         "/posts/ai/ppo-dpo-grpo",
         "/posts/ai/supermimic"
@@ -3472,14 +3477,16 @@
       "acceptance_checks": [
         "为什么增益从 0.50 提到 0.51，第二秒反而走得更少？",
         "增益为 0.5 时，终点对增益的导数为什么是 3？",
+        "每秒算 5 步和 6 步时，为什么引擎给出的推力调整方向相反？",
         "截断后为什么第二步还能更新策略？",
         "给前一段加上后续总损失，就能恢复完整梯度吗？",
         "只给成功或失败时，为什么逐条轨迹求导可能没有信号？",
         "PPO 的概率比超过 1.2，梯度一定为零吗？",
+        "把每批投球次数从 32 增到 128，能让平均斜率增大吗？",
         "从增益 0.5 出发更新一次，核对新增益 0.725 和位置 2.773125。再把两步目标改成先去原点再回来，比较完整梯度 −0.25 和截断梯度 +0.125。"
       ],
       "image": "assets/cart-feedback.webp",
-      "image_decision": "车载测距器展示控制器如何获取反馈，航迹图说明两种训练信号。概念图来自 ImageGen，数值曲线由脚本绘制。"
+      "image_decision": "车载测距器展示控制器如何获取反馈，航迹图说明两种训练信号。两条靶带对齐靶心和落点，只改变高分区的宽度。概念图来自 ImageGen，数值曲线由脚本绘制。"
     }
   ]
 }

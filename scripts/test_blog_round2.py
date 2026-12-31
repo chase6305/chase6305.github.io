@@ -42,12 +42,35 @@ def check_torch():
     from torch.distributions.transforms import TanhTransform, AffineTransform
 
     blocks = python_blocks("rl/index.md")
+    # Run the published right turn as-is, then the suggested left-turn edit.
+    dqn = next(c for c in blocks if "current.gather(1, chosen)" in c)
+    left = dqn.replace("chosen = torch.tensor([[1]])", "chosen = torch.tensor([[0]])")
+    left = left.replace("[[0., -2.5]]", "[[0.5, 0.]]")
+    for code, action in ((dqn, 1), (left, 0)):
+        step = execute(code)
+        assert step["chosen"].item() == action
+        assert step["target"].item() == 3.5 and not step["target"].requires_grad
+        assert step["future"].grad is None
+        residual = [4., 1.][action] - 3.5
+        assert step["loss"].item() == 0.5 * residual**2
+        expected = torch.zeros_like(step["current"])
+        expected[0, action] = residual
+        torch.testing.assert_close(step["current"].grad, expected)
+        online_choice = torch.tensor([[8., 6.]]).argmax(dim=1, keepdim=True)
+        double_q = -1 + 0.9 * step["future"].detach().gather(1, online_choice)
+        torch.testing.assert_close(double_q, torch.tensor([[0.8]]))
+
     policy = execute(next(c for c in blocks if "class GaussianPolicy" in c))
     policy["log_prob"].sum().backward()
     assert any(p.grad is not None and p.grad.abs().sum() > 0
                for p in policy["policy"].parameters())
     ppo = execute(next(c for c in blocks if "def ppo_surrogate" in c))
     assert ppo["ppo_surrogate"]([1], [1])[0] == 1
+    for rate in range(1, 100):
+        right = rate / 100
+        ratio = [2 * (1 - right), 2 * right]
+        objective = ppo["ppo_surrogate"](ratio, [-1., 1.]).mean()
+        assert abs(objective - min(2 * right - 1, .2)) < 1e-14
     ns = execute(next(c for c in blocks if "log_tanh_jacobian =" in c))
     transformed = TransformedDistribution(
         Normal(ns["mean"], ns["log_std"].exp()),
@@ -55,7 +78,8 @@ def check_torch():
     )
     actual = transformed.log_prob(ns["action"]).sum(-1)
     torch.testing.assert_close(ns["log_prob"], actual, atol=1e-10, rtol=1e-10)
-    return {"torch": torch.__version__, "ppo": "4 clipping directions passed",
+    return {"torch": torch.__version__, "ppo": "4 clipping directions and 99 candidate probabilities passed",
+            "dqn": "two chosen-action gradients, fixed and Double DQN targets passed",
             "gaussian": "score-function gradient passed",
             "squashed_gaussian": "matches TransformedDistribution"}
 
@@ -98,6 +122,17 @@ def test_points(coords: wp.array(dtype=wp.vec2), out: wp.array(dtype=wp.float32)
         gradient = [(evaluate(x.numpy() + h*d) - evaluate(x.numpy() - h*d)) / (2*h)
                     for d in np.eye(2)]
         np.testing.assert_allclose(x.grad.numpy(), gradient, atol=1e-6)
+        # Gradient reset and resetting a forward accumulator are independent.
+        tape.zero()
+        np.testing.assert_array_equal(loss.numpy(), [10.])
+        np.testing.assert_array_equal(x.grad.numpy(), [0., 0.])
+        tape.backward(loss=loss)
+        np.testing.assert_allclose(x.grad.numpy(), [2., -6.])
+        wp.launch(module.loss_function, dim=2, inputs=[x, y], outputs=[loss], device="cpu")
+        np.testing.assert_array_equal(loss.numpy(), [20.])
+        loss.zero_()
+        wp.launch(module.loss_function, dim=2, inputs=[x, y], outputs=[loss], device="cpu")
+        np.testing.assert_array_equal(loss.numpy(), [10.])
 
         def reference(c):
             z = 0j

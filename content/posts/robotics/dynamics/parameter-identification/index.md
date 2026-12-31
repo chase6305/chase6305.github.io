@@ -177,7 +177,7 @@ $$\tau=M(q)\ddot q+C(q,\dot q)\dot q+g(q)+\tau_f(\dot q)+\tau_b$$
 
 ### 1.2 一页式全流程
 
-先只看主线，不必先理解公式。图 4 概览从 `0` 到 `9` 的十阶段流程，展示验证通过、人工批准和启用后异常回滚的路径；其他返工分支见后面的表格。
+先只看主线，不必先理解公式。[图 4](#fig-identification-workflow) 概览从 `0` 到 `9` 的十阶段流程，展示验证通过、人工批准和启用后异常回滚的路径；其他返工分支见后面的表格。
 
 <figure class="article-figure" id="fig-identification-workflow" style="max-width: 40rem; margin-inline: auto;">
   {{< post-image src="assets/identification-workflow-v3.png" alt="从冻结模型、设计激励、预检、采集、预处理、回归、求解、验证、评审到分阶段启用，异常时回滚到已批准快照" >}}
@@ -576,6 +576,7 @@ $$\theta_{k+1}=\theta_k+w_{\theta,k}$$
 | 模型非线性明显且雅可比困难 | UKF | 无需求解析雅可比，但计算量更大 |
 | 需要同时满足边界和滑动窗口约束 | MHE | 可显式加入状态/参数约束和鲁棒代价 |
 | 存在未知接触扰动 | 扰动观测器 + 冻结参数更新 | 避免把外力错误辨识成模型参数 |
+{.table-compact}
 
 MHE（移动窗估计）在最近一段数据窗口上反复求解带约束优化问题，能够显式处理参数范围、输入饱和和鲁棒损失；计算成本取决于状态维度、窗口、约束与求解器，需要按目标周期测量。UKF 可以减轻 EKF 的一阶线性化误差，但同样不能解决不可观测性。无论采用哪种在线方法，都应与离线基准结果并行比较，并保留冻结和回滚机制。
 
@@ -888,6 +889,7 @@ ctest --test-dir /tmp/robot-identification --output-on-failure
 | `robot_identification_ros2` | 原始数据录制、会话编排 | 可选 ROS 2 中间件层，不发送机器人运动命令 |
 | `robot_server_tools` | 数据集离线检查 | 检查数据契约与会话元数据，不修改运行配置 |
 | `schema/` | candidate、review、rollback | 约束可追溯产物和审批边界 |
+{.table-readable .table-compact}
 
 实际移植到非 ROS 2 系统时，只需替换数据录制入口；核心预处理、回归求解、诊断和 artifact 结构仍可保留。
 

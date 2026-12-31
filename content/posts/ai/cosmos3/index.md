@@ -464,6 +464,7 @@ Reasoner 的语义去重以整个图文／视频对话为单位，再由模型�
 | Super-Image2Video | 50 | 6 | 5 |
 | FD／ID | 50 | 1 | 5 |
 | Nano-Policy-DROID | 4 | 3 | 5 |
+{.table-compact}
 
 这是报告 Table 21 的默认值。Transfer 另区分文本 guidance=3 与 control guidance=1.5。负提示词同样按模式选择，策略和 FD／ID 默认使用空字符串。
 
@@ -715,6 +716,7 @@ Table 29 的 Composite 是在 10、15、24、30 FPS 四个档位内先计算 $\m
 | --- | ---: | ---: | ---: |
 | 单模式 | 27.13 | $1.11\times10^{-3}$ | 74.1% |
 | 联合模式 | 26.22 | $3.09\times10^{-4}$ | 77.3% |
+{.table-compact}
 
 联合训练明显改善 ID 和策略 coverage，却使 FD PSNR 降低 0.91 dB。Coverage 在这里是 T 形物块与目标区域的覆盖度，不是前面 RoboLab 的任务成功率。报告使用 50 个初始状态，每个初始状态运行 10 次 rollout，共 500 次，并聚合覆盖度；不能把这个连续数值直接解释成“500 次里成功了多少次”。
 

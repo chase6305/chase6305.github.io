@@ -1,0 +1,121 @@
+/* Shared with the self-contained APG/PPO exercise. The axis runs from −2 to +3. */
+.shot-controls,
+.shot-meter { container-type: inline-size; }
+.shot-controls .shot-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .45em;
+  width: 100%;
+}
+.shot-controls .shot-choices button {
+  min-height: 44px;
+  padding-inline: .12em;
+  font-variant-numeric: tabular-nums;
+}
+@container (min-width: 14.5em) {
+  .shot-controls .shot-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (min-width: 30em) {
+  .shot-controls .shot-choices { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+}
+.shot-meter {
+  margin-block: .8em .45em;
+  break-inside: avoid;
+}
+.shot-stats > span {
+  display: inline-block;
+  max-width: 100%;
+}
+.shot-scale {
+  display: grid;
+  position: relative;
+  grid-template-columns: 1.1em minmax(0, 1fr) 1.1em;
+  grid-template-rows: 100%;
+  height: 3.7em;
+  line-height: 1.4;
+  user-select: none;
+  color: inherit;
+}
+/* The outer columns reserve the space beyond each endpoint at large type sizes. */
+.shot-scale > * { grid-area: 1 / 2 / 2 / 3; }
+.shot-track {
+  position: relative;
+  height: .65em;
+  margin-top: 1.35em;
+}
+/* R(u) > −1 exactly on (1 − √2, 1 + √2). */
+.shot-track::before,
+.shot-track::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+}
+.shot-track::before {
+  inset-inline: 0;
+  top: 50%;
+  border-top: 1px solid currentColor;
+}
+.shot-track::after {
+  top: 0;
+  height: 100%;
+  left: 31.715729%;
+  width: 56.568542%;
+  color: var(--chase-accent, #18539a);
+  background: var(--chase-surface, white);
+  border: 2px solid currentColor;
+}
+/* Absolutely positioned grid items can move to the page origin in Chromium PDFs.
+   Keep the pointer and ticks in the track's grid area in both media. */
+.shot-scale > :is(i, span) {
+  position: relative;
+  align-self: start;
+  justify-self: start;
+}
+.shot-scale > i {
+  top: .24em;
+  left: var(--shot-position, 80%);
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border: .52em solid transparent;
+  border-top: .9em solid currentColor;
+  border-bottom: 0;
+}
+.shot-scale > span {
+  top: 2.5em;
+  transform: translateX(-50%);
+  font-size: .9em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.shot-scale > span::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  height: .75em;
+  border-left: 1px solid currentColor;
+  z-index: 1;
+}
+.shot-scale > span:nth-of-type(1) { left: 0; }
+.shot-scale > span:nth-of-type(2) { left: 40%; }
+.shot-scale > span:nth-of-type(3) { left: 60%; }
+.shot-scale > span:nth-of-type(4) { left: 100%; }
+@media (forced-colors: active) {
+  .shot-scale > i { forced-color-adjust: none; border-top-color: CanvasText; }
+  .shot-track::after { border-color: CanvasText; background: Canvas; }
+}
+@media print {
+  .shot-track::after { color: black; background: white; }
+}
+
+.shot-work [data-shot-score], .shot-work [data-shot-advantage],
+.shot-work [data-shot-path], .shot-work [data-shot-ratio] {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+@media screen {
+  .shot-work summary { min-height: 44px; cursor: pointer; padding-block: .5em; }
+  .shot-work [role=status] span { display: block; }
+}

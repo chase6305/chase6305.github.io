@@ -1,10 +1,6 @@
-{{- if and (eq .Section "posts") .IsPage -}}
-  {{- with .TableOfContents -}}
-    {{- if strings.Contains . "<li>" -}}
-      <details class="blog-mobile-toc">
-        <summary>本文目录 <span>展开章节导航</span></summary>
-        {{ partial "blog/toc-math.html" (dict "page" $ "html" .) }}
-      </details>
-    {{- end -}}
-  {{- end -}}
+{{- if partial "blog/has-mobile-toc.html" . -}}
+  <details class="blog-mobile-toc">
+    <summary>本文目录 <span>{{ len (findRE `<a href="#` .TableOfContents) }} 节</span></summary>
+    {{ partial "blog/toc-math.html" (dict "page" . "html" .TableOfContents) }}
+  </details>
 {{- end -}}

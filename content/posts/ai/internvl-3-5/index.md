@@ -1,7 +1,7 @@
 ---
 title: "InternVL 3.5 深度解析：动态分辨率、Cascade RL、ViCO 与部署实践"
 date: 2026-09-05
-lastmod: 2026-12-27
+lastmod: 2026-12-29
 draft: false
 tags: ["InternVL", "VLM", "Multimodal", "Reinforcement Learning", "Paper Notes"]
 categories: ["人工智能"]
@@ -35,6 +35,7 @@ related_posts:
 | 研究训练 | 第 5～8 节：SFT、Cascade RL 与 Flash | 区分训练目标、推理预算与压缩策略 |
 | 准备部署 | 第 9～12 节：服务、显存与输入检查 | 跑通 Processor，建立资源预算 |
 | 评测或微调 | 第 13～16 节：对照实验与复现 | 用一致协议比较质量和成本 |
+{.table-readable .table-compact}
 
 想先动手，可以从 [8B 预算算例](#tile-budget)开始，再运行 [CPU 输入检查](#input-check)。
 
@@ -47,6 +48,7 @@ related_posts:
 | 后训练 | SFT、MPO、GSPO | 指令适配、偏好学习与在线推理优化 |
 | 高效变体 | ViCO、ViR | 哪些图块可以使用更少视觉 token |
 | 服务架构 | DvD | 视觉编码与语言推理怎样异步协作 |
+{.table-compact}
 
 这些设计并不是一个统一的“加速开关”。更强的后训练主要改变模型分布；视觉压缩主要改变送入 LLM 的序列长度；服务解耦改变资源调度。它们可以组合，但生效条件不同。[作者发布说明](https://internvl.github.io/blog/2025-08-26-InternVL-3.5/)
 
@@ -222,9 +224,11 @@ $$
 
 ### 5.2 Square averaging 如何改变样本权重
 
-对样本 $i$，若有 $N_i$ 个需要监督的 token，把每个 token 的权重设为 $1/\sqrt{N_i}$，则该样本总权重与 $\sqrt{N_i}$ 成正比。这个归约方式介于“每个 token 等权”和“每个样本等权”之间。[原始报告的训练目标](https://arxiv.org/html/2508.18265v2#S2.SS2)
+长答案有 400 个需要监督的 token，短答案只有 100 个。长答案应该在训练中占四倍的分量吗？
 
-假设短答案有 100 个监督 token，长答案有 400 个。下表给出归一化前的总权重，并按“短答案 ∶ 长答案”比较。按平方根加权时，长度相差四倍，总权重只相差两倍。
+[Square averaging](https://arxiv.org/html/2508.18265v2#S2.SS2) 先数出答案里要监督多少个 token，再把这个数开平方，取倒数作为每个 token 的权重。短答案每个 token 的权重是 1/10，合起来是 10。长答案里每个 token 的权重是 1/20，合起来是 20。**长度差四倍，总权重只差两倍。**
+
+下表列出归一化前的总权重，最后一列按短答案在前、长答案在后的顺序比较。
 
 | 加权方式 | 短答案 | 长答案 | 权重比 |
 | --- | --- | --- | --- |
@@ -232,7 +236,9 @@ $$
 | 每个样本等权 | 1 | 1 | 1:1 |
 | Square averaging | 10 | 20 | 1:2 |
 
-把这个规则写成归一化目标更容易实现。设 $\ell_{it}$ 是有效答案位置上的 token loss，$\bar\ell_i$ 是样本内均值，一种与上述权重关系一致的写法为：
+把第 $i$ 个答案中需要监督的 token 数记作 $N_i$。每个 token 的权重是 $1/\sqrt{N_i}$。把它累加 $N_i$ 次，答案的总权重就是 $\sqrt{N_i}$。
+
+若第 $t$ 个有效位置的损失为 $\ell_{it}$，样本内平均损失为 $\bar\ell_i$，先按 token 求和再归一化，与直接给样本均值加权等价。
 
 $$
 \mathcal L=\frac{\sum_i N_i^{-1/2}\sum_{t=1}^{N_i}\ell_{it}}
@@ -244,7 +250,7 @@ $$
 w_i=\frac{\sqrt{N_i}}{\sum_j\sqrt{N_j}}.
 $$
 
-例如两段答案长度为 100 和 400，样本内平均 loss 为 2 和 1，则 token 等权得到 1.2，样本等权得到 1.5，square averaging 得到 $4/3$。这固定的是损失系数；实际梯度大小和方向还取决于模型与样本。
+沿用上面两段答案，假设短答案的平均损失为 2，长答案为 1。按 1 比 2 加权，结果是 $(2+2\times1)/3=4/3$。它介于每个 token 等权的 1.2 和每个答案等权的 1.5 之间。权重确定了各项在损失里占的份额，实际梯度的大小和方向还取决于模型和样本。
 
 该式用于解释归约方式。实现时须排除 padding、图像占位和未监督前缀，并处理 $N_i=0$ 的样本。分布式训练还要对齐归一化范围：各 Rank 各自归一化后再平均，通常不等于对全局 batch 一次归一化，参见[梯度归一化推导](/posts/ai/distributed-training-memory/#44-变长文本平均局部均值未必等于全局-token-均值)。
 
@@ -565,6 +571,7 @@ $$
 | TTFT | 0.8 秒 | 从提交到首 token，包含此前等待 |
 | 生成间隔均值 | `(2.8−0.8)/(101−1)=0.02` 秒 | 首 token 之后平均 20 ms/token |
 | 单请求输出速率 | `101/2.8≈36.1` token/s | 包含首 token 等待，分母不同 |
+{.table-readable .table-compact}
 
 流式响应的一块文本可能包含多个 token，不能把响应块数当 token 数。并发服务吞吐应使用同一观测窗口的总完成请求数或总输出 token 数除以窗口时长；不能把每个请求的速率直接相加。首次模型加载、编译与缓存预热另行记录，稳态对比固定到达速率、并发上限及输入/输出长度分布。
 
@@ -745,6 +752,7 @@ HF_HUB_OFFLINE=1 python infer_image.py \
 | 输入准备成功但 CUDA OOM | 实际输入与生成长度、权重之外的显存开销 | tile 数、batch、缓存与运行时余量 |
 | 显示 Flash 页面但没有 token 压缩 | 实际加载的 model ID | 是否存在 ViR，而非仅开启 FlashAttention |
 | 离线缓存未命中 | 对应 revision 的小文件是否齐全 | 不依赖别的环境偶然下载过的文件 |
+{.table-compact}
 
 脚本只接受没有 EXIF 方向标签或方向值为 1 的图片；其他方向会在加载 Processor 前被拒绝。这是为了避免上游图像加载函数自动旋转后，像素坐标与预检查报告不一致。对扫描件、手机照片或带坐标标注的数据，先统一方向和标注，再比较 OCR、定位和细节结果。[4.55.0 图像加载实现](https://github.com/huggingface/transformers/blob/v4.55.0/src/transformers/image_utils.py)
 
@@ -788,6 +796,7 @@ CPU 预检查成功只证明输入链可用，仍需独立记录模型回答的�
 | --- | ---: | ---: | ---: | ---: |
 | InternVL3.5-8B | 92.3 | 73.4 | 78.4 | 80.2 |
 | InternVL3.5-8B-Flash | 91.9 | 72.9 | 78.0 | 79.8 |
+{.table-numeric .table-compact}
 
 这些是作者在特定设置下报告的分数，最后一列不是前三列的平均。[完整表 17](https://arxiv.org/html/2508.18265v2#S3.SS15)
 
@@ -843,6 +852,7 @@ python3 token_budget.py
 | 相同模型改变 tile 上限 | 图片、问题、解码固定 | 正确率、实际 tile 数、峰值显存、延迟 |
 | 普通版与 Flash 对照 | 尽量匹配规模与任务预算 | token 变化、细节失败率、整体质量 |
 | Instruct、MPO、完整阶段对照 | 相同问题集与采样预算 | 正确率、格式失败、长度、重复输出 |
+{.table-readable .table-compact}
 
 ## 15. 复现与微调：先保证数据和验证闭环
 

@@ -1,14 +1,18 @@
 {{- $closed := eq (.Get 0) "feedback" -}}
-{{- $style := resources.Get "css/cart-lab.css" | minify | fingerprint -}}
+{{- $style := resources.Get "css/cart-lab.css" -}}
+{{- if $closed -}}
+  {{- $style = slice $style (resources.Get "css/shot-scale.css") | resources.Concat "css/cart-feedback.css" -}}
+{{- end -}}
+{{- $style = $style | minify | fingerprint -}}
 {{- $script := resources.Get "js/cart-lab.js" | minify | fingerprint -}}
 {{- $initial := cond $closed "0.5" "1" -}}
 <link rel="stylesheet" href="{{ $style.RelPermalink }}" integrity="{{ $style.Data.Integrity }}">
 <section class="cart-lab" data-cart="{{ .Get 0 }}" aria-labelledby="cart-title">
   <strong id="cart-title">两秒到站 · {{ if $closed }}每秒重新选速度{{ else }}全程匀速{{ end }}</strong>
   <p>从 0 米出发，旗标在 3 米处。</p>
-  <div hidden data-cart-controls>
+  <div hidden data-cart-controls data-lab-fields>
     <label for="cart-input">{{ if $closed }}每秒走完剩余距离的比例 k{{ else }}速度 v（米每秒）{{ end }}</label>
-    <input id="cart-input" type="range" min="0" max="{{ cond $closed "1.3" "2" }}" step="{{ cond $closed "0.005" "0.01" }}" value="{{ $initial }}">
+    <input id="cart-input" type="range" name="{{ cond $closed "gain" "speed" }}" min="0" max="{{ cond $closed "1.3" "2" }}" step="{{ cond $closed "0.005" "0.01" }}" value="{{ $initial }}">
     <div class="cart-lab__choices">
       <button type="button" data-value="{{ $initial }}">还原</button>
       <button type="button" data-value="{{ cond $closed "0.725" "1.2" }}">看第一次更新</button>
@@ -38,8 +42,39 @@
       <p data-replay-gap>两车终点重合。</p>
       {{- if not $closed }}
         <p>第三辆车起步相同，第二秒改走剩余距离的一半。它再走 <b data-sensor-travel>1</b> 米，终点在 <b data-sensor-end>2</b> 米处。</p>
+        <p>损失对起步速度的导数分别是多少？甲保持原速，乙定时重设，丙自己测距。括号里是下次起步的建议。</p>
+        <p data-speed-slopes>甲 −2（加速），乙 −1（加速），丙 −0.5（加速）。</p>
       {{- end }}
     </div>
   </details>
+  <details data-cart-estimate>
+    <summary>只用初始斜率，能猜准终点吗？</summary>
+    {{ if $closed }}
+      <p>增益为 0.5 时，终点在 2.25 米处。增益加 0.01，预计前移 3 厘米。</p>
+    {{ else }}
+      <p>起初每秒走 1 米，终点在 2 米处。每秒多走 0.01 米，预计前移 2 厘米。</p>
+    {{ end }}
+    <p role="status" aria-atomic="true">估计终点 <b data-estimate>{{ cond $closed "2.25" "2" }}</b> 米，实际终点 <b data-actual>{{ cond $closed "2.25" "2" }}</b> 米。两者相差 <b data-offset>0</b> 厘米。</p>
+    {{ if $closed }}
+      <p role="status" aria-atomic="true">先只改第一秒的比例，第二秒仍走余程的一半，终点在 <b data-half-end>2.25</b> 米处。两次改动依次让终点移动 <b data-early-cm>0</b> 厘米和 <b data-late-cm>0</b> 厘米，向右为正。</p>
+    {{ else }}
+      <p>速度从每秒 1 米变成 1.1 米，估计和实跑都多走 20 厘米。这里一直匀速，走两秒，位置的斜率就一直是 2 秒。</p>
+    {{ end }}
+  </details>
+  <details data-cart-pair>
+    <summary>{{ if $closed }}终点相同，为什么一辆要调大增益，另一辆要调小？{{ else }}同样的损失，为什么一辆要加速，另一辆要减速？{{ end }}</summary>
+    {{ if $closed }}
+      <p>让两辆车的增益离 1 一样远。用 2 减去当前增益，就得到另一辆车的增益。</p>
+    {{ else }}
+      <p>每秒走 1.5 米刚好到站。让两车一快一慢，速度的平均值仍是每秒 1.5 米。</p>
+    {{ end }}
+    <div role="status" aria-atomic="true">
+      <p>另一辆车{{ if $closed }}的增益为{{ else }}每秒走{{ end }} <b data-paired-value>{{ cond $closed "1.5" "2" }}</b>{{ if not $closed }} 米{{ end }}。第一秒到 <b data-paired-first>{{ cond $closed "4.5" "2" }}</b> 米处，第二秒到 <b data-paired-end>{{ cond $closed "2.25" "4" }}</b> 米处。</p>
+      <p>两车损失都是 <b data-paired-loss>{{ cond $closed "0.28125" "0.5" }}</b>。损失对{{ cond $closed "增益" "速度" }}的导数，原车为 <b data-original-slope>{{ cond $closed "−2.25" "−2" }}</b>，另一辆为 <b data-paired-slope>{{ cond $closed "+2.25" "+2" }}</b>。</p>
+      <p data-paired-advice>要更接近旗标，原车应稍微{{ cond $closed "调大增益" "加速" }}，另一辆应稍微{{ cond $closed "调小增益" "减速" }}。</p>
+    </div>
+    <p>另一辆车单独计算，{{ cond $closed "增益" "速度" }}可以超出滑块范围。</p>
+  </details>
 </section>
+{{ partial "blog/lab-share.html" (dict "inline" true "load" true) }}
 <script src="{{ $script.RelPermalink }}" integrity="{{ $script.Data.Integrity }}" defer></script>

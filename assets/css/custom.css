@@ -69,7 +69,17 @@
   min-height: 40px;
 }
 
-.hextra-nav-container nav { height: auto; min-height: 4rem; flex-wrap: wrap; }
+/* A text resize and a fragment jump can occur before ResizeObserver
+   replaces the previous pixel measurement. Keep the nav's live rem floor
+   on site pages. Standalone readers measure a different toolbar. */
+:root {
+  --chase-nav-min: 4rem;
+  --chase-anchor-height: var(--hextra-navbar-height);
+}
+.hextra-max-page-width {
+  --chase-anchor-height: max(var(--chase-nav-min), var(--hextra-navbar-height));
+}
+.hextra-nav-container nav { height: auto; min-height: var(--chase-nav-min); flex-wrap: wrap; }
 .hextra-nav-container nav > a:first-child { min-width: 0; }
 .hextra-nav-container nav > a:first-child > span {
   min-width: 0;
@@ -156,6 +166,20 @@ body {
 
 .content p {
   margin-block: 1.05em;
+  text-wrap: pretty;
+}
+
+/* Keep the spacing calculated by KaTeX when readers widen prose spacing. */
+.content .katex {
+  letter-spacing: normal;
+  word-spacing: normal;
+}
+
+/* A KaTeX base is an inline block. Keep a following Chinese comma or full
+   stop on the same line. The word joiner belongs to the aria-hidden visual
+   layer, leaving MathML, the TeX annotation and copied text unchanged. */
+.content :where(p, li, dd) .katex:not(.katex-display > .katex) > .katex-html::after {
+  content: "\2060";
 }
 
 .content h2 {
@@ -215,11 +239,36 @@ body {
 
 /* Keep short labels, signs and digits together in numeric comparisons. */
 @media screen {
+  /* Leave ordinary tables at their intrinsic width through 15px type.
+     Above that, grow the column minimum to 7em at 30px type so Chinese
+     explanations do not collapse into one character per line. */
+  .content table:not(.table-numeric, .table-compact, .table-readable) :is(th, td) {
+    min-width: clamp(0px, 14em - 210px, 7em);
+  }
+  /* Two columns can still share a narrow screen at twice the text size. */
+  .content table:not(.table-numeric, .table-compact, .table-readable):has(th:nth-child(2):last-child) :is(th, td) {
+    min-width: clamp(0px, 14em - 210px, 4.8em);
+    padding-inline: clamp(.25em, 2vw, .8em);
+  }
+  .content table :is(time, .table-term) { white-space: nowrap; }
   .content table.table-numeric :is(th, td) {
     font-variant-numeric: tabular-nums;
     padding-inline: clamp(.3em, 1.25vw, .9em);
     white-space: nowrap;
   }
+  /* Give short labels enough room to read across. Numeric cells stay intact
+     even when their longer column headings need more than one line. */
+  .content table.table-compact :is(th, td) {
+    min-width: 4.6em;
+    padding-inline: clamp(.3em, 1.4vw, .9em);
+    text-wrap: pretty;
+  }
+  .content table.table-compact :is(th, td):first-child { min-width: 4em; }
+  .content table.table-compact th { text-wrap: balance; white-space: normal; }
+  .content table.table-compact.table-numeric td { white-space: nowrap; }
+  /* A short row label and two explanations can share a phone-width table. */
+  .content table.table-compact.table-readable :is(th, td) { min-width: 6.55em; }
+  .content table.table-compact.table-readable :is(th, td):first-child { min-width: 4.8em; }
 }
 
 .content img {
@@ -229,13 +278,20 @@ body {
 
 .content .article-figure {
   margin: clamp(1.5rem, 4vw, 2.5rem) auto;
-  scroll-margin-top: calc(var(--hextra-navbar-height) + 1.5rem);
+  scroll-margin-top: calc(var(--chase-anchor-height) + 1.5rem);
   padding: clamp(0.6rem, 2vw, 1rem);
   overflow: hidden;
   border: 1px solid var(--chase-border);
   border-radius: 0.8rem;
   background: var(--chase-surface);
   box-shadow: 0 6px 22px rgb(15 23 42 / 7%);
+}
+
+@media screen {
+  .content .article-figure:target {
+    outline: 2px solid var(--chase-accent);
+    outline-offset: .2rem;
+  }
 }
 
 .content .article-figure > img,
@@ -793,7 +849,7 @@ article main#content > .content {
   font-size: 1.2rem;
   font-weight: 690;
   letter-spacing: -0.015em;
-  scroll-margin-top: calc(var(--hextra-navbar-height) + 1.5rem);
+  scroll-margin-top: calc(var(--chase-anchor-height) + 1.5rem);
 }
 
 .tag-group-nav {
@@ -862,7 +918,7 @@ article main#content > .content {
   font-size: 2rem;
   font-weight: 720;
   letter-spacing: -0.03em;
-  scroll-margin-top: calc(var(--hextra-navbar-height) + 1.5rem);
+  scroll-margin-top: calc(var(--chase-anchor-height) + 1.5rem);
 }
 
 .archive-year__posts {
@@ -1740,33 +1796,57 @@ article main#content > .content {
 .content .blog-reading-guide dt { flex: 0 0 4.3em; margin: 0; font-weight: 600; }
 .content .blog-reading-guide dd { flex: 1 1 12em; min-width: 0; margin: 0; padding: 0; overflow-wrap: anywhere; }
 .content .blog-reading-guide dd a { display: inline-block; max-width: 100%; text-wrap: balance; }
+.content .blog-reading-guide .blog-primer-link { align-items: baseline; }
+.content .blog-reading-guide .blog-primer-link a {
+  display: inline-block;
+  min-height: 44px;
+  padding-block: .7em;
+}
 .blog-reading-guide dl > div + div { margin-top: 0.4rem; }
-.content .blog-files {
+.content :is(.blog-files, .blog-experiment-list) {
   margin: .75rem 0 -.45rem;
   border-block-start: 1px solid var(--chase-border);
   scroll-margin-top: 6rem;
 }
-.blog-files > summary {
+:is(.blog-files, .blog-experiment-list) > summary {
   cursor: pointer;
   padding-block: .65em;
   min-height: 44px;
   font-weight: 600;
 }
-.blog-files > summary::marker { color: var(--chase-accent); }
-.blog-files > summary span,
+:is(.blog-files, .blog-experiment-list) > summary::marker { color: var(--chase-accent); }
+:is(.blog-files, .blog-experiment-list) > summary span,
 .blog-file small {
   color: var(--chase-muted);
   font-weight: normal;
   font-size: .9em;
   font-variant-numeric: tabular-nums;
 }
-.blog-files > summary span { margin-inline-start: .5em; }
+:is(.blog-files, .blog-experiment-list) > summary span { margin-inline-start: .5em; }
+.content .blog-experiment-list + .blog-files { margin-block-start: 0.45rem; }
+.content .blog-experiment-list :is(ul, li) { margin: 0; padding: 0; list-style: none; }
+.content .blog-experiment-list a {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .15em 1em;
+  padding-block: .6em;
+  min-height: 44px;
+  border-block-start: 1px solid var(--chase-border);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.content .blog-experiment-list strong { flex: 0 1 9em; color: inherit; text-decoration: underline; }
+.content .blog-experiment-list a span { flex: 1 1 18em; color: var(--chase-text); }
+.content .blog-experiment-list #article-experiments {
+  scroll-margin-top: calc(var(--chase-anchor-height) + 4rem);
+}
 .content .blog-files ul {
   margin: 0;
   list-style: none;
   padding: 0;
   /* Include a wrapped, two-line summary when a card links into the list. */
-  scroll-margin-top: calc(var(--hextra-navbar-height) + 5.5rem);
+  scroll-margin-top: calc(var(--chase-anchor-height) + 5.5rem);
 }
 .content .blog-files li { margin: 0; border-block-start: 1px solid var(--chase-border); }
 .content div.blog-files, .blog-file, .blog-file > a {
@@ -1788,14 +1868,14 @@ article main#content > .content {
 .blog-file a[download] > span { text-decoration: underline; }
 /* Keep the target below a wrapped header even if fragment navigation and
    a change in the reader's font size occur in the same layout cycle. */
-.blog-file a[download] { scroll-margin-top: calc(var(--hextra-navbar-height) + 3rem); }
+.blog-file a[download] { scroll-margin-top: calc(var(--chase-anchor-height) + 3rem); }
 .blog-file a[download]:target {
   border-inline-start: .24rem solid currentColor;
   padding-inline-start: .5rem;
   font-weight: 650;
 }
 .blog-file a[href^="#"] { justify-content: center; min-width: 44px; }
-.blog-files > summary:focus-visible { outline: 2px solid var(--chase-accent); outline-offset: 3px; }
+:is(.blog-files, .blog-experiment-list) > summary:focus-visible { outline: 2px solid var(--chase-accent); outline-offset: 3px; }
 .blog-index__topics { color: var(--chase-accent); text-underline-offset: 0.2em; }
 .content .blog-topic-nav p { margin-block: 0 0.8rem; font-size: .93rem; }
 .blog-topic-nav small { color: var(--chase-muted); font-size: .85rem; }
@@ -1819,6 +1899,16 @@ article main#content > .content {
   gap: .35rem 1.2rem;
   align-items: center;
 }
+.lab-share--inline {
+  border: 0;
+  margin: -.45rem 0 1rem;
+  padding: 0;
+}
+.blog-experiment:not(:target) .lab-share--inline [data-share-static],
+.lab-share [hidden] { display: none !important; }
+.lab-share--inline .lab-share__actions { gap: .3em .8em; }
+.lab-share--inline [data-copy-settings] { cursor: pointer; border-radius: .55rem; }
+.content .lab-share--inline p[role=status]:not(:empty) { margin-top: .4rem; }
 .content .lab-share__actions :is(button, a) {
   margin: 0;
   color: var(--chase-accent);
@@ -2040,6 +2130,8 @@ article main#content > .content {
 .content figure > figcaption { font-size: 0.86rem; line-height: 1.7; color: var(--chase-muted); }
 /* Keep the full text width for answers, including tables and formulas. */
 @media screen {
+  /* Fragment links to worked examples land below the sticky navigation. */
+  .content details[id] { scroll-margin-top: calc(var(--chase-anchor-height) + 1.5rem); }
   .blog-reading-guide ~ details:not(.blog-mobile-toc) {
     margin-block: .5rem;
     border-bottom: 1px solid var(--chase-border);
@@ -2084,7 +2176,12 @@ article main#content > .content {
   .content .blog-question > summary { text-wrap: balance; }
   .content .blog-question > p:first-of-type { margin-top: .35rem; }
   .content .blog-question > p:last-child { margin-block: .35rem .55rem; }
-  .content .blog-question > p:last-child > a:only-child {
+  .content .blog-question > p:last-child:has(> a + a) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem 1.25rem;
+  }
+  .content .blog-question > p:last-child > a {
     display: inline-flex;
     align-items: center;
     min-block-size: 44px;
@@ -2105,6 +2202,7 @@ article main#content > .content {
   font-weight: 600;
 }
 .blog-mobile-toc summary > span {
+  display: inline-block;
   margin-left: 0.4rem;
   color: var(--chase-muted);
   font-size: 0.78rem;
@@ -2114,11 +2212,139 @@ article main#content > .content {
   max-height: min(50vh, 24rem);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 1rem 1rem;
+  padding: 0 0.7rem 0.7rem;
+  scroll-margin-top: calc(var(--chase-anchor-height) + 4.5rem);
 }
-.content .blog-mobile-toc ul { margin: 0; padding-left: 1.2rem; }
-.content .blog-mobile-toc li { margin: 0.45rem 0; }
-.content .blog-mobile-toc a { text-decoration: none; }
+.content .blog-mobile-toc ul { margin: 0; padding-inline-start: 1rem; }
+.content .blog-mobile-toc ul ul {
+  padding-inline-start: 0.55rem;
+  border-inline-start: 1px solid var(--chase-border);
+  list-style: none;
+}
+.content .blog-mobile-toc li { margin: 0; }
+.content .blog-mobile-toc a {
+  display: block;
+  min-height: 44px;
+  padding-block: 0.55rem;
+  text-decoration: none;
+}
+
+/* The sticky link also reaches the inline contents with scripts unavailable. */
+.blog-chapters-link, #blog-chapters:not([open]) { display: none; }
+@media screen and (max-width: 1279px) {
+  .blog-chapters-link {
+    display: inline-flex;
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: 4px;
+    justify-content: center;
+    align-items: center;
+    border-radius: 0.4rem;
+    color: var(--chase-accent);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    margin-inline-end: auto;
+  }
+  .hextra-nav-container nav > a:first-child:has(+ .blog-chapters-link) {
+    container: blog-home / inline-size;
+    flex: 1 0 44px;
+    max-width: calc(32px + 4.55rem);
+    margin-inline-end: 0;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .hextra-nav-container nav > a:first-child:has(+ .blog-chapters-link) > span {
+    margin-inline-end: 0;
+  }
+}
+/* Keep the logo and accessible site name when the full word would wrap. */
+@container blog-home (width < calc(32px + 4.3rem)) {
+  .hextra-nav-container nav > a:first-child > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .hextra-nav-container nav > a:first-child > img { margin-inline-end: 0; }
+}
+@media screen {
+  html:has(#blog-chapters[open]) { overflow: hidden; }
+  #blog-chapters[open] {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    width: min(37rem, 94vw);
+    max-width: 94vw;
+    max-height: 88vh;
+    max-height: 88dvh;
+    margin: auto;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--chase-border);
+    border-radius: 0.8rem;
+    background: var(--chase-surface);
+    color: var(--chase-text);
+    overflow-wrap: anywhere;
+  }
+  #blog-chapters::backdrop { background: rgb(8 15 29 / 54%); }
+  .blog-chapters-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.3rem;
+    padding: 0.4rem 0.6rem 0.4rem 1rem;
+    border-bottom: 1px solid var(--chase-border);
+  }
+  .blog-chapters-bar button {
+    flex: none;
+    padding: 0.25rem 0.55rem;
+    border: 1px solid var(--chase-border);
+    border-radius: 0.4rem;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+  .blog-chapters-list {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0.5rem;
+  }
+  .blog-chapters-list ul ul {
+    border-inline-start: 1px solid var(--chase-border);
+    margin-inline-start: 0.65rem;
+    padding-inline-start: 0.35rem;
+  }
+  .blog-chapters-list a {
+    display: block;
+    padding: 0.6rem 0.5rem;
+    line-height: 1.65;
+    font-size: 0.95rem;
+    border-inline-start: 3px solid transparent;
+  }
+  .blog-chapters-bar button, .blog-chapters-list a { min-height: 44px; }
+  .blog-chapters-link:hover, #blog-chapters :is(button, a):hover,
+  .blog-chapters-list a[aria-current] { background: var(--chase-surface-strong); }
+  .blog-chapters-list a[aria-current] {
+    color: var(--chase-accent);
+    border-inline-start-color: currentColor;
+    font-weight: 700;
+  }
+  .blog-chapters-link:focus-visible, #blog-chapters :is(button, a):focus-visible {
+    outline: 2px solid var(--chase-accent);
+    outline-offset: -2px;
+  }
+}
+@media screen and (max-width: 480px) {
+  .blog-chapters-bar { padding: 6px 8px 6px 12px; }
+  .blog-chapters-list { padding: 6px; }
+  .blog-chapters-list a { padding-inline: 7px; }
+  .blog-chapters-list ul ul { margin-inline-start: 0.45rem; padding-inline-start: 0.15rem; }
+}
+@media print {
+  #blog-chapters, #blog-chapters::backdrop { display: none; }
+}
 .content :is(h1, h2, h3, h4, h5, h6)[tabindex="-1"] { scroll-margin-top: 6rem; }
 .content .hextra-code-block pre {
   max-height: 36rem;
@@ -2238,13 +2464,12 @@ article main#content > .content {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .blog-card,
-  .chase-button,
-  .latest-card,
-  .project-card,
-  .project-link,
-  .taxonomy-card {
-    transition: none;
+  /* A tiny nonzero duration on every element animates even plain text and
+     table widths on zoom. Skip transitions, keeping dialog animation events. */
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
   }
 
   .blog-card:hover,
@@ -2257,17 +2482,48 @@ article main#content > .content {
   }
 }
 
-/* Only overflowing equations get a hint and a keyboard tab stop. */
-.content .blog-math-scroll-hint {
+/* Only overflowing tables and equations get hints and keyboard tab stops. */
+.content :is(.blog-table-scroll-hint, .blog-math-scroll-hint) {
   display: block;
-  margin-top: 1.2rem;
+  margin-top: .9rem;
+  line-height: 1.55;
+  font-size: .8rem;
   color: var(--chase-muted);
-  font-size: 0.8rem;
-  line-height: 1.6;
+  text-align: center;
+  text-wrap: balance;
+  user-select: none;
 }
-.content .blog-math-scroll-hint[hidden] { display: none; }
-.content .blog-math-scroll-hint:not([hidden]) + .katex-display,
-.content .blog-math-scroll-hint:not([hidden]) + mjx-container { margin-top: 0.25rem; }
+.content :is(.blog-table-scroll-hint, .blog-math-scroll-hint)::before {
+  content: "↔";
+  content: "↔" / "";
+  display: inline-block;
+  width: 1em;
+  margin-inline-end: .4em;
+  font-weight: 700;
+}
+.content :is(.blog-table-scroll-hint, .blog-math-scroll-hint)[data-direction="right"]::before {
+  content: "→";
+  content: "→" / "";
+}
+.content :is(.blog-table-scroll-hint, .blog-math-scroll-hint)[data-direction="left"]::before {
+  content: "←";
+  content: "←" / "";
+}
+.content :is(.blog-table-scroll-hint, .blog-math-scroll-hint)[hidden] { display: none; }
+.content .blog-math-scroll-keys {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media screen {
+  .content .blog-table-scroll-hint:not([hidden]) + table,
+  .content .blog-math-scroll-hint:not([hidden]) + :is(.katex-display, mjx-container) {
+    margin-top: .25rem;
+  }
+}
 
 /* Keep code tokens readable on both white and warm paper-like surfaces. */
 :root:not(.dark) .highlight .chroma :is(.c, .ch, .cm, .c1, .cs, .cp, .cpf, .go, .gh, .gu, .bp) {
@@ -2297,6 +2553,39 @@ article main#content > .content {
 .hextra-search-input::placeholder { color: var(--chase-muted); opacity: 1; }
 .hextra-search-input-icon { color: var(--chase-muted); }
 .hextra-search-match { color: var(--chase-accent); }
+
+/* Let the list use the space left by the actual search field. A separate
+   pixel cap on the dialog used to scroll the input away at large text sizes. */
+@media screen {
+  .hextra-search-dialog {
+    --chase-search-screen: 100vh;
+    --chase-search-gap: min(1rem, 3vh);
+    --chase-search-height: min(31.25rem, var(--chase-search-screen) - 2 * var(--chase-search-gap));
+    --hextra-search-results-max-height: var(--chase-search-height);
+    max-height: var(--chase-search-height);
+    top: calc((var(--chase-search-screen) - var(--chase-search-height)) / 2);
+  }
+  @supports (height: 100dvh) {
+    .hextra-search-dialog { --chase-search-screen: 100dvh; }
+  }
+  @media (max-width: 640px) {
+    .hextra-search-dialog { top: var(--chase-search-gap); }
+  }
+  .hextra-search-dialog .hextra-search { max-height: calc(var(--chase-search-height) - 2px); }
+  .hextra-search-input-wrapper { flex-shrink: 0; }
+  .hextra-search-results-viewport {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .hextra-search-results-inner { min-height: 0; }
+  .hextra-search-results { overflow-wrap: anywhere; }
+  .hextra-search-excerpt { -webkit-line-clamp: 2; line-clamp: 2; }
+  @media (max-width: 36rem) and (min-height: 32rem) {
+    .hextra-search-excerpt { -webkit-line-clamp: 3; line-clamp: 3; }
+  }
+}
+
 .content a code { color: var(--chase-accent); }
 .hextra-footer > div.hx\:flex { flex-wrap: wrap; }
 
@@ -2382,9 +2671,11 @@ article main#content > .content {
   .hextra-footer,
   .hextra-code-copy-btn-container,
   .blog-code-copy-status,
+  .content .blog-table-scroll-hint,
   .blog-math-scroll-hint,
   .blog-post-path,
   .blog-review-tools,
+  .blog-experiment-list,
   .blog-files,
   .blog-mobile-toc,
   .blog-topic-nav,

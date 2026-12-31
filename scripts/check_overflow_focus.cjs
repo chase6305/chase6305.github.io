@@ -49,6 +49,14 @@ const output = process.argv[4] || '/tmp/chase-overflow-focus';
       }
       const index = overflowing.find(i => fitting.includes(i));
       assert(index !== undefined, JSON.stringify({route, mode, overflowing, fitting}));
+      if (selector.includes('table')) {
+        await b.evaluate(`(() => {
+          const note=document.createElement('p');
+          note.id='author-description';note.hidden=true;note.textContent='原有表格说明';
+          document.body.append(note);
+          document.querySelectorAll(${JSON.stringify(selector)})[${index}].setAttribute('aria-describedby',note.id);
+        })()`);
+      }
       await transition(mode, true);
       const initial = await b.evaluate(`(() => {
         const e=document.querySelectorAll(${JSON.stringify(selector)})[${index}];window.__region=e;
@@ -56,8 +64,29 @@ const output = process.argv[4] || '/tmp/chase-overflow-focus';
         return {focused:document.activeElement===e,tabIndex:e.tabIndex,width:e.clientWidth,scroll:e.scrollWidth};
       })()`);
       assert(initial.focused && initial.tabIndex === 0);
+      const scrollHint = () => b.evaluate(`(() => {
+        const e=__region.previousElementSibling;
+        return {visible:e.matches('.blog-table-scroll-hint,.blog-math-scroll-hint') && !!e.getClientRects().length,
+          direction:e.dataset.direction,described:__region.getAttribute('aria-describedby'),
+          helpers:document.querySelectorAll('#blog-table-scroll-help').length,
+          nativeRole:!__region.hasAttribute('role')};
+      })()`);
+      if (selector.includes('table')) {
+        assert.deepEqual(await scrollHint(), {visible:true,direction:'right',
+          described:'author-description blog-table-scroll-help',helpers:1,nativeRole:true});
+      } else {
+        const hint=await scrollHint();
+        assert(hint.visible && hint.direction==='right' && !hint.nativeRole);
+        assert.match(hint.described, /^blog-math-scroll-hint-[0-9]+$/);
+      }
       await b.key('ArrowRight', 'ArrowRight', 39);await b.pause(200);
       assert(await b.evaluate('__region.scrollLeft>0'), route + ' cannot scroll with the keyboard');
+      await b.evaluate('__region.scrollLeft=(__region.scrollWidth-__region.clientWidth)/2');
+      await b.pause(125);
+      assert.equal((await scrollHint()).direction,'both');
+      await b.evaluate('__region.scrollLeft=__region.scrollWidth');
+      await b.pause(125);
+      assert.equal((await scrollHint()).direction,'left');
       await transition(mode, false);
       const after = await b.evaluate(`(() => {const e=__region;return {
         focused:document.activeElement===e,tabIndex:e.tabIndex,width:e.clientWidth,scroll:e.scrollWidth,
@@ -65,12 +94,20 @@ const output = process.argv[4] || '/tmp/chase-overflow-focus';
         hintHidden:!e.matches('.katex-display')||e.previousElementSibling.hidden};})()`);
       assert(after.focused && after.tabIndex === 0 && after.scroll <= after.width + 1, JSON.stringify(after));
       if (selector.includes('katex')) assert(!after.described && after.role === null && after.hintHidden);
+      if (selector.includes('table')) {
+        const hint=await scrollHint();
+        assert(!hint.visible && hint.described==='author-description' && hint.nativeRole);
+      }
       await b.key('Tab', 'Tab', 9);await b.pause(180);
       const cleanup = await b.evaluate(`({left:document.activeElement!==__region,
         tabStopRemoved:!__region.hasAttribute('tabindex'),active:document.activeElement.tagName})`);
       assert(cleanup.left && cleanup.tabStopRemoved, JSON.stringify(cleanup));
       await transition(mode, true);
       assert(await b.evaluate('__region.tabIndex===0'), 'Overflow must restore keyboard entry');
+      if (selector.includes('table')) {
+        const hint=await scrollHint();
+        assert(hint.visible && hint.described==='author-description blog-table-scroll-help');
+      }
       report.cases.push({route, theme, mode, index, initial, after, cleanup, actualArrowScroll:true, passed: true});
     }
     assert.equal(b.exceptions.length, 0, JSON.stringify(b.exceptions));

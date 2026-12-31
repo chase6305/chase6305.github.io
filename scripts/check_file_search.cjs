@@ -36,7 +36,7 @@ async function main() {
   try {
     await b.viewport(390,844);
     await b.navigate(postURL.href);
-    const posts = await run(() => JSON.parse(document.getElementById('blog-filter-data').textContent));
+    const posts = await run(() => JSON.parse(document.getElementById('blog-filter-data').textContent).articles);
     const inventory = posts.flatMap(post => post.files.map(name => ({
       name, href:new URL(post.url+'#article-file-'+encodeURIComponent(name),origin).href
     })));

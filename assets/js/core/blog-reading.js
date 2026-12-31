@@ -2,43 +2,118 @@
 document.addEventListener("DOMContentLoaded", () => {
   const tables = document.querySelectorAll(".content table");
   const formulas = [...document.querySelectorAll('.content .katex-display, .content mjx-container[display="true"]')];
-  const hints = new Map();
+  const tableHints = new Map();
+  let tableHelp;
+  const showDirection = (hint, offset, end) => {
+    const direction = offset < 0.5 ? "right" : offset >= end - 0.5 ? "left" : "both";
+    if (hint.dataset.direction !== direction) hint.dataset.direction = direction;
+  };
+  const trackScroll = (element, hint) => {
+    element.addEventListener("scroll", () => {
+      if (!hint.hidden) showDirection(hint, element.scrollLeft, element.scrollWidth - element.clientWidth);
+    }, {passive: true});
+  };
+  const describe = (element, id, active) => {
+    // Leave captions, labels and author-provided descriptions intact.
+    const ids = (element.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+    if (ids.includes(id) === active) return;
+    const next = active ? [...ids, id] : ids.filter(token => token !== id);
+    if (next.length) element.setAttribute("aria-describedby", next.join(" "));
+    else element.removeAttribute("aria-describedby");
+  };
+  const updateTabStop = (element, active) => {
+    if (active && element.tabIndex !== 0) element.setAttribute("tabindex", "0");
+    if (!active && element.hasAttribute("tabindex") && document.activeElement !== element) {
+      element.removeAttribute("tabindex");
+    }
+  };
+  const updateTable = ({element: table, offset, end}) => {
+    const wide = end > 0;
+    updateTabStop(table, wide);
+    let hint = tableHints.get(table);
+    if (!hint && !wide) return;
+    if (!hint) {
+      if (!tableHelp) {
+        tableHelp = document.createElement("span");
+        tableHelp.id = "blog-table-scroll-help";
+        tableHelp.hidden = true;
+        tableHelp.textContent = "表格可以左右滚动。使用键盘时，按左右方向键查看其他列。";
+        document.body.append(tableHelp);
+      }
+      hint = document.createElement("span");
+      hint.className = "blog-table-scroll-hint";
+      hint.setAttribute("aria-hidden", "true");
+      hint.textContent = "左右滚动看全表";
+      table.before(hint);
+      tableHints.set(table, hint);
+      trackScroll(table, hint);
+    }
+    if (hint.hidden === wide) hint.hidden = !wide;
+    if (wide) showDirection(hint, offset, end);
+    describe(table, tableHelp.id, wide);
+  };
+  const formulaHints = new Map();
+  const focusVisible = window.CSS?.supports?.("selector(:focus-visible)");
+  const updateFormula = ({element: formula, offset, end}, index) => {
+    const wide = end > 1;
+    updateTabStop(formula, wide);
+    let entry = formulaHints.get(formula);
+    if (!wide && !entry) return;
+    if (!entry) {
+      const hint = document.createElement("span");
+      hint.className = "blog-math-scroll-hint";
+      hint.id = "blog-math-scroll-hint-" + index;
+      // One short line for reading, with a key hint when reached by Tab.
+      // Keep the accessible description stable while focus and arrows move.
+      const action = document.createElement("span");
+      action.setAttribute("aria-hidden", "true");
+      const labelAction = () => {
+        action.textContent = focusVisible && formula.matches(":focus-visible") ? "按左右键看公式" : "左右滚动看公式";
+      };
+      labelAction();
+      formula.addEventListener("focus", labelAction);
+      formula.addEventListener("blur", labelAction);
+      const instruction = document.createElement("span");
+      instruction.className = "blog-math-scroll-keys";
+      instruction.textContent = "公式可以左右滚动。按 Tab 键聚焦后，可用左右方向键查看完整公式。";
+      hint.append(action, instruction);
+      formula.before(hint);
+      entry = {hint, added: new Map()};
+      formulaHints.set(formula, entry);
+      trackScroll(formula, hint);
+    }
+    const {hint, added} = entry;
+    if (hint.hidden === wide) hint.hidden = !wide;
+    describe(formula, hint.id, wide);
+    if (wide) {
+      showDirection(hint, offset, end);
+      if (!formula.hasAttribute("role")) added.set("role", "region");
+      if (!formula.hasAttribute("aria-label") && !formula.hasAttribute("aria-labelledby")) {
+        added.set("aria-label", `第 ${index + 1} 个可横向滚动的公式`);
+      }
+      for (const [key, value] of added) {
+        if (!formula.hasAttribute(key)) formula.setAttribute(key, value);
+      }
+    } else {
+      for (const [key, value] of added) {
+        if (formula.getAttribute(key) === value) formula.removeAttribute(key);
+      }
+      added.clear();
+    }
+  };
+  const measure = element => {
+    const width = element.clientWidth;
+    return {element, offset: element.scrollLeft, end: width ? element.scrollWidth - width : 0};
+  };
   const updateOverflow = () => {
     // Measure the whole page before inserting hints or changing attributes.
     // Interleaving these phases forces repeated layouts on formula-heavy pages.
-    const tableMeasurements = [...tables].map(table => ({
-      table, overflowing: table.scrollWidth > table.clientWidth
-    }));
-    const formulaMeasurements = formulas.map(formula => {
-      const width = formula.clientWidth;
-      return {formula, overflowing: width > 0 && formula.scrollWidth > width + 1};
-    });
-    tableMeasurements.forEach(({table, overflowing}) => {
-      if (overflowing && table.tabIndex !== 0) table.setAttribute("tabindex", "0");
-      else if (!overflowing && table.hasAttribute("tabindex") && document.activeElement !== table) table.removeAttribute("tabindex");
-    });
-    formulaMeasurements.forEach(({formula, overflowing}, index) => {
-      let hint = hints.get(formula);
-      if (overflowing && !hint) {
-        hint = document.createElement("span");
-        hint.className = "blog-math-scroll-hint";
-        hint.id = "blog-math-scroll-hint-" + index;
-        hint.textContent = "左右滚动查看完整公式；键盘可用 Tab 聚焦后按方向键。";
-        formula.before(hint);
-        hints.set(formula, hint);
-      }
-      if (hint && hint.hidden !== !overflowing) hint.hidden = !overflowing;
-      if (overflowing) {
-        formula.setAttribute("tabindex", "0");
-        formula.setAttribute("role", "region");
-        formula.setAttribute("aria-label", `第 ${index + 1} 个可横向滚动的公式`);
-        formula.setAttribute("aria-describedby", hint.id);
-      } else {
-        if (document.activeElement !== formula) formula.removeAttribute("tabindex");
-        ["role", "aria-label", "aria-describedby"].forEach(name => formula.removeAttribute(name));
-      }
-    });
+    const tableMeasurements = [...tables].map(measure);
+    const formulaMeasurements = formulas.map(measure);
+    tableMeasurements.forEach(updateTable);
+    formulaMeasurements.forEach(updateFormula);
   };
+
   let resizeFrame;
   const scheduleUpdate = () => {
     cancelAnimationFrame(resizeFrame);
@@ -58,7 +133,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // Include supplemental explanations and answers in PDF/paper output, then
-  // restore exactly the sections the reader had left closed on screen.
+  // restore the reader's disclosure state without hiding a new keyboard target.
   const details = [...document.querySelectorAll('.content details:not(.blog-mobile-toc)')];
   const printQuery = window.matchMedia('print');
   let printing = false;
@@ -88,7 +163,17 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   const restorePrint = () => {
     if (!printing || printQuery.matches) return;
-    closedBeforePrint.forEach(section => { section.open = false; });
+    const active = document.activeElement;
+    closedBeforePrint.forEach(section => {
+      // A link focused while printing needs its ancestors open on screen.
+      // The summary itself remains reachable in a closed disclosure.
+      if (active && active !== section && section.contains(active)
+        && !section.querySelector(':scope > summary')?.contains(active)) {
+        cancelPrintScroll();
+        return;
+      }
+      section.open = false;
+    });
     closedBeforePrint = [];
     printing = false;
     const record = printScroll;
@@ -132,7 +217,6 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   const questions = details.filter(section => section.classList.contains("blog-question"));
-  const reviewVisits = new WeakMap();
   if (questions.length) {
     // Enhance only the self-test. Other examples and the mobile contents
     // keep their own disclosure state, even when the reader opens all answers.
@@ -162,13 +246,42 @@ document.addEventListener("DOMContentLoaded", () => {
     (group?.matches("h3") ? group : first).before(tools);
   }
 
-  // Back to a fragment normally lands at the start of a long list of
-  // questions or downloads. Remember the precise link on its existing
-  // entry without changing the URL, history state or native fallback.
-  if (questions.length || document.querySelector(".blog-file")) {
+  // After Back, browsers may restore the right pixels but resume Tab at
+  // the last destination. Associate a reading link with its source entry.
+  // No history state or URL changes are needed to remember the position.
+  const visits = new WeakMap();
+  const remember = (link, heading) => {
+    const entry = window.navigation?.currentEntry;
+    if (!entry || !link.hash || location.hash === link.hash || printing) return;
+    visits.set(entry, {link, heading, chapter: link.href, top: link.getBoundingClientRect().top});
+  };
+  const localLink = event => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
+        event.shiftKey || event.altKey) return;
+    return event.target.closest("a[href^='#']:not([download],[target])");
+  };
+  const fragmentTarget = link => {
+    const id = link.hash.slice(1);
+    if (!id) return null;
+    try {
+      return document.getElementById(decodeURIComponent(id));
+    } catch {
+      return null;
+    }
+  };
+  const article = document.querySelector("main#content");
+  if (article && window.navigation) {
+    // Ordinary prose links keep native scrolling, fragment revelation and
+    // focus. Enhanced chapter links have already consumed their click.
+    article.addEventListener("click", event => {
+      const link = localLink(event);
+      if (!link || !link.closest(".content") || link.closest(".blog-mobile-toc, .subheading-anchor, dialog")) return;
+      const target = fragmentTarget(link);
+      if (target) remember(link, target);
+    });
     window.addEventListener("hashchange", event => {
       const entry = window.navigation?.currentEntry;
-      const point = entry && reviewVisits.get(entry);
+      const point = entry && visits.get(entry);
       if (!point || event.oldURL !== point.chapter || event.newURL !== location.href
           || !point.link.isConnected || point.link.closest("details:not([open])") || printing) return;
       const focused = document.activeElement;
@@ -178,7 +291,7 @@ document.addEventListener("DOMContentLoaded", () => {
       point.link.focus({preventScroll: true});
       if (document.activeElement !== point.link) return;
       const rect = point.link.getBoundingClientRect();
-      const nav = document.querySelector(".hextra-nav-container nav");
+      const nav = document.querySelector(".hextra-nav-container nav, .offline-head");
       const top = nav?.getBoundingClientRect().bottom || 0;
       if (point.top >= top && point.top + rect.height <= innerHeight) {
         window.scrollBy({top: rect.top - point.top, behavior: "instant"});
@@ -189,20 +302,19 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   const toc = document.querySelector(".blog-mobile-toc");
   const followChapter = event => {
-    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    const link = event.target.closest("a[href^='#']");
+    const link = localLink(event);
     if (!link) return;
-    const anchor = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+    const anchor = fragmentTarget(link);
     if (!anchor) return;
     const target = anchor.closest("h1, h2, h3, h4, h5, h6") || anchor;
     event.preventDefault();
     if (toc?.contains(link)) toc.open = false;
-    const entry = window.navigation?.currentEntry;
-    if (entry && link.closest(".blog-question, .blog-file") && location.hash !== link.hash) {
-      reviewVisits.set(entry, {
-        link, heading: target, chapter: link.href, top: link.getBoundingClientRect().top
-      });
-    }
+    link.closest("#blog-chapters[open]")?.close();
+    if (link.closest(".blog-reading-guide, .blog-question, .blog-file")) remember(link, target);
+    // A resize, text zoom or disclosure can change which tables need hints
+    // before ResizeObserver runs. Account for their height now. A later
+    // scroll correction could override the next keyboard or wheel action.
+    updateOverflow();
     // Location.hash retains native fragment history and hashchange semantics.
     // Closing details, focusing and scrolling are synchronous: a later input
     // cannot be overridden by a queued chapter callback.
@@ -212,6 +324,7 @@ document.addEventListener("DOMContentLoaded", () => {
     target.scrollIntoView({block: "start"});
   };
   toc?.addEventListener("click", followChapter);
+  document.getElementById("blog-chapters")?.addEventListener("click", followChapter);
   if (toc) document.querySelector(".hextra-toc")?.addEventListener("click", followChapter);
   document.querySelectorAll(".blog-reading-guide, .blog-question").forEach(section => {
     section.addEventListener("click", followChapter);

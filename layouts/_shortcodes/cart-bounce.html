@@ -1,0 +1,24 @@
+{{- /* cart-lab loads the shared asset pair on this article. */ -}}
+<section class="cart-bounce cart-physics" aria-labelledby="bounce-title">
+  <strong id="bounce-title">抬高起点，照片里的球也更高吗？</strong>
+  <p>从 1.25 米高处松手，球在半秒后落地。第一次，两台相机同时拍照。</p>
+  <div hidden data-physics-controls data-lab-fields>
+    <label for="bounce-input">第一次松手后，过几秒拍照？</label>
+    <input type="range" id="bounce-input" name="time" min="0.55" max="1.25" step="0.001" value="0.7">
+    <div class="cart-lab__choices">
+      {{- range slice "0.7" "0.8" "0.9" "1.1" }}
+        <button type="button" data-preset="{{ . }}">{{ . }} 秒</button>
+      {{- end }}
+    </div>
+  </div>
+  <div role="status" aria-atomic="true">
+    <p>松手后 <b data-end>0.7</b> 秒，球离地 <b data-height>60</b> 厘米，<span data-phase>正在上升</span>。</p>
+    <p>起点抬高 1 毫米再拍，和原来的照片比。</p>
+    <dl>
+      <div><dt>松手计时</dt><dd data-release>等 0.7 秒，球低了 0.0805 毫米</dd></div>
+      <div><dt>落地计时</dt><dd data-ground>等 0.2 秒，球高了 0.3199 毫米</dd></div>
+    </dl>
+    <p>从松手计时，用导数估算。弹得更快贡献 <b data-speed>+0.32</b>&nbsp;毫米，落地更晚贡献 <b data-timing>−0.4</b>&nbsp;毫米，合计 <b data-total>−0.08</b>&nbsp;毫米。</p>
+  </div>
+</section>
+{{ partial "blog/lab-share.html" (dict "inline" true) }}

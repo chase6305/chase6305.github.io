@@ -67,15 +67,17 @@ related_posts:
 
 ## 2. 符号与张量
 
+先分清两种编号。公式里的下标表示**已经加了几次噪声**，所以 `x₀` 是干净样本。代码里的 `t` 用来查表，表的第一行编号为 0，存的却是**第一次加噪**的参数。
+
 | 符号 | 英文 | 含义 |
 |---|---|---|
 | `B` | Batch Size | 一批样本数量 |
 | `C` | Channels | 图像通道数，如 RGB 为 3 |
 | `H, W` | Height, Width | 图像高度和宽度 |
 | `T` | Number of Timesteps | 扩散总时间步数 |
-| `t` | Timestep | 当前时间步，通常在 `[0,T-1]` |
+| `t` | Timestep | 加噪步数从 1 到 `T`，查表时减 1 |
 | `x₀` | Clean Sample | 未加噪的真实样本 |
-| `xₜ` | Noisy Sample | 第 `t` 步的带噪样本 |
+| `xₜ` | Noisy Sample | <span class="table-term">第 `t` 步的</span><span class="table-term">带噪样本</span> |
 | `ε` | Gaussian Noise | 从 `N(0,I)` 采样的真实噪声 |
 | `εθ` | Predicted Noise | 参数为 `θ` 的网络预测的噪声 |
 | `βₜ` | Noise Schedule | 第 `t` 步加入的噪声强度 |
@@ -83,7 +85,7 @@ related_posts:
 | `ᾱₜ` | Cumulative Product | `α₁…αₜ`，累计信号保留率 |
 | `c` | Condition | 文本、类别、图像等条件信息 |
 
-图像输入通常为 `[B,C,H,W]`；每个样本的时间步为 `[B]`。必须把 `ᾱₜ` 变成 `[B,1,1,1]`，才能与图像正确广播。
+假设一次处理 8 张彩色图片，输入形状为 `[8,3,32,32]`。每张图各抽一个时间步，整批就有 8 个下标，形状为 `[8]`。按下标取出的 8 个系数整理成 `[8,1,1,1]`，每个系数就能乘到对应图片的所有通道和像素上。下面的 `extract` 负责这一步。
 
 ## 3. 前向扩散：从数据到噪声
 
@@ -237,9 +239,17 @@ print(f"saved: {output.resolve()}")
 
 图中的 Cosine 曲线直接定义累计量 `alpha_bar_cosine`；若训练代码需要逐步的 `beta_t`，应再由相邻累计量反推并裁剪到合法范围，而不是把该累计曲线直接当成 `beta`。
 
-> **索引约定**：论文常写 `t=1…T`，代码常用 `t=0…T-1`。两种都可以，但 `alpha_bar_prev`、最后一步是否加噪和 Scheduler 查表必须采用同一套约定。
+**用两行表核对下标。** 为了方便手算，假设两次加噪的方差依次为 0.36 和 0.4375。第一次保留 0.64 的信号功率，第二次保留上一步的 0.5625。两次累计保留 0.64 × 0.5625 = 0.36。
 
-特别注意：数学符号 `x₀` 始终指干净数据；但本文代码里的数组下标 `t=0` 对应第一档非零噪声，因为 `beta[0] > 0`。可以把代码的 `alpha_bar[0]` 理解为论文一基索引中的 `ᾱ₁`。采样循环的 `step=0` 是最后一次网络预测，随后直接输出均值，不再额外添加随机噪声。
+| 查表下标 | 累计保留 | 信号系数 | 噪声系数 |
+| ---: | ---: | ---: | ---: |
+| 0 | 0.64 | 0.8 | 0.6 |
+| 1 | 0.36 | 0.6 | 0.8 |
+{.table-compact .table-numeric}
+
+同一个像素，干净值取 −1，噪声取 2。用闭式公式分别查两行，第一行算出 0.8 × (−1) + 0.6 × 2 = **0.4**，第二行算出 0.6 × (−1) + 0.8 × 2 = **1.0**。两次都从干净值算起。若第二次把 0.4 当输入，就把第一次的衰减重复算进去了。
+
+反向采样按下标 1、0 的次序查表。走到下标 0 时，输入仍有噪声，下一站才是干净样本。因此 `alpha_bar_prev[0]` 填 1，最后一次预测后直接输出均值。
 
 ## 4. 模型到底学习什么
 
@@ -312,7 +322,7 @@ $$
 
 U-Net 的 Encoder 逐步降低空间分辨率、扩大感受野；Decoder 恢复分辨率；Skip Connection 把高分辨率细节直接送到对应解码层。时间嵌入告诉每个残差块当前噪声等级，文本等条件可以通过 Cross-Attention 注入。
 
-<figure class="article-figure">
+<figure class="article-figure" id="fig-unet-flow">
   {{< post-image src="assets/time-conditioned-unet-flow.svg" alt="带时间嵌入和条件注意力的 U-Net" >}}
   <figcaption>
     <span class="article-figure__number">图 4</span>
@@ -320,7 +330,7 @@ U-Net 的 Encoder 逐步降低空间分辨率、扩大感受野；Decoder 恢复
   </figcaption>
 </figure>
 
-图 4 中，编码器特征经中间块、解码器和预测头得到噪声预测；同尺度细节通过 Skip 送入解码器。时间嵌入注入各阶段。图中仅展开一处可选 Cross-Attention：Query 来自图像特征，Key/Value 来自条件 c，条件 c 不直接生成输出；省略具体层数、残差块内部及分辨率变化。其输入关系可对照 [LDM §3.3](https://arxiv.org/html/2112.10752v2#S3.SS3)。
+[图 4](#fig-unet-flow) 中，编码器特征经中间块、解码器和预测头得到噪声预测；同尺度细节通过 Skip 送入解码器。时间嵌入注入各阶段。图中仅展开一处可选 Cross-Attention：Query 来自图像特征，Key/Value 来自条件 c，条件 c 不直接生成输出；省略具体层数、残差块内部及分辨率变化。其输入关系可对照 [LDM §3.3](https://arxiv.org/html/2112.10752v2#S3.SS3)。
 
 ### 5.2 Diffusion Transformer（DiT）
 
@@ -371,7 +381,9 @@ $$
 
 代码中的 `posterior_var` 正是 `β̃ₜ`。实际系统可能使用固定方差、学习方差，或采用不显式遵循该随机后验的 DDIM/ODE 类更新，因此不要只复制均值公式后随意选择噪声尺度。
 
-当 `t=0` 时不再添加随机噪声。一次训练迭代和一次完整生成应这样比较：
+回到两行表。第一次加噪之前，累计保留率是 1。代入上式，分子里出现 1 − 1，后验方差为零。这就是示例在反向采样的最后一步（代码下标 `t=0`）不再额外加噪的原因。
+
+一次训练迭代和一次完整生成分别做了哪些工作？
 
 | 对比项 | 一次训练迭代 | 一次完整生成 |
 |---|---|---|
@@ -384,7 +396,7 @@ $$
 
 `NFE` 是 Number of Function Evaluations（去噪网络求值次数），可能小于训练使用的 `T`。例如模型训练了 1000 个离散噪声等级，推理时可以只选其中 20～50 个时间点。采样慢的根本原因是反向步骤互相依赖，不能像训练 batch 那样一次并行完成。
 
-<figure class="article-figure">
+<figure class="article-figure" id="fig-training-sampling">
   {{< post-image src="assets/training-vs-sampling-flow.svg" alt="Diffusion 训练迭代与反向采样对照" >}}
   <figcaption>
     <span class="article-figure__number">图 5</span>
@@ -392,9 +404,9 @@ $$
   </figcaption>
 </figure>
 
-图 5 展开基础 DDPM 的 ε 预测路径：同一个随机 t 同时进入加噪公式与训练去噪器；MSE 对照预测噪声和本次采样的 ε。采样时，反向更新同时使用 xₜ、t、预测 ε 与随机 z，再将 t 减一；最后一步令 z=0。
+[图 5](#fig-training-sampling) 展开基础 DDPM 的 ε 预测路径：同一个随机 t 同时进入加噪公式与训练去噪器；MSE 对照预测噪声和本次采样的 ε。采样时，反向更新同时使用 xₜ、t、预测 ε 与随机 z，再将 t 减一；最后一步令 z=0。
 
-两图的虚线表示时间输入。图 5 省略条件 c、VAE 和具体优化器，逐步采样对应完整离散时间表；其他采样器可选择不同时间点。
+两图的虚线表示时间输入。[图 5](#fig-training-sampling) 省略条件 c、VAE 和具体优化器，逐步采样对应完整离散时间表；其他采样器可选择不同时间点。
 
 ## 7. 条件生成与 Classifier-Free Guidance
 
@@ -438,6 +450,7 @@ def classifier_free_guidance(denoiser, xt, t, cond, null_cond, scale):
 | Inpainting | 每一步只更新 Mask 内区域，外部区域保持与输入一致 | Mask 方向、边缘羽化 |
 | Outpainting | 扩大画布，将新增区域视为待重绘区域 | 扩展尺寸、边界上下文 |
 | Structural Control | 将边缘、姿态或深度等空间条件送入控制分支 | 条件强度、控制起止步 |
+{.table-compact}
 
 Image-to-Image 的 `strength` 越大，起始状态通常越接近高噪声，输出越可能偏离原图；它不是简单的效果强度。Inpainting 还需在反向过程中持续约束非 Mask 区域，否则未编辑部分也会漂移。
 

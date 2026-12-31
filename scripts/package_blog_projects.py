@@ -11,6 +11,14 @@ from validate_blog import ROOT
 
 
 def projects():
+    route = ROOT / "content/posts/rl"
+    guide = ROOT / "docs/site-reviews/2026-12-29-journey/fork-examples"
+    yield "rl/index.md", "fork-examples", {
+        path.name: path.read_text(encoding="utf-8")
+        for path in (guide / "README.txt", route / "delivery_value.py", route / "policy_baseline.py",
+                     route / "ppo_clip.py", route / "route_change.py", guide / "reference.txt")
+    }
+
     std = "cpp/std/index.md"
     functions, refs, macro, adl, magnitude = blocks(std, "cpp")
     yield std, "std-examples", {

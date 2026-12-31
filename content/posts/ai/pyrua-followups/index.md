@@ -328,7 +328,7 @@ Wuji 没有参加钢琴测试，不能拿两列总成功率直接比较硬件。
 
 接手 Dex 式冻结程序时，可单独看开发成本、运行预算、每阶段失败与恢复，再决定把哪个阶段保留给在线判断。三条线都能用同一套日志关联原始观测与最后分数，但衡量对象各不相同。
 
-[下载数值复算与绘图脚本](evidence.py)。默认用 Python 标准库复算 DataFarm 成本、RSIJudge 的重判差值、REAL 的开发汇总及 Dex 评分与真机计数。加上 `--figure 路径.webp` 可用 Matplotlib 和 Pillow 重画图 1。
+[下载数值复算与绘图脚本](evidence.py)。默认用 Python 标准库复算 DataFarm 成本、RSIJudge 的重判差值、REAL 的开发汇总及 Dex 评分与真机计数。加上 `--figure 路径.webp` 可用 Matplotlib 和 Pillow 重画[图 1](#fig-judge-paired)。
 
 ## 各任务平均与全部试次合并，结论会反过来吗？ {#worked-case}
 

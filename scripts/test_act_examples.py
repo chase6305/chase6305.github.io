@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ACT timing weights: endpoint limits and an independent decimal oracle."""
+"""ACT queue and temporal ensemble examples, including a decimal weight oracle."""
 import ast
 import contextlib
 import decimal
@@ -27,6 +27,39 @@ namespace = {}
 with contextlib.redirect_stdout(io.StringIO()):
     exec(compile(ast.parse(snippet), "<published ACT example>", "exec"), namespace)
 FUNCTIONS = (lab.weighted_average, namespace["ensemble"])
+
+
+def published_rows(header):
+    text = (BUNDLE / "index.md").read_text(encoding="utf-8")
+    lines = text.split(header + "\n", 1)[1].splitlines()
+    rows = []
+    for line in lines[1:]:  # Skip the Markdown alignment row.
+        if not line.startswith("|"):
+            break
+        rows.append([cell.strip().strip("`") for cell in line.strip("|").split("|")])
+    return rows
+
+
+class ACTTimingTablesTests(unittest.TestCase):
+    def test_queue_only_refills_when_empty(self):
+        expected, queue = [], []
+        for step in range(6):
+            new_block = "无"
+            if not queue:
+                new_block = f"A({step})"
+                block = [f"{new_block}[{i}]" for i in range(4)]
+                queue.extend(block[:2])
+            action = queue.pop(0)
+            expected.append([str(step), new_block, action, queue[0] if queue else "空"])
+        self.assertEqual(published_rows("| 时刻 | 新预测 | 实际执行 | 执行后剩余 |"), expected)
+
+    def test_candidates_share_execution_time(self):
+        expected = []
+        for start in range(3):
+            for i in range(4):
+                if start + i == 2:
+                    expected.append([str(start), f"2 − {start} = {i}", f"A({start})[{i}]"])
+        self.assertEqual(published_rows("| 生成时刻 | 索引怎么算 | 时刻 2 的候选 |"), expected)
 
 
 class ACTWeightsTests(unittest.TestCase):

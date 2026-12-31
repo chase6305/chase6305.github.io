@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>两秒小车 · 从可微仿真到解析策略梯度</title>
+<link rel="stylesheet" href="../css/cart-primer.css">
+<script defer src="../js/cart-primer.js"></script>
+</head>
+<body class="primer-file">
+<header><h1>两秒小车</h1></header>
+<main class="cart-primer">
+<nav aria-label="选择小车实验">
+  <a href="#simulation">01　改车速</a>
+  <a href="#policy">02　改策略</a>
+</nav>
+<section aria-labelledby="simulation">
+  <header>
+    <h2 data-hextra-search-id="simulation" id="simulation" tabindex="-1">三辆车会一起到吗？</h2>
+    <img src="../../content/posts/robotics/dynamics/differentiable-simulation/assets/cart-speed.webp" width="1672" height="941" alt="直轨上的小车朝旗标行驶，相机在两秒后拍照">
+  </header>
+  <p>目标在 3 米处。三辆车从 0 出发，第一秒都走 1 米，第二秒也都走 1 米。现在把起步速度从每秒 1 米调到 1.1 米。<strong>两秒后，谁跑得最远？</strong></p>
+  <aside aria-label="比较三辆车的终点">
+    <div data-controls hidden>
+      <label for="speed">起步速度（米每秒）</label>
+      <input id="speed" type="range" min="0.5" max="2" step="0.01" value="1.1">
+      <div class="primer-choices" role="group" aria-label="选择起步速度，单位为米每秒">
+        <button type="button" value="1">1</button>
+        <button type="button" value="1.1">1.1</button>
+        <button type="button" value="1.5">1.5</button>
+        <button type="button" value="2">2</button>
+      </div>
+    </div>
+    <div role="status" aria-atomic="true">
+      <p>起步速度为每秒 <b data-speed>1.1</b> 米。看第二秒的规则和终点。</p>
+      <dl>
+        <div><dt>甲　保持原速</dt><dd><span data-hold>2.2</span> 米</dd></div>
+        <div><dt>乙　改为每秒 1 米</dt><dd><span data-reset>2.1</span> 米</dd></div>
+        <div><dt>丙　走完余程的一半</dt><dd><span data-sensor>2.05</span> 米</dd></div>
+      </dl>
+      <p class="primer-difference" data-finish>甲跑得最远，也离目标最近。</p>
+      <p data-speed-change>和原来比，甲多走 20 厘米，乙多走 10 厘米，丙多走 5 厘米。</p>
+      <p>丙车第一秒末还差 <b data-left>1.9</b> 米，第二秒走了 <b data-half>0.95</b> 米。</p>
+    </div>
+  </aside>
+  <h3>跑得最远，就一定最准吗？</h3>
+  <p>试试每秒 2 米。甲到 4 米，乙到 3 米，丙到 2.5 米。甲跑得最远，乙才正好到线。要改进一次试跑，先说清楚<strong>想让哪个结果变好</strong>。</p>
+  <h3>为什么丙车只多走了 5 厘米？</h3>
+  <p>回到每秒 1.1 米。三辆车第一秒都多走 10 厘米。甲第二秒又多走 10 厘米，乙照旧。丙发现剩下的路短了 10 厘米，第二秒就少走 5 厘米。</p>
+  <p>丙车多走了 0.05 米，除以速度增加的每秒 0.1 米，得到 0.5 秒。把速度增量缩小十倍，多走的路也缩短到十分之一，比值仍是 0.5 秒。</p>
+  <p>当改动越来越小时，比值趋近的数叫作<strong>导数</strong>。这里算的是终点位置对起步速度的导数。甲、乙、丙分别是 <strong>2 秒、1 秒和 0.5 秒</strong>。</p>
+  <p>电脑按规则推算运动，叫作仿真。还能沿着这些计算追出输入改变一点会让结果变多少，就有了<strong>可微仿真</strong>。</p>
+  <details>
+    <summary>如果甲车要在两秒后正好到线呢？</summary>
+    <p>原来差 1 米，分给两秒，每秒多走 0.5 米就够了。调到每秒 1.5 米，甲车刚好到线。丙车先走 1.5 米，再走 0.75 米。记住这两个数，下一题还会遇见它们。</p>
+  </details>
+  <footer><a href="#policy">接着试，换成会自己选速度的车</a></footer>
+</section>
+<section aria-labelledby="policy">
+  <header>
+    <h2 data-hextra-search-id="policy" id="policy" tabindex="-1">同一条规则用两次，怎样改？</h2>
+    <img src="../../content/posts/robotics/dynamics/analytic-policy-gradient/assets/cart-feedback.webp" width="1672" height="941" alt="带测距器的小车根据剩余距离选择下一秒的速度">
+  </header>
+  <p>每秒开始时，小车量出离目标还有多远，再朝目标走这段距离的 k 倍。根据观测选动作的规则叫作<strong>策略</strong>。</p>
+  <p>k 为 0.5 时，先走 1.5 米，再走 0.75 米。改成 0.51，第一秒多走 3 厘米。<strong>第二秒呢？</strong></p>
+  <aside aria-label="比较两次动作">
+    <div data-controls hidden>
+      <label for="gain">每秒走完的比例 k</label>
+      <input id="gain" type="range" min="0" max="1.2" step="0.005" value="0.51">
+      <div class="primer-choices" role="group" aria-label="选择每秒走完的比例">
+        <button type="button" value="0.5">0.5</button>
+        <button type="button" value="0.51">0.51</button>
+        <button type="button" value="0.725">0.725</button>
+        <button type="button" value="1">1</button>
+        <button type="button" value="1.2">1.2</button>
+      </div>
+    </div>
+    <div role="status" aria-atomic="true">
+      <p>比例为 <b data-gain>0.51</b>，目标在 3 米处。</p>
+      <dl>
+        <div><dt>第一秒</dt><dd data-first>向前走 1.53 米</dd></div>
+        <div><dt>第二秒</dt><dd data-second>向前走 0.7497 米</dd></div>
+        <div><dt>终点</dt><dd><span data-end>2.2797</span> 米</dd></div>
+      </dl>
+      <p class="primer-difference" data-gain-change>比起走一半，终点前移了 2.97 厘米。</p>
+      <p>离目标还差 <b data-error>0.7203</b> 米。把这个数平方再除以二，得到损失 <b data-loss>0.259416045</b>。</p>
+    </div>
+    <details class="primer-split">
+      <summary>分两次改，终点各挪多少？</summary>
+      <p>从两次都走一半开始。每行和上一行比，只改一次决定。</p>
+      <dl aria-live="polite" aria-atomic="true">
+        <div><dt>两次都用 0.5</dt><dd>2.25 米</dd></div>
+        <div><dt>只改第一秒</dt><dd><span><span data-intermediate>2.265</span> 米</span><span data-early>前移 1.5 厘米</span></dd></div>
+        <div><dt>第二秒也改</dt><dd><span><span data-final>2.2797</span> 米</span><span data-late>再前移 1.47 厘米</span></dd></div>
+      </dl>
+    </details>
+  </aside>
+  <h3>第二秒走得更少，改第二次怎么还有用？</h3>
+  <p>以 0.51 为例，第一秒后还剩 1.47 米，走一半是 0.735 米，走 51% 是 0.7497 米。</p>
+  <p>和原来的 0.75 米比，少了 0.3 毫米。和<strong>只改第一秒</strong>时的 0.735 米比，多了 1.47 厘米。两次改动合起来，终点前移 1.5 + 1.47 = 2.97 厘米。</p>
+  <h3>从终点往回算一次</h3>
+  <p>把改动缩得很小。第一秒多走的路有一半保留到终点，贡献的导数是 3 × 0.5 = 1.5 米。第二秒的比例乘以剩余距离，这段距离趋近 1.5 米。两项导数合计 3 米。</p>
+  <p>回到比例为 0.5 的试跑。终点误差为 2.25 − 3 = −0.75。损失对终点位置的导数恰好等于这个误差。再乘以 3，得到损失对比例的梯度 <strong>−2.25</strong>。负号提示我们调大比例。</p>
+  <p>沿着仿真过程把误差传回策略参数，就能用<strong>解析策略梯度（APG）</strong>改进这条规则。</p>
+  <details>
+    <summary>怎样用 −2.25 改一次，再验证？</summary>
+    <p>选学习率 0.1。从 0.5 减去 0.1 乘以 −2.25，得到 0.725。重跑到 2.773125 米，剩余距离从 0.75 米缩小到 0.226875 米。只更新了一次，还没到线。</p>
+  </details>
+  <footer><p>这里假设车速能立即改变。加上惯性，还要看车能不能停住。</p><a href="../../docs/site-reviews/2026-12-28-stopping/comparison.html">再试 APG 与 PPO</a></footer>
+</section>
+</main>
+</body>
+</html>

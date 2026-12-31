@@ -13,8 +13,7 @@ const styles = {
   'text-200': ':root {font-size:200%!important}',
   spacing: `body :is(p,li,dt,dd,th,td,summary,h1,h2,h3,h4,h5,h6,a,button,label,input,select) {
     line-height:1.5!important;letter-spacing:0.12em!important;word-spacing:0.16em!important
-  } main p {margin-bottom:2em!important}
-  .katex {letter-spacing:normal!important;word-spacing:normal!important}`,
+  } main p {margin-bottom:2em!important}`,
 };
 styles['text-200-spacing'] = styles['text-200'] + styles.spacing;
 

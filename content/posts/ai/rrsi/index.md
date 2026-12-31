@@ -705,7 +705,7 @@ bash domains/coding/scripts/swe_eval.sh
 
 重新裁决不会为新阈值产生新证据；根据留出集表现反复调整阈值，也会把留出集变成新的优化数据。
 
-文中数值可从 [results.json](results.json) 读取，图 4、图 5 可用仓库脚本 `python3 -B scripts/plot_rrsi_results.py` 重建。该脚本只重画论文数据，不会重跑模型实验。
+文中数值可从 [results.json](results.json) 读取，[图 4](#fig-gain-intervals)、[图 5](#fig-cost-transfer) 可用仓库脚本 `python3 -B scripts/plot_rrsi_results.py` 重建。该脚本只重画论文数据，不会重跑模型实验。
 
 ## 13. 实验证据与适用边界 {#limitations}
 

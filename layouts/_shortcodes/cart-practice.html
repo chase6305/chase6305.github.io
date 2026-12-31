@@ -1,0 +1,43 @@
+{{- $style := resources.Get "css/cart-practice.css" | minify | fingerprint -}}
+{{- $questions := hugo.Data.cart_practice -}}
+<link rel="stylesheet" href="{{ $style.RelPermalink }}" integrity="{{ $style.Data.Integrity }}">
+<div class="cart-sheet">
+  <div class="cart-sheet__intro">
+    <p>前三题看小车能走多远，后三题看投球和选路的记录怎样改变策略。</p>
+    <p>先猜方向，再算数字。展开答案后，可以用题里的数值做实验。打印时题目和答案会分开。</p>
+    <nav aria-label="选择练习">
+      <a href="#three-cars">先试小车</a>
+      <a href="#overshoot">比较 APG 与 PPO</a>
+      <a href="#baseline">从选路开始</a>
+    </nav>
+  </div>
+  <p class="cart-sheet__print">小车、投球与选路。先写下方向和理由，再算数字。答案另起一页。</p>
+  {{- range $i, $task := $questions }}
+    {{- $page := site.GetPage $task.post -}}
+    {{- if not $page }}{{ errorf "Unknown practice page %s" $task.post }}{{ end -}}
+    {{- $url := printf "%s?lab=%s&%s#try-%s" $page.RelPermalink $task.lab $task.setting $task.lab -}}
+    <section aria-labelledby="{{ $task.id }}">
+      <h2 data-hextra-search-id="{{ $task.id }}" id="{{ $task.id }}" tabindex="-1">{{ add $i 1 }}　{{ $task.title }}</h2>
+      <p>{{ $task.question }}</p>
+      <div class="cart-sheet__space" aria-hidden="true"></div>
+      <details>
+        <summary>核对第 {{ add $i 1 }} 题</summary>
+        <p>{{ $task.answer }}</p>
+        <a href="{{ $url }}">{{ $task.action }}</a>
+      </details>
+    </section>
+  {{- end }}
+  <nav aria-label="继续学习">
+    <a href="{{ (site.GetPage "/two-second-cart").RelPermalink }}">回到两秒小车</a>
+    <a href="{{ relURL "experiments/" }}">查看全部实验</a>
+  </nav>
+  <div class="cart-sheet__print cart-sheet__answers">
+    <h2>六道练习的答案</h2>
+    {{- range $i, $task := $questions }}
+      <div>
+        <h3>{{ add $i 1 }}　{{ $task.title }}</h3>
+        <p>{{ $task.answer }}</p>
+      </div>
+    {{- end }}
+  </div>
+</div>

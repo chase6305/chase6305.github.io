@@ -116,6 +116,7 @@ configuration.integrate_inplace(velocity, dt)
 | 各轴速度 | 不超过 1.2 rad/s，允许浮点容差 | 每个周期独立检查 |
 | 关节位置 | 保持在 $[-2.6,2.6]$ rad 内 | 使用模型中声明的限位 |
 | 姿态与碰撞 | 未约束、未检查 | 不能把“位置到达”解释为完整任务可执行 |
+{.table-readable .table-compact}
 
 这里的停止条件是重新计算 FK 后的位置误差。若每次 QP 都返回解，但误差不再下降，应检查目标可达性、任务冲突和限位，而不是只增加迭代次数。若把 `limits` 显式设为空列表，还会覆盖接口默认的限位集合；传参前应核对 [solve_ik 的参数语义](https://pink-kinematics.github.io/pink/inverse-kinematics.html)。
 

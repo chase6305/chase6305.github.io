@@ -106,7 +106,7 @@
 }
 @media print {
   .gradient-lab [data-controls] { display: none; }
-  .gradient-lab { container-type: normal; }
+  .gradient-lab { container-type: normal; break-inside: avoid-page; }
   .content .gradient-lab dl { display: block; }
   .gradient-lab dl > div { display: block; padding: .2rem 0; }
   .content .gradient-lab dt, .content .gradient-lab dd { display: inline; margin-right: .6rem; }

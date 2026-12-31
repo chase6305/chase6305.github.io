@@ -1,0 +1,21 @@
+{{- /* Use the exercise file's main element. Keep only the site's own page shell. */ -}}
+{{- $file := (resources.Get "lessons/first-steps.html").Content | string -}}
+{{- $lessons := findRESubmatch `(?s)<main class="cart-primer">(.+?)</main>` $file -}}
+{{- if ne (len $lessons) 1 }}{{ errorf "Expected one cart-primer main element in first-steps.html" }}{{ end -}}
+{{- $body := index (index $lessons 0) 1 -}}
+{{- $sim := site.GetPage "/posts/robotics/dynamics/differentiable-simulation" -}}
+{{- $apg := site.GetPage "/posts/robotics/dynamics/analytic-policy-gradient" -}}
+{{- $body = replace $body "../../content/posts/" (relURL "posts/") -}}
+{{- $body = replace $body "../../docs/site-reviews/2026-12-28-stopping/comparison.html" (printf "%s#try-cart-vote" $apg.RelPermalink) -}}
+{{- $style := resources.Get "css/cart-primer.css" | minify | fingerprint -}}
+{{- $script := resources.Get "js/cart-primer.js" | minify | fingerprint -}}
+<link rel="stylesheet" href="{{ $style.RelPermalink }}" integrity="{{ $style.Data.Integrity }}">
+<div class="cart-primer" data-speed-url="{{ $sim.RelPermalink }}#try-cart-speed" data-gain-url="{{ $apg.RelPermalink }}#try-cart-gain">{{ $body | safeHTML }}</div>
+<nav class="primer-more" aria-label="继续学习">
+  <a href="{{ (site.GetPage "/cart-practice").RelPermalink }}">换一组数，试试六道练习</a>
+  <a href="{{ $sim.RelPermalink }}#same-replay">看三辆车的推导</a>
+  <a href="{{ $apg.RelPermalink }}#backward">看 APG 怎样反传</a>
+  <a href="{{ $apg.RelPermalink }}#braking">加上惯性，再试刹车</a>
+  <a href="{{ $sim.RelPermalink }}gradient-lab.zip" download="gradient-lab.zip">下载离线练习包</a>
+</nav>
+<script src="{{ $script.RelPermalink }}" integrity="{{ $script.Data.Integrity }}" defer></script>

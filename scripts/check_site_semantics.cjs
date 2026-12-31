@@ -63,6 +63,14 @@ const routes = publicRoot ? [...htmlFiles(publicRoot)]
           nodes:v.nodes.map(n=>({target:n.target,html:n.html,failureSummary:n.failureSummary}))})),
         incomplete:r.incomplete.map(v=>({id:v.id,count:v.nodes.length,help:v.help,
           nodes:v.nodes.map(n=>({target:n.target,html:n.html,failureSummary:n.failureSummary}))}))}))`);
+      // axe leaves popup ID references for manual review even when the
+      // controlled menu or dialog is already present but closed. Check
+      // those specific controls in the current DOM and retain the axe report.
+      const popupSelectors = result.incomplete
+        .filter(rule => rule.id === 'aria-valid-attr-value')
+        .flatMap(rule => rule.nodes)
+        .filter(node => node.failureSummary?.includes('aria-controls') && node.html.includes('aria-haspopup='))
+        .map(node => node.target);
       const idReferences = await b.evaluate(`(() => {
         const names=['aria-labelledby','aria-describedby','aria-controls','aria-activedescendant'];
         const rows=[];
@@ -71,7 +79,26 @@ const routes = publicRoot ? [...htmlFiles(publicRoot)]
           for(const name of names)for(const id of (e.getAttribute(name)||'').trim().split(/\\s+/).filter(Boolean))
             rows.push({attribute:name,id,resolved:!!document.getElementById(id)});
         });
-        return{checked:rows.length,missing:rows.filter(row=>!row.resolved)};
+        const popups = ${JSON.stringify(popupSelectors)};
+        const popupErrors = [];
+        for (const selector of popups) {
+          // The site uses a single document without shadow or frame boundaries.
+          const controls = selector.length === 1 ? document.querySelectorAll(selector[0]) : [];
+          if (controls.length !== 1) {
+            popupErrors.push({selector, controls: controls.length});
+            continue;
+          }
+          const opener = controls[0];
+          const id = opener.getAttribute('aria-controls')?.trim();
+          const targets = id ? document.querySelectorAll('#' + CSS.escape(id)) : [];
+          const advertised = opener.getAttribute('aria-haspopup');
+          const expected = advertised === 'true' ? 'menu' : advertised;
+          const role = targets[0]?.getAttribute('role') || (targets[0]?.localName === 'dialog' ? 'dialog' : null);
+          if (targets.length !== 1 || !expected || role !== expected)
+            popupErrors.push({selector, id, targets: targets.length, expected, role});
+        }
+        return {checked: rows.length, missing: rows.filter(row=>!row.resolved),
+          popupChecks: popups.length, popupErrors};
       })()`);
       assert.equal(result.version, '4.14.0');
       report.cases.push({...context, ...result, idReferences});save();
@@ -181,9 +208,10 @@ const routes = publicRoot ? [...htmlFiles(publicRoot)]
         } finally {await b.cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier});}
       }
     }
-    const failures = report.cases.filter(row => row.violations.length || row.idReferences.missing.length);
+    const failures = report.cases.filter(row => row.violations.length || row.idReferences.missing.length || row.idReferences.popupErrors.length);
     const incomplete = report.cases.reduce((sum, row) => sum + row.incomplete.reduce((n, rule) => n + rule.count, 0), 0);
     report.summary = {cases: report.cases.length, failingCases: failures.length, incompleteNodes: incomplete,
+      popupChecks: report.cases.reduce((sum, row) => sum + row.idReferences.popupChecks, 0),
       exceptions: b.exceptions.length};console.log(JSON.stringify(report.summary, null, 2));
     if (!captureOnly) {assert.equal(failures.length, 0, JSON.stringify(failures.slice(0, 3)));assert.equal(b.exceptions.length, 0);}
   } finally {

@@ -6,6 +6,19 @@ const {execFileSync} = require('node:child_process');
 const {connect} = require('./lib/browser.cjs');
 const calculators = require('../assets/js/gradient-lab.js');
 
+// A result can be present in the PDF but detached from its inputs by a page break.
+function checkPrintedResults(file, text, groups) {
+  const compact = s => s.replace(/[\s\u200b\u2060\ufeff]/gu, '');
+  const pages = text.split('\f').map(compact);
+  for (const {title, inputs, cells} of groups) {
+    const hits = pages.filter(page => page.includes(compact(title)));
+    assert.equal(hits.length, 1, file + ' expected one heading for ' + title);
+    for (const field of [inputs, ...cells]) {
+      assert(hits[0].includes(compact(field)), file + ' separated ' + title + ' from ' + field);
+    }
+  }
+}
+
 async function main() {
   const [base, port, output] = process.argv.slice(2);
   const site = new URL(base.replace(/\/?$/, '/'));
@@ -44,10 +57,14 @@ async function main() {
         assert.equal(initial.controls,scripts?3:0);
         if (!scripts) reference = initial.summary;
         else assert.equal(initial.summary, reference);
-        const optional = kind === 'policy'
-          ? ['same-two-frames','brake-equations','brake-engine','force-equations','tracking-results','period-equations','noise-terms','critic-values',
-             'score-example','period-replay','ppo-clip','paired-settings','segment-comparison','segment-identity','inverse-limits']
-          : ['arrival-equations','arrival-engine','damping-equations','damping-run','adjoint-identity','continuous-equations','bounce-time','step-sweep'];
+        const expectedPanels = kind === 'policy'
+          ? ['same-two-frames','same-finish','brake-equations','brake-engine','force-math','mjx-calls','reach-policy','force-equations','tracking-results','period-equations','noise-terms','critic-values',
+             'score-example','score-width-math','period-replay','ppo-clip','paired-settings','segment-comparison','segment-identity','inverse-limits']
+          : ['sensor-replay','frame-check','arrival-equations','arrival-engine','damping-equations','damping-run','arm-jacobian','arm-straight','adjoint-identity','continuous-equations','contact-step','bounce-time','step-sweep','cue-math'];
+        // Opening all named examples also makes new tables reachable by keyboard.
+        // Keep checking the old anchors independently so removals still fail.
+        const optional = await evaluate("[...document.querySelectorAll('.content details[id]')].map(d=>d.id)");
+        for (const id of expectedPanels) assert(optional.includes(id), 'Missing example '+id);
         const toggle = async (id, open) => {
           const panel = "document.getElementById("+JSON.stringify(id)+")";
           assert.equal(await evaluate(panel+'.open'), !open);
@@ -76,7 +93,8 @@ async function main() {
           assert.deepEqual(row.clipped,[]);
           if (size === 100) {
             assert(!row.tables.some(Boolean), "Numeric table needs scrolling at "+width+" in "+slug);
-            assert(!row.formulas.some(Boolean), "Formula needs scrolling at "+width+" in "+slug);
+            const wideMath = row.formulas.flatMap((wide, index) => wide ? [index + 1] : []);
+            assert.deepEqual(wideMath, [], "Wide equations (one-based) at "+width+" in "+slug+": "+wideMath);
           }
           readings.push({slug,scripts,width,size,...row});
           for (const [i,overflow] of row.tables.entries()) {
@@ -167,14 +185,32 @@ async function main() {
         await evaluate("document.documentElement.style.fontSize='100%';document.fonts.ready");
         for (const id of optional) await toggle(id,false);
         const current = await read();
+        const groups = await evaluate(`[...document.querySelectorAll('.gradient-lab')].map(lab => ({
+          title: lab.querySelector('p strong').textContent,
+          inputs: lab.querySelector('[data-inputs]').textContent,
+          cells: [...lab.querySelectorAll('dl > div')].map(row => row.textContent)
+        }))`);
+        assert.equal(groups.length, 2);
+        const cartGroups = await evaluate(`[
+          ['.cart-lab','[data-cart-pair]'], ['.cart-step','[data-step-units]']
+        ].map(([selector, section]) => {
+          const card = document.querySelector(selector);
+          const panel = card.querySelector(section);
+          return {
+            title: card.querySelector('strong').textContent,
+            inputs: panel.querySelector('summary').textContent,
+            cells: [...panel.querySelectorAll('p')].map(p=>p.textContent)
+          };
+        })`);
         const pdf = await cdp('Page.printToPDF',{paperWidth:8.27,paperHeight:11.69,printBackground:true});
         const file = path.join(output,id+(scripts?'-selected':'-native')+'.pdf');
         fs.writeFileSync(file, Buffer.from(pdf.data,'base64'));
         const body = execFileSync('pdftotext',['-layout',file,'-'],{encoding:'utf8'});
+        checkPrintedResults(file, body, [...groups, ...cartGroups]);
         for (const value of [...current.values,...selected.values]) assert(body.includes(value),file+' missing '+value);
         const folded = kind === 'policy'
-          ? ['0.39894', '0.117251', '0.46422', '0.9120', 'PPO4small', '到 5 有多解', '到 6 无解']
-          : ['--sweep', 'K=3 abs error', '--bounce'];
+          ? ['2.2197', '0.39894', '0.117251', '0.46422', '0.9120', 'PPO4small', '到 5 有多解', '到 6 无解']
+          : ['--sweep', 'K=3 abs error', '--bounce', 'contact_step.py', '1.122'];
         for (const value of folded) assert(body.includes(value),file+' missing folded example '+value);
         for (const id of optional) assert.equal(await evaluate("document.getElementById("+JSON.stringify(id)+").open"),false);
         assert.deepEqual((await read()).values,current.values);

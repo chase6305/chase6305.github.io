@@ -64,6 +64,25 @@ const output=process.argv[4]||'/tmp/chase-print-position',edgesOnly=process.argv
     const mediaAfter=await b.evaluate('scrollY');
     assert(Math.abs(mediaAfter-mediaBefore.y)<=1,JSON.stringify({entry:'native-during-print-media',before:mediaBefore.y,after:mediaAfter}));
     report.printMediaRoundTrip=true;
+    report.focusInDetails=[];
+    for(const target of ['summary','a[href]']){
+      await load('/posts/robotics/dynamics/analytic-policy-gradient/',320,'light');
+      assert(await b.evaluate(`(()=>{
+        window.__closed=[...document.querySelectorAll('.content details:not(.blog-mobile-toc):not([open])')];
+        window.__section=document.querySelector('.blog-preparation');
+        window.__newFocus=__section.querySelector('${target}');
+        window.dispatchEvent(new Event('beforeprint'));
+        return __closed.includes(__section)&&__section.open&&Boolean(__newFocus);
+      })()`));
+      await b.evaluate("__newFocus.focus();window.dispatchEvent(new Event('afterprint'))");
+      await screenFrames();
+      const state=await b.evaluate(`({
+        current:document.activeElement===__newFocus, open:__section.open,
+        otherOpen:__closed.filter(s=>s!==__section&&s.open).length
+      })`);
+      assert.deepEqual(state,{current:true,open:target!=='summary',otherOpen:0});
+      report.focusInDetails.push({target,...state});
+    }
     for(const action of['keyboard','pointer','wheel','touch','focus-before-frame','focus-after-frame','chapter','resize','font-size']){
       await load('/posts/pid/',320,'dark');await holdFrames();
       // Separate tasks let the beforeprint microtask finish before afterprint,

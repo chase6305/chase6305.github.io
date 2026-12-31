@@ -1,4 +1,4 @@
-"""CPU checks for discounted REINFORCE and TD3 gradient paths.
+"""CPU checks for value estimation, discounted REINFORCE and actor updates.
 
 Run: python -B rl_update_checks.py
 Requires PyTorch. This is a numerical check, not an environment trainer.
@@ -6,10 +6,50 @@ Requires PyTorch. This is a numerical check, not an environment trainer.
 
 import itertools
 import json
+import math
 
 import torch
 from torch import nn
 from torch.distributions import Bernoulli
+
+
+def selection_check():
+    """Both actions are worth zero. Break ties by choosing the left turn."""
+    cases = list(itertools.product((-1, 1), repeat=2))
+    chosen, independent, mixed = [], [], []
+    for first, second in itertools.product(cases, repeat=2):
+        action = int(first[1] > first[0])
+        chosen.append(first[action])
+        independent.append(second[action])
+        # One copy and one independent score represent the two coin outcomes.
+        mixed.extend((first[action], second[action]))
+    means = [sum(xs) / len(xs) for xs in (chosen, independent, mixed)]
+    assert means == [0.5, 0., 0.25]
+    return dict(zip(("reuse", "independent", "fair_coin"), means))
+
+
+def dqn_check():
+    """Three alternative records with the same current-state scores."""
+    current = torch.tensor([[4., 1.]] * 3, requires_grad=True)
+    target_net = torch.tensor([[2., 5.]] * 3, requires_grad=True)
+    next_online = torch.tensor([[8., 6.]] * 3, requires_grad=True)
+    actions = torch.tensor([[1], [0], [1]])
+    terminal = torch.tensor([[False], [False], [True]])
+    prediction = current.gather(1, actions)
+    with torch.no_grad():
+        chosen = next_online.argmax(dim=1, keepdim=True)
+        future = target_net.amax(dim=1, keepdim=True)
+        evaluated = target_net.gather(1, chosen)
+        target = -1 + 0.9 * future.masked_fill(terminal, 0.)
+        double_target = -1 + 0.9 * evaluated.masked_fill(terminal, 0.)
+    torch.testing.assert_close(target[:, 0], torch.tensor([3.5, 3.5, -1.]))
+    torch.testing.assert_close(double_target[:, 0], torch.tensor([0.8, 0.8, -1.]))
+    # Sum to keep each row's derivative in per-record units.
+    (0.5 * (prediction - target).square().sum()).backward()
+    torch.testing.assert_close(current.grad, torch.tensor([[0., -2.5], [0.5, 0.], [0., 2.]]))
+    assert target_net.grad is None and next_online.grad is None
+    return {"target": target[:, 0].tolist(), "dqn_gradients": current.grad.tolist(),
+            "double_target": [round(v, 6) for v in double_target[:, 0].tolist()]}
 
 
 def policy_gradient_check():
@@ -105,7 +145,72 @@ def td3_gradient_check():
             "actor_gradient_norm_with_frozen_critic": actor_gradient_norm}
 
 
+def throttle_check():
+    """A fixed scalar critic and two separate clipping operations."""
+    theta = torch.tensor(0.4, dtype=torch.float64, requires_grad=True)
+
+    def score(action):
+        return 2 - (action - 0.7).square()
+
+    action = theta * 0.5
+    loss = -score(action)
+    grad, = torch.autograd.grad(loss, theta)
+    updated = (theta.detach() - 0.1 * grad) * 0.5
+    assert math.isclose(grad.item(), -0.5)
+    assert math.isclose(updated.item(), 0.225)
+    assert math.isclose(score(updated).item(), 1.774375)
+    # Target policy smoothing affects the backup, not the executed action.
+    proposal = torch.tensor(0.95, dtype=torch.float64)
+    noise = torch.tensor(0.3, dtype=torch.float64)
+    noisy = proposal + noise.clamp(-0.1, 0.1)
+    assert math.isclose(noisy.item(), 1.05) and noisy.clamp(0, 1).item() == 1
+    assert math.isclose(1 + 0.9 * min(4, 2), 2.8)
+    return {"gradient": grad.item(), "action": updated.item(),
+            "predicted_value": score(updated).item(), "smoothed_action": 1}
+
+
+def sac_check():
+    """Two-action entropy bonus and an affine-tanh density, not SAC training."""
+    from torch.nn.functional import softplus
+    from torch.distributions import Normal
+
+    optimum = {}
+    for alpha in (1.0, 2.0):
+        q = torch.tensor([1., 3.], dtype=torch.float64)
+        probs = torch.softmax(q / alpha, dim=0)
+        p = probs[1].detach().requires_grad_()
+        assert math.isclose(p.item(), 1 / (1 + math.exp(-2 / alpha)))
+        # The entropy-regularized score is strictly concave inside (0, 1).
+        value = 1 + 2*p - alpha * (p * p.log() + (1-p) * torch.log1p(-p))
+        grad, = torch.autograd.grad(value, p, create_graph=True)
+        curvature, = torch.autograd.grad(grad, p)
+        assert abs(grad.item()) < 1e-12 and curvature.item() < 0
+        torch.testing.assert_close(value, alpha * torch.logsumexp(q / alpha, 0))
+        optimum[int(alpha)] = p.item()
+
+    # Keep the raw draws: finite precision tanh may round to +/-1 in the
+    # tails, so inverting an already-rounded action would lose information.
+    u = torch.tensor([-50., -2., 0., 2., 50.], dtype=torch.float64, requires_grad=True)
+    log_j = 2 * (math.log(2) - u - softplus(-2 * u))
+    direct = torch.log1p(-u[1:-1].tanh().square())
+    torch.testing.assert_close(log_j[1:-1], direct)
+    base = Normal(torch.zeros_like(u), torch.ones_like(u))
+    log_unit = base.log_prob(u) - log_j
+    log_double = base.log_prob(u) - math.log(2) - log_j
+    assert torch.isfinite(log_double).all()
+    torch.testing.assert_close((log_double - log_unit).exp(), torch.full_like(u, 0.5))
+    grad, = torch.autograd.grad(log_double.sum(), u)
+    torch.testing.assert_close(grad, 2 * u.tanh() - u)
+    return {"right_probability": optimum, "density_ratio": 0.5,
+            "finite_raw_log_jacobian": bool(torch.isfinite(log_j).all())}
+
+
 if __name__ == "__main__":
+    torch.set_num_threads(1)
     print(json.dumps({"torch": torch.__version__,
+                      "selection": selection_check(),
+                      "dqn": dqn_check(),
                       "reinforce": policy_gradient_check(),
-                      "td3": td3_gradient_check()}, indent=2))
+                      "throttle": throttle_check(),
+                      "td3": td3_gradient_check(),
+                      "sac": sac_check()}, indent=2))

@@ -1,0 +1,31 @@
+{{- /* The first exercise in the same article (policy-baseline) loads the
+       shared controls, CSS and replay links for all three examples. */ -}}
+<section class="cart-physics" data-ppo-ratio aria-labelledby="ppo-ratio-title">
+  <strong id="ppo-ratio-title">都越界了，两条记录还起作用吗？</strong>
+  <p>旧策略左右各占一半。这批记录恰好左转一次、右转一次，优势分别为 −1 和 +1。裁剪区间是 0.8 到 1.2。</p>
+  <div hidden data-lab-fields data-physics-controls>
+    <label for="candidate-right">新策略的右转概率（%）</label>
+    <input type="range" id="candidate-right" name="right" min="1" max="99" step="1" value="70">
+    <div class="cart-lab__choices" role="group" aria-label="选择新策略的右转概率">
+      {{- range slice 30 40 50 60 70 }}
+        <button type="button" data-choice="{{ . }}">{{ . }}%</button>
+      {{- end }}
+    </div>
+  </div>
+  <p>新策略左转 <b data-left-rate>30%</b>，右转 <b data-right-rate>70%</b>。每个动作的概率都和原来的 50% 比。</p>
+  <table class="table-compact table-numeric" tabindex="0">
+    <caption>两条旧记录对策略目标的贡献</caption>
+    <thead>
+      <tr><th scope="col">计算步骤</th><th scope="col">左转</th><th scope="col">右转</th></tr>
+    </thead>
+    <tbody>
+      <tr><th scope="row">新旧概率比</th><td data-left-ratio>0.6</td><td data-right-ratio>1.4</td></tr>
+      <tr><th scope="row">乘以优势</th><td data-left-raw>−0.6</td><td data-right-raw>1.4</td></tr>
+      <tr><th scope="row">先裁剪再乘</th><td data-left-capped>−0.8</td><td data-right-capped>1.2</td></tr>
+      <tr><th scope="row">取较小值</th><td data-left-score>−0.8</td><td data-right-score>1.2</td></tr>
+    </tbody>
+  </table>
+  <p data-verdict role="status" aria-atomic="true">两条概率比都越界，裁剪改变了两项。平均目标是 0.2。小幅增减右转概率，目标都不变。</p>
+  <p>试试 30% 和 70%。两次越界比例都是 100%，注意看最后一行和第二行是否相同。</p>
+</section>
+{{ partial "blog/lab-share.html" (dict "inline" true) }}

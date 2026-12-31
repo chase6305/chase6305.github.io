@@ -1,0 +1,43 @@
+python3 delivery_value.py --check --lower 50 80
+1,111 policies/discounts agree with direct enumeration. MC and TD updates checked.
+lower=50% discount=90%
+  G(upper)=-1.9  G(lower)=6.2
+  Q(upper)=-1  Q(lower)=8
+  V(fork)=3.5  V(start)=2.15  V*(start)=6.2
+lower=80% discount=90%
+  G(upper)=-1.9  G(lower)=6.2
+  Q(upper)=-1  Q(lower)=8
+  V(fork)=6.2  V(start)=4.58  V*(start)=6.2
+
+python3 policy_baseline.py --check --right 50 80 90
+99 policies checked against exact expectations and finite differences.
+right=50%, expected score=2, equal baseline=2
+               left       right        mean    variance
+plain    -0.50000000  1.50000000  0.50000000  1.00000000
+centered  0.50000000  0.50000000  0.50000000  0.00000000
+equal     0.50000000  0.50000000  0.50000000  0.00000000
+right=80%, expected score=2.6, equal baseline=1.4
+               left       right        mean    variance
+plain    -0.80000000  0.60000000  0.32000000  0.31360000
+centered  1.28000000  0.08000000  0.32000000  0.23040000
+equal     0.32000000  0.32000000  0.32000000  0.00000000
+right=90%, expected score=2.8, equal baseline=1.2
+               left       right        mean    variance
+plain    -0.90000000  0.30000000  0.18000000  0.12960000
+centered  1.62000000  0.02000000  0.18000000  0.23040000
+equal     0.18000000  0.18000000  0.18000000  0.00000000
+
+python3 ppo_clip.py --check --right 30 40 50 60 70
+99 candidates checked including exact boundaries and one-sided slopes.
+right=30%  ratio=(1.4, 0.6)  outside=2/2  reduced=0/2  objective=-0.4  slopes=(2, 2)
+right=40%  ratio=(1.2, 0.8)  outside=0/2  reduced=0/2  objective=-0.2  slopes=(2, 2)
+right=50%  ratio=(1, 1)  outside=0/2  reduced=0/2  objective=0  slopes=(2, 2)
+right=60%  ratio=(0.8, 1.2)  outside=0/2  reduced=0/2  objective=0.2  slopes=(2, 0)
+right=70%  ratio=(0.6, 1.4)  outside=2/2  reduced=2/2  objective=0.2  slopes=(0, 0)
+
+python3 route_change.py --check --shift 5 33 34 50
+441 policy pairs and all 76 shifts agree with path reweighting.
+shift=5pp lower=30% scan=70% predicted=+0.2000 actual=+0.1700 return=0.7500->0.9200
+shift=33pp lower=58% scan=42% predicted=+1.3200 actual=+0.0132 return=0.7500->0.7632
+shift=34pp lower=59% scan=41% predicted=+1.3600 actual=-0.0272 return=0.7500->0.7228
+shift=50pp lower=75% scan=25% predicted=+2.0000 actual=-1.0000 return=0.7500->-0.2500

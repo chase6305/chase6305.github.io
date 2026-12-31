@@ -238,7 +238,7 @@ python3 -B vla_gradient_rank.py > vla-gradient-rank.json
 
 ### 2.3 为什么图中 Muon 变差，主结果却变好
 
-图 2 中，只把动作模块从 AdamW 换成 Muon，成功率从 93.6% 降为 82.2%；SVD 低秩版本 LRMuon 达到 97.0%，但总耗时从约 1.36 小时增加到 20.81 小时。
+[图 2](#fig-pion-module-rank) 中，只把动作模块从 AdamW 换成 Muon，成功率从 93.6% 降为 82.2%；SVD 低秩版本 LRMuon 达到 97.0%，但总耗时从约 1.36 小时增加到 20.81 小时。
 
 后文主结果里的“Muon”则同时改变了视觉、语言、动作模块的二维矩阵更新方式，预算也不同。因此，“动作模块单独换 Muon 变差”和“全模型的 Muon 配置优于全 AdamW”并不矛盾。前者定位模块问题，后者比较整个配置。
 
@@ -1168,7 +1168,7 @@ $$
   <figcaption><span class="article-figure__number">图 6</span><span class="article-figure__text">完整单位矩阵的五步响应。Pion 曲线用 100 位 Decimal，Muon 用 Float64；两条水平线标出 BF16 与 Float64 格式最小正数，仅作表示范围参考。</span></figcaption>
 </figure>
 
-图 6 展示构造输入的更新幅度，不是模型梯度测量或训练成绩。格式最小正数不能预测某个设备、矩阵乘法内核或中间步骤的实际下溢位置。同一个构造还可以比较高精度数学参考与实际低精度计算。下表使用**零提升、五抑制**；右列是固定官方辅助函数在 CPU 上、ε 为零时的观察值；PyTorch 2.8.0+cu128 与独立的 2.8.0+cpu 环境在这 48 组平坦谱观察中给出相同系数：
+[图 6](#fig-pion-flat-rms) 展示构造输入的更新幅度，不是模型梯度测量或训练成绩。格式最小正数不能预测某个设备、矩阵乘法内核或中间步骤的实际下溢位置。同一个构造还可以比较高精度数学参考与实际低精度计算。下表使用**零提升、五抑制**；右列是固定官方辅助函数在 CPU 上、ε 为零时的观察值；PyTorch 2.8.0+cu128 与独立的 2.8.0+cpu 环境在这 48 组平坦谱观察中给出相同系数：
 
 | 维数 $r$ | 高精度参考系数 | 官方 CPU BF16 系数 |
 | ---: | ---: | ---: |
@@ -1374,7 +1374,7 @@ Pion 提供的是一种**不显式求 SVD 的软谱选择机制**。归一化范
 - [论文 v1，正文、附录与实验配置][paper]；[项目介绍与交互谱响应][project]；[官方代码固定版本][code]。
 - 图 2、4、5 裁取自 Fan 等上述论文的对应面板，保留原数值与曲线；原文按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 公开。
 - 本站：[Transformer 与注意力](../transformer-attention/)、[PPO、DPO 与 GRPO](../ppo-dpo-grpo/)、[RLHF、RLVR 与 RLCD](../rlhf-rlvr-rlcd/)、[VLA 演进](../vla-evolution/)。
-- [谱计算小实验](pion-spectral-lab.zip)与[完整数值记录](assets/spectral-reference.json)。图 3 可用包内 `make_figures.py` 重画，需要 NumPy 与 Matplotlib。
+- [谱计算小实验](pion-spectral-lab.zip)与[完整数值记录](assets/spectral-reference.json)。[图 3](#fig-pion-spectral-maps) 可用包内 `make_figures.py` 重画，需要 NumPy 与 Matplotlib。
 
 ## 把两个头拼在一起归一化，会改变谁的幅度？ {#worked-case}
 

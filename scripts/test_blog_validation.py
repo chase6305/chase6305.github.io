@@ -7,13 +7,27 @@ import unittest
 
 from validate_blog import (Page, article_file_errors, check_html_pages, exercise_errors,
                            experiment_errors, recommendation_errors, shared_search_errors,
-                           topic_stage_ids)
+                           topic_stage_ids, unpack_filter_data)
 
 
 class HTMLValidationTests(unittest.TestCase):
+    def test_article_tag_catalog(self):
+        tags = [dict(name="C++", url="/project/tags/c++/"), dict(name="机器人", url="/project/tags/机器人/")]
+        data = dict(tags=tags, articles=[dict(tags=[1, 0]), dict(tags=[0]), dict(tags=[])])
+        rows = unpack_filter_data(data)
+        self.assertEqual([row["tags"] for row in rows], [tags[::-1], tags[:1], []])
+        self.assertEqual(data["articles"][0]["tags"], [1, 0])
+        for ids in (None, "0", [False], [-1], [2], ["0"], [1.5]):
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                unpack_filter_data(dict(tags=tags, articles=[dict(tags=ids)]))
+        for bad in (None, tags * 2, [dict(name="C", url="//other/")], [None], [{}]):
+            with self.subTest(tags=bad), self.assertRaises(ValueError):
+                unpack_filter_data(dict(tags=bad, articles=[]))
+
     def test_both_menus_can_find_the_same_experiments_and_paths(self):
         pages = {route: {"title": route, "data": {"": "目录"}}
-                 for route in ("/posts/", "/learning-paths/", "/experiments/")}
+                 for route in ("/posts/", "/learning-paths/", "/experiments/", "/experiments/two-second-cart/",
+                               "/experiments/two-second-cart/practice/")}
         other = {**pages, "/zh-cn/projects/": {"title": "项目"}}
         shared = {"en": pages, "zh-cn": other}
         self.assertEqual(shared_search_errors(shared), [])
@@ -78,6 +92,20 @@ class HTMLValidationTests(unittest.TestCase):
         self.write("404.html", '<img src="/icon.svg"><img src="/icon.svg" alt="">')
         self.write("icon.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>')
         self.assertEqual(self.check()["errors"], ["Missing image alt: 404.html -> /icon.svg"])
+
+    def test_numbered_links_follow_the_caption_not_the_fragment_name(self):
+        prefix = ('<a href="#figure-1">图 <strong>2</strong></a>'
+                  '<a href="#%E7%89%B9%E5%86%99">图&nbsp;3</a>'
+                  '<a href="https://example.org/#figure-1">图 1</a>'
+                  '<a href="#chapter">图 7</a><h2 id="chapter">Other</h2>')
+        figures = ('<figure id="figure-1"><figcaption>'
+                   '<span class="article-figure__number">图 2</span></figcaption></figure>'
+                   '<figure id="特写"><span class="article-figure__number">图<span>3</span></span></figure>')
+        self.write("index.html", prefix + figures)
+        self.assertEqual(self.check()["errors"], [])
+        self.write("index.html", prefix + figures + '<a href="#figure-1">图 1</a>')
+        self.assertEqual(self.check()["errors"], [
+            "Figure number mismatch: index.html: 图1 -> #figure-1 (图2)"])
 
     def test_case_title_collects_only_the_visible_heading_text(self):
         page = Page('<h2>Other</h2><h2 id="worked-case">A &amp; B <code>c&#43;&#43;</code>？'

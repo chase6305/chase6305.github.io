@@ -1,5 +1,3 @@
-.content details[id] { scroll-margin-top: calc(var(--hextra-navbar-height) + 1.5rem); }
-
 @media print {
   /* Reserve room for the full caption as the reader enlarges the text. */
   #fig-pion-spectral-maps img {

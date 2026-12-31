@@ -1,18 +1,18 @@
 {{- /* The earlier cart-lab shortcode loads the common styles and script. */ -}}
 {{- $frame := eq (.Get 0) "frame" -}}
 <section class="cart-compare" data-compare="{{ .Get 0 }}" aria-labelledby="compare-title">
-  <strong id="compare-title">{{ if $frame }}同一张照片，推力的影响一样吗？{{ else }}同一次试飞，往哪边调？{{ end }}</strong>
+  <strong id="compare-title">{{ if $frame }}同一张照片，推力的影响一样吗？{{ else }}投出同一球，准星往哪边调？{{ end }}</strong>
   {{- if $frame }}
     <p>只算 0.1 秒。车重 1 千克，初速为每秒 1 米，向后的阻力恒为 1 牛顿。</p>
-    <div hidden data-compare-controls>
+    <div hidden data-compare-controls data-lab-fields>
       <label for="compare-input">把这段时间分成几步？</label>
-      <input type="range" id="compare-input" min="1" max="100" step="1" value="1">
+      <input type="range" id="compare-input" name="steps" min="1" max="100" step="1" value="1">
       <div class="cart-lab__choices">
         {{- range slice 1 2 5 10 100 }}
           <button type="button" data-choice="{{ . }}">{{ . }} 步</button>
         {{- end }}
       </div>
-      <label class="cart-compare__balance"><input type="checkbox" data-balance> 推力改为 1 牛顿，抵消阻力</label>
+      <label class="cart-compare__balance"><input type="checkbox" name="balanced" data-balance> 推力改为 1 牛顿，抵消阻力</label>
     </div>
     <div role="status" aria-atomic="true">
       <p>向前推 <b data-thrust>3</b> 牛顿，分 <b data-count>1</b> 步算。末速度为每秒 <b data-end-speed>1.2</b> 米。</p>
@@ -24,24 +24,49 @@
       </dl>
       <p data-comment>用旧速度只算一步，推力尚未影响位置。</p>
     </div>
+    <p>换一辆从静止出发、没有阻力的小车。现在每秒才读一次距离。
+      <a data-force-link href="/posts/robotics/dynamics/analytic-policy-gradient/?lab=force-loop&amp;steps=5#try-force-loop">把这一秒分成 <span data-substeps>5</span> 步，看看控制器会怎样选力</a>。</p>
   {{- else }}
-    <p>目标在 +1。旧策略的均值为 0，标准差为 1，平均得分为 −1。只看第一次更新前的方向。</p>
-    <div hidden data-compare-controls>
+    <p>准星在 0，目标在 +1。标准差为 1，平均得 −1 分。先看第一次更新。</p>
+    <div class="shot-controls" hidden data-compare-controls data-lab-fields>
       <label for="compare-input">这次落点</label>
-      <input type="range" id="compare-input" min="-2" max="3" step="0.1" value="2">
-      <div class="cart-lab__choices">
-        {{- range $i, $label := slice "−1" "0" "+1" "+2" "+3" }}
-          <button type="button" data-choice="{{ sub $i 1 }}">{{ $label }}</button>
+      <input type="range" id="compare-input" name="action" min="-2" max="3" step="0.1" value="2">
+      <div class="cart-lab__choices shot-choices">
+        {{- range slice "−1" "−0.2" "0" "+1" "+2" "+2.4" "+2.5" "+3" }}
+          <button type="button" data-choice="{{ replace (strings.TrimPrefix "+" .) "−" "-" }}">{{ . }}</button>
         {{- end }}
       </div>
     </div>
+    <div class="shot-meter">
+      <p>三角标出落点。框内得分高于平均分。</p>
+      <div class="shot-scale" aria-hidden="true">
+        <div class="shot-track"></div>
+        <i></i><span>−2</span><span>0</span><span>1</span><span>3</span>
+      </div>
+    </div>
     <div role="status" aria-atomic="true">
-      <p>落点 <b data-action>+2</b>，得分 <b data-score>−0.5</b>，优势 <b data-advantage>+0.5</b>。</p>
+      <p class="shot-stats"><span>落点 <b data-action>+2</b>，</span><span>得分 <b data-score>−0.5</b>，</span><span>优势 <b data-advantage>+0.5</b>。</span></p>
       <dl>
         <div><dt>APG</dt><dd><b data-path>−1，向左</b>。<span data-path-note>左移会更接近目标。</span></dd></div>
         <div><dt>PPO</dt><dd><b data-ratio>+1，向右</b>。<span data-ratio-note>高于平均分，让这里附近的动作更常出现。</span></dd></div>
       </dl>
       <p>再加入落点 −1 的记录，两条取平均，APG 给出 <b data-path-average>+0.5</b>，PPO 给出 <b data-ratio-average>+1</b>。</p>
     </div>
+    <details class="shot-work">
+    <summary>这一球的两个数怎么算？</summary>
+    <p>准星在 0，目标在 +1。落点服从标准差为 1 的正态分布。</p>
+    <div role="status" aria-atomic="true">
+    <p>离目标的距离平方后除以二，再取负号就是得分。<span data-shot-score>−½ × 1² = −0.5</span></p>
+    <p>优势等于得分减去平均分。<span data-shot-advantage>−0.5 − (−1) = +0.5</span></p>
+    <p><b>APG</b> 让落点跟着准星移动。得分斜率等于目标减去落点。<span data-shot-path>1 − 2 = −1</span></p>
+    <p><b>PPO</b> 固定这次落点和优势。用优势乘以落点与旧准星的差。<span data-shot-ratio>0.5 × (2 − 0) = +1</span></p>
+    </div>
+    <p>起初概率密度比为 1。准星右移 0.01 后，所选范围内的密度比仍在 0.8 到 1.2 之间。裁剪未生效，PPO 策略项等于密度比乘以优势。</p>
+    <div aria-live="polite" aria-atomic="true">
+    <p>APG 保持投球偏差不变，球落在 <b data-shot-next>+2.01</b>，得分变化 <b data-shot-gain>−0.01005</b>。</p>
+    <p>PPO 保留旧记录。密度比约为 <b data-shot-weight>1.02015</b>，策略项变化约 <b data-shot-change>+0.010075</b>。</p>
+    </div>
+    </details>
   {{- end }}
 </section>
+{{ partial "blog/lab-share.html" (dict "inline" true) }}

@@ -1,7 +1,7 @@
 ---
 title: "VLA 与世界模型的数据来源：VR、主从采集、UMI、人类视频与仿真"
 date: 2026-09-14
-lastmod: 2026-12-15
+lastmod: 2026-12-30
 draft: false
 tags: ["VLA", "World Model", "Teleoperation", "UMI", "Egocentric", "Simulation", "Paper Notes"]
 categories: ["人工智能"]
@@ -37,15 +37,13 @@ related_posts:
   </figcaption>
 </figure>
 
-**按目标跳读：**
+**你手里已经有什么数据？**
 
-| 当前问题 | 建议入口 |
-| --- | --- |
-| 比较采集方案 | [分类与监督](#taxonomy) → [VR／PICO](#vr-pico)、[主从](#leader-follower)、[UMI](#umi) |
-| 利用人类视频 | [第一视角](#egocentric) → [Human Video](#human-video) → [训练接口对照](#human-supervision-interfaces) |
-| 扩展仿真与世界模型 | [仿真数据](#simulation) → [研究衔接](#research-connections) → [世界模型](#world-models) |
-| 整理数据并开始实验 | [数据契约](#data-contract) → [格式边界](#dataset-format-boundaries) → [交付与验收](#collection-delivery)、[实施路线](#recipes) |
-| 运行例子或追查来源 | [随文实验](#data-lab)、[UMI 位姿探针](#umi-action-frame)、[研究与资源索引](#research-progress) |
+- 还没选设备，可以先[分清采集接口、拍摄视角和训练监督](#taxonomy)，再比较 [VR／PICO](#vr-pico)、[主从遥操作](#leader-follower)和 [UMI](#umi)。
+- 手里只有视频，先看[第一视角](#egocentric)和[人类视频](#human-video)的区别，再查[哪些信息能直接用来训练](#human-supervision-interfaces)。
+- 已经能跑仿真，可以从[仿真数据](#simulation)读到[采集与预测的衔接](#research-connections)，再看[世界模型需要哪些信号](#world-models)。
+
+准备试采时，先[约定数据字段](#data-contract)，再确认[格式转换](#dataset-format-boundaries)和[交付验收](#collection-delivery)的方法。文末有[采集方案对比](#recipes)、[随文实验](#data-lab)、[UMI 位姿探针](#umi-action-frame)和[研究与资源索引](#research-progress)。
 
 英文流程标签由相邻正文和中文图注解释；需要查看密集流程或坐标细节时，可打开每张图下方的“查看原图”。
 
@@ -955,7 +953,7 @@ $$
 | [RoboCasa365](https://arxiv.org/abs/2603.04356)<br>（2026-03 论文） | 家庭仿真任务与示范扩展 | 官方环境、代码与数据入口；人工数据也在仿真中 |
 | [BEHAVIOR Challenge](https://behavior.stanford.edu/challenge/dataset.html)<br>（2026 版本） | 100 任务、20,000 条仿真轨迹 | 数据与格式说明；不能混用 2025 数字 |
 | [SimFoundry](https://research.nvidia.com/labs/gear/simfoundry/)<br>（2026） | 视频到可交互模拟环境 | 论文与代码入口；需独立检查 sim-to-real |
-| [Atlas](https://www.worldlabs.ai/blog/atlas)<br>（2026-09-01） | 空间与时空世界建模 | 企业技术发布、早期访问；非完整训练语料公开 |
+| [Atlas](https://www.worldlabs.ai/blog/atlas)<br>（<time>2026-09-01</time>） | 空间与时空世界建模 | 企业技术发布、早期访问；非完整训练语料公开 |
 {.table-readable}
 
 **配套资源：**

@@ -66,11 +66,11 @@ def bounce(height, end):
     return position, via_speed, via_time
 
 
-def replay_bounce(height, end):
+def replay_bounce(height, end, *, delay=None):
     """Independent event search and constant-acceleration replay for checks."""
     # Locate the first ground crossing numerically, without the root formula.
     lo, hi = 0., end
-    if not height > 0 or not end > 0 or height >= 5*end**2:
+    if not (isfinite(height) and isfinite(end) and height > 0 and end > 0 and height < 5*end**2):
         raise ValueError("first impact must precede the observation")
     for _ in range(60):
         t = (lo+hi)/2
@@ -79,10 +79,21 @@ def replay_bounce(height, end):
         else:
             hi = t
     up = 0.8*10*hi
-    down = up - 10*(end-hi)
-    if down <= -up:
-        raise ValueError("second impact too early")
-    return (up+down)*(end-hi)/2
+    flight = end-hi if delay is None else delay
+    if not 0 < flight < 2*up/10:
+        raise ValueError("observe strictly between the first two impacts")
+    down = up - 10*flight
+    return (up+down)*flight/2
+
+
+def camera_pair(end):
+    """Two changes in mm for a 1 mm lift. Use each camera's own clock."""
+    if not 0.55 <= end <= 1.25:
+        raise ValueError("choose the original shutter time between 0.55 and 1.25 seconds")
+    first = replay_bounce(1.25, end)
+    release = replay_bounce(1.251, end)
+    ground = replay_bounce(1.251, end, delay=end-0.5)
+    return 1000*(release-first), 1000*(ground-first)
 
 
 def hit_probability(x, radius):
@@ -220,6 +231,24 @@ def check():
     for end, expected in [(0.7, (0.6, 0.32, -0.4)), (0.8, (0.75, 0.48, -0.2))]:
         for value, reference in zip(bounce(1.25, end), expected):
             close(value, reference)
+    close(camera_pair(0.7)[0], -0.0805037985)
+    close(camera_pair(1.1)[0], 1.3592083166)
+    for tick in range(550, 1251):
+        end = tick/1000
+        base, speed, timing = bounce(1.25, end)
+        release, ground = camera_pair(end)
+        wait = end - 0.5
+        changed = sqrt(1.251/5)
+        close(release, 1000*(bounce(1.251, end)[0]-base))
+        close(ground, 1000*(bounce(1.251, changed+wait)[0]-base))
+        close(speed, central(lambda h: replay_bounce(h, end, delay=wait), 1.25))
+        close(speed+timing, central(lambda h: replay_bounce(h, end), 1.25))
+    for invalid in (0.5, 1.3, float("inf"), float("nan")):
+        try:
+            camera_pair(invalid)
+        except ValueError:
+            continue
+        raise AssertionError(invalid)
     for height in (0.2, 1.25, 5.0):
         for ratio in (1.1, 1.4, 1.6, 1.8, 2.4):
             end = ratio*sqrt(height/5)
@@ -260,6 +289,8 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--sweep", action="store_true", help="compare finite-difference steps")
     parser.add_argument("--bounce", action="store_true", help="separate impact speed and timing")
+    parser.add_argument("--shutter", type=float, nargs="+",
+                        help="compare two camera triggers, original times in [0.55, 1.25] s")
     parser.add_argument("--impact", action="store_true", help="compare wall threshold presets")
     args = parser.parse_args()
     if args.check:
@@ -300,3 +331,10 @@ if __name__ == "__main__":
             left, right, percent, edge, before, after = impact_probe(x, s)
             print(f"{x:4} {s:9} {left:7} {right:8} {percent:7.2f} "
                   f"{edge:10.2f} {before:10.2f} {after:11.2f}")
+    if args.shutter:
+        print("time_s    first_cm    release_mm   ground_mm   estimate_mm (release)")
+        for end in args.shutter:
+            release, ground = camera_pair(end)
+            first, speed, timing = bounce(1.25, end)
+            print(f"{end:7.4f}  {100*first:10.5f}  {release:+11.6f} "
+                  f" {ground:+10.6f}  {speed+timing:+10.6f}")

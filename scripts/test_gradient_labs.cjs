@@ -60,6 +60,8 @@ for (const [kind, args, expected] of data) {
   } else if (kind === 'impact') {
     assert.equal(note.includes('不可导'), expected[4]!==expected[5]);
   } else if (kind === 'clipping') {
+    const outside = expected.slice(0,2).filter(v=>v<1-args.width || v>1+args.width).length;
+    assert(note.startsWith('概率比越界比例为 ' + (outside*50) + '%。'));
     const flat = expected.slice(2,4).filter(v=>v===0).length;
     assert.equal(note.includes('两项都进入'), flat===2);
     assert.equal(note.includes('只有动作'), flat===1);

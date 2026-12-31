@@ -1,7 +1,7 @@
 ---
 title: "PPO、DPO 与 GRPO 详解：从策略梯度原子模块到可运行 Python 实验"
 date: 2026-09-08
-lastmod: 2026-12-27
+lastmod: 2026-12-30
 draft: false
 tags: ["Reinforcement Learning", "PPO", "DPO", "GRPO", "RLHF", "PyTorch"]
 categories: ["人工智能"]
@@ -24,11 +24,17 @@ related_posts:
 
 <!-- reading-guide -->
 
-**PPO 用交互得到的优势更新策略；DPO 用偏好对直接更新策略；GRPO 用同题多次采样的相对奖励构造优势。** 三者共享概率模型与梯度下降，但数据从哪里来、比较谁、如何控制更新幅度并不相同。
+把答题模型想成一套选择规则，也就是“策略”。每写一步，它都会给下一个词元（token）的不同选项分配概率。训练会改变这些概率。**要让某个回答更容易出现，先得知道拿它和谁比。**
 
-本文把“原子算法”理解为能单独解释、计算和测试的基础模块：log-probability、REINFORCE、baseline、TD/GAE、重要性采样、KL、clipping、Bradley–Terry 偏好模型。
+- **PPO 看这一次比预期好多少。** 假设这是一步任务，答对得 1 分，模型的价值估计是 0.6 分。这次答对就比预期多得 0.4 分。再比较当前策略和采样时的策略答出它的概率，判断是否还要继续鼓励它。
+- **DPO 看同一道题的两个回答谁更受偏爱。** 人选了甲、放弃了乙，记录里可以没有分数。训练比较当前模型和参考模型各自有多偏向甲。
+- **GRPO 看同一组里谁答得更好。** 同题答八次，三次各得 1 分，其余得零分。组均分是 3/8。答对的高于均分，答错的低于均分。接下来还会用组内分数的标准差调整尺度。
 
-先拆解，再组装训练循环。PPO 以原始 **PPO-Clip** 为主，DPO 以原始 sigmoid 目标为主，GRPO 以 DeepSeekMath 的 outcome-supervision 版本为主；后来的变体单独讨论。
+所以开头两种记录能提供的信息不同。单有一对偏好标签，读不出一次回答比预期多得几分。一组回答即使有分数，要做文中的在线更新，还得知道它们由哪个策略采样、采样时的概率是多少。
+
+下文把一次更新拆成可以逐项计算和测试的步骤。先算一个回答的对数概率，再看奖励、优势和概率比怎样影响梯度。
+
+本文的 PPO 以原始 **PPO-Clip** 为主，DPO 以原始 sigmoid 目标为主，GRPO 以 DeepSeekMath 的 outcome-supervision 版本为主；后来的变体单独讨论。
 
 附带的实验在 CPU 上真实执行采样、反向传播和优化器更新。为让读者能逐项核对，它使用**四个上下文、三个动作的一步任务**，不下载语言模型，也不依赖 Gym。另附一个**两步决策树 PPO 实验**，实际调用 GAE 传递延迟奖励，以及一个**变长 token 目标实验**，核对回答概率、EOS/PAD 和归约。三层实验分别检查更新机制、时间边界和序列边界。
 
@@ -60,6 +66,7 @@ related_posts:
 | [requirements.txt](requirements.txt) | 核心依赖：PyTorch 2.8.0 |
 | [plot_results.py](plot_results.py) | 从 CSV 绘图，单独依赖 Matplotlib |
 | [参考结果](assets/reference-results.json) | 本文运行环境、配置及三种方法的首末指标 |
+{.table-compact}
 
 以下命令在上述文件所在目录执行。本次验证使用 Python 3.10、PyTorch 2.8.0，计算设备显式为 CPU；Python 3.10/3.11 可作为环境起点。
 
@@ -101,13 +108,13 @@ python -B rl_lab.py --algorithm grpo --seed 19 --group-size 4 --output results-s
 
 | 符号 | 含义 | 何时变化 |
 | --- | --- | --- |
-| $\pi_\theta$ | 当前待训练策略 | 每次 optimizer step |
-| $\pi_{\mathrm{old}}$ | 产生当前 rollout 的行为策略 | 下轮采样时更新快照 |
-| $\pi_{\mathrm{ref}}$ | 参考策略，约束偏离的起点 | 本文实验始终固定 |
+| $\pi_\theta$ | 当前待训练策略 | 每次优化器更新时 |
+| $\pi_{\mathrm{old}}$ | 采集这批数据的策略 | 下轮采样时更新快照 |
+| $\pi_{\mathrm{ref}}$ | 衡量偏离的参考策略 | 本文实验始终固定 |
 | $r$ / $R$ | 单步奖励 / 回答级评分 | 由环境、规则或奖励模型给出 |
-| $V_\phi(s)$ | 状态的预期回报，critic | PPO 中回归更新 |
+| $V_\phi(s)$ | 状态价值估计 | PPO 中回归更新 |
 | $\hat A$ | 相对 baseline 的优势估计 | 由当前批次计算后固定 |
-{.table-readable}
+{.table-compact}
 
 **old 与 ref 解决的是两个问题。** old 回答“这些样本由谁产生”，ref 回答“希望保留哪个策略的行为”。把二者都每个梯度步刷新，会同时破坏概率比和参考约束。
 
@@ -121,12 +128,16 @@ $$
 s_t=(x,y_{<t}),\qquad a_t=y_t.
 $$
 
-一段回答的对数概率是条件 log-probability 的**和**：
+把第 $t$ 个 token 在已有前缀下的对数概率记为 $\ell_t$。整段回答的对数概率是它们的**和**。
 
 $$
-\log\pi_\theta(y\mid x)
-=\sum_{t=1}^{T}\log\pi_\theta(y_t\mid x,y_{<t}).
+\begin{aligned}
+\ell_t&=\log\pi_\theta(y_t\mid x,y_{<t}),\\
+\log\pi_\theta(y\mid x)&=\sum_{t=1}^{T}\ell_t.
+\end{aligned}
 $$
+
+比如回答分两步生成，第一步选中目标词元的概率是 0.5，第二步在这个前缀下选中下一个目标词元的概率是 0.2。两步都选中的概率是 0.1。取对数后，乘法就变成加法。
 
 下面的一步实验把整个候选回答压缩为一个离散动作，所以序列级与 token 级目标在该实验里没有长度差异。真实文本中的长度归一化、EOS 和 padding 问题将在第 7 节单独展开。
 
@@ -134,11 +145,11 @@ $$
 
 | 阶段 | 训练样本 | 典型目标 |
 | --- | --- | --- |
-| SFT | prompt 与示范答案 | 增大示范答案的条件概率 |
-| Reward modeling | 同题 chosen/rejected | 学习相对质量评分 |
+| SFT | 问题与示范答案 | 增大示范答案的条件概率 |
+| 奖励建模 | 同题偏好对 | 学习相对质量评分 |
 | PPO / GRPO | 当前策略采样与评分 | 提高有利行为的概率 |
 | DPO | 已有同题偏好对 | 相对参考策略扩大偏好间隔 |
-{.table-readable}
+{.table-compact}
 
 DPO 可以省掉“先训练一个显式奖励模型、再做在线 RL”的路径；它仍需要偏好数据，数据收集本身可能涉及模型采样与人工判断。PPO 和 GRPO 也不专属于 RLHF：奖励来源不同，可以是人类偏好、可验证答案或真实环境回报。
 
@@ -244,10 +255,10 @@ print(advantages.tolist())  # [1.0, 1.0, 1.0]
 在同一个状态与动作上：
 
 $$
-\rho_t(\theta)=
-\frac{\pi_\theta(a_t\mid s_t)}
-{\pi_{\mathrm{old}}(a_t\mid s_t)}
-=\exp(\log\pi_\theta-\log\pi_{\mathrm{old}}).
+\begin{aligned}
+\rho_t(\theta)&=\frac{\pi_\theta(a_t\mid s_t)}{\pi_{\mathrm{old}}(a_t\mid s_t)}\\
+&=\exp(\log\pi_\theta-\log\pi_{\mathrm{old}}).
+\end{aligned}
 $$
 
 同批数据的多轮优化中，分母必须固定。否则每次用当前策略同时算分子分母，会让比率恒等于 1，失去对相对变化的度量。
@@ -258,25 +269,31 @@ $$
 
 | 操作 | 作用对象 | 示例 |
 | --- | --- | --- |
-| PPO ratio clipping | surrogate 中的概率比 | 限制继续朝有利方向变化的激励 |
-| Gradient clipping | 参数梯度范数 | `clip_grad_norm_(parameters, 1.0)` |
-| Reward clipping | 奖励数值 | 改变奖励尺度，可能改变目标 |
-{.table-readable}
+| PPO 比率裁剪 | 替代目标中的概率比 | 限制继续朝有利方向变化的激励 |
+| 梯度裁剪 | 参数梯度范数 | 把过大的梯度范数压到 1 |
+| 奖励裁剪 | 奖励数值 | 改变奖励尺度，可能改变目标 |
+{.table-compact}
 
-PPO-Clip 并不会执行“更新完后把每个概率比强制拉回区间”。共享参数、其他样本梯度、价值损失与优化器动量，都可能使比率越界；因此仍需监测 KL 和 clip fraction。
+在 PyTorch 中，`clip_grad_norm_(parameters, 1.0)` 做的是第二行的梯度裁剪。
+
+在[左右转实验](/posts/rl/#try-ppo-ratio)里，先选 30%，再选 70%。两次都能看到两条记录的概率比越界。对比“乘以优势”和“取较小值”两行，就知道哪次裁剪实际改变了计算结果。想换成连续动作，可以接着看[一次投球，APG 和 PPO 各自建议往哪边调](/posts/robotics/dynamics/analytic-policy-gradient/#fixed-noise)。
+
+PPO-Clip 限制的是目标函数里继续改变概率的激励。参数由多个样本共享，价值损失和优化器动量也可能影响更新。即使做了裁剪，更新后的概率比仍可能越界，所以还要监测 KL 和越界比例 `clip_fraction`。
 
 ### 3.6 KL：方向、采样分布与梯度分别核对
 
-离散动作空间中的正向 KL 为：
+对每个离散动作，先算当前策略和参考策略的对数概率之差 $d(a)$，再按**当前策略的概率**加权平均。这就得到以下方向的 KL 散度。
 
 $$
-D_{\mathrm{KL}}(\pi_\theta\Vert\pi_{\mathrm{ref}})
-=\sum_a\pi_\theta(a)\left(\log\pi_\theta(a)-\log\pi_{\mathrm{ref}}(a)\right).
+\begin{gathered}
+d(a)=\log\pi_\theta(a)-\log\pi_{\mathrm{ref}}(a),\\
+D_{\mathrm{KL}}(\pi_\theta\Vert\pi_{\mathrm{ref}})=\sum_a\pi_\theta(a)d(a).
+\end{gathered}
 $$
 
 本文只有三个动作，`categorical_kl` 可以直接求和并通过当前概率反向传播。语言模型词表较大时，经常使用采样估计，但必须写清方向与采样分布。
 
-令 $\ell=\log\pi_{\mathrm{ref}}(a)-\log\pi_\theta(a)$，GRPO 论文使用的单样本表达式是：
+接下来把相减的顺序倒过来，令 $\ell=-d(a)$。GRPO 论文使用的单样本表达式是
 
 $$
 k_3=\exp(\ell)-\ell-1\geq0.
@@ -289,26 +306,49 @@ $$
 把上下文固定，动作概率记为 $p_\theta(a)$，参考概率记为 $q(a)$。对于依赖参数的单样本函数 $f_\theta$：
 
 $$
-\nabla_\theta\mathbb E_{a\sim p_\theta}[f_\theta(a)]
-=\mathbb E_{a\sim p_\theta}\!\left[
-\nabla_\theta f_\theta(a)+f_\theta(a)\nabla_\theta\log p_\theta(a)
-\right].
+\begin{gathered}
+\nabla_\theta\mathbb E_{a\sim p_\theta}[f_\theta(a)]\\
+=\mathbb E_{a\sim p_\theta}[\nabla_\theta f_\theta(a)]\\
+\mathord{}+\mathbb E_{a\sim p_\theta}[f_\theta(a)\nabla_\theta\log p_\theta(a)].
+\end{gathered}
 $$
 
 第二项来自采样分布自身的变化。普通离散采样不会把这个项自动传回参数；对固定动作直接反传 $k_3$，只计算了第一项。
 
 为了排除抽样噪声，取只有三个动作的分类分布，完整求和：
 
-$$p=[0.79,0.11,0.10],\qquad q=[0.50,0.10,0.40].$$
+$$
+\begin{aligned}
+p&=[0.79,0.11,0.10]\\
+q&=[0.50,0.10,0.40].
+\end{aligned}
+$$
 
-令 $z$ 是 softmax 前的 logits。以下两种表达式在该参数点都给出约 **0.233220 nats**，但求导不同：
+令 $z$ 是 Softmax 前的三个分数（logits）。下面两种算法在这个参数点都得到约 **0.233220 nats**。现在稍微调高第二个分数，结果还会一起变大或一起变小吗？
 
-| 计算图 | 对三个 logits 的梯度 |
-| --- | --- |
-| $\sum_a p_\theta(a)\log[p_\theta(a)/q(a)]$ | $[0.177122,-0.015170,-0.161951]$ |
-| $\sum_a\operatorname{stopgrad}(p_\theta(a))\,k_3(a)$ | $[0.29,0.01,-0.30]$ |
+**完整求导。** 动作概率出现在两处。调高一个分数，外面的权重和对数里面的概率都会变。
 
-第二个分量甚至符号相反；这里比较的是损失的导数，梯度下降的参数更新方向还要取负号。对这个枚举算例，后一种梯度恰好等于 $p-q$，即 $D_{KL}(q\Vert p_\theta)$ 对 logits 的梯度，但它的前向数值并不是反向 KL。**不能从打印出来的标量值，推断实际优化的是哪一条计算图。**
+$$
+L_1=\sum_a p_\theta(a)\log\frac{p_\theta(a)}{q(a)}.
+$$
+
+**固定权重。** 前向计算时，把当前动作概率抄到权重 $w(a)$ 上。反向传播时，停止对这些权重求导，只通过 $k_3(a)$ 求导。
+
+$$
+\begin{aligned}
+w(a)&=\operatorname{stopgrad}(p_\theta(a)),\\
+L_2&=\sum_a w(a)\,k_3(a).
+\end{aligned}
+$$
+
+| 对谁求导 | 完整求导 | 固定权重 |
+| --- | ---: | ---: |
+| 第一个 logit | 0.177122 | 0.29 |
+| 第二个 logit | **−0.015170** | **0.01** |
+| 第三个 logit | −0.161951 | −0.30 |
+{.table-compact .table-numeric}
+
+重点看第二行。完整求导得到负数，固定权重得到正数。表中列的是损失的导数，用梯度下降更新参数时，方向还要取反。对这个枚举算例，后一种梯度恰好等于 $p-q$，即 $D_{KL}(q\Vert p_\theta)$ 对 logits 的梯度，但它的前向数值并不是反向 KL。**不能从打印出来的标量值，推断实际优化的是哪一条计算图。**
 
 <figure class="article-figure" id="fig-kl-gradients">
   {{< post-image src="assets/kl-gradients.png" alt="三个动作的枚举算例中，精确正向 KL 与固定采样权重的 k3 有相同数值，但对第二个 logit 的导数符号相反" >}}
@@ -318,8 +358,10 @@ $$p=[0.79,0.11,0.10],\qquad q=[0.50,0.10,0.40].$$
 若保留 $\sum_a p_\theta(a)k_3(a)$ 中权重的梯度，完整枚举会恢复精确正向 KL 梯度。样本来自固定 $p_{old}$ 时，在支持集覆盖所需动作的条件下，可写出值的恒等式：
 
 $$
-\mathbb E_{p_{old}}\!\left[\frac{p_\theta(a)}{p_{old}(a)}k_3(a)\right]
+\begin{gathered}
+\mathbb E_{p_{old}}\!\left[\frac{p_\theta(a)}{p_{old}(a)}k_3(a)\right]\\
 =D_{KL}(p_\theta\Vert q).
+\end{gathered}
 $$
 
 要沿这条恒等式得到完整梯度，重要性权重也必须参与求导。有限样本时仍存在方差，裁剪权重会进一步改变目标；这并不是建议给所有 PPO／GRPO 实现机械地添加一个比率。实际算法可能有意采用固定 rollout 的 surrogate，应分别写清目标、采样分布和停止梯度约定。
@@ -392,9 +434,11 @@ print(logp.grad.tolist())  # [0.0, 0.0, 1.5, -0.5]，浮点末位可能略有差
 本文一步任务的终止回报为：
 
 $$
-R_{\mathrm{shaped}}=
-R-\beta_{\mathrm{KL}}
-(\log\pi_{\mathrm{old}}(a\mid x)-\log\pi_{\mathrm{ref}}(a\mid x)).
+\begin{aligned}
+d_{\rm old}&=\log\pi_{\mathrm{old}}(a\mid x)\\
+&\quad-\log\pi_{\mathrm{ref}}(a\mid x),\\
+R_{\rm shaped}&=R-\beta_{\rm KL}d_{\rm old}.
+\end{aligned}
 $$
 
 随后 $\hat A=R_{\mathrm{shaped}}-V_{\mathrm{old}}(x)$。它是 LLM RLHF 中 KL reward shaping 的一个小型对应；不使用多步 GAE 是因为每个 episode 只有一步，而不是 PPO 无需处理时间。
@@ -424,8 +468,12 @@ $$
 取 $\gamma=1,\lambda=0.95$，初始 critic 全为零。对获得终点奖励 1 的回合，手算为：
 
 $$
-\delta_1=1,\qquad \delta_0=0,\qquad
-\hat A_1=1,\qquad \hat A_0=0+1\times0.95\times1=0.95.
+\begin{aligned}
+\delta_1&=1,\quad \delta_0=0,\\
+\hat A_1&=1,\\
+\hat A_0&=0+1\times0.95\times1\\
+&=0.95.
+\end{aligned}
 $$
 
 第一步虽然没有即时奖励，仍获得正优势。`returns = advantages + old_values` 得到供 critic 回归的 **GAE λ-return**；当 λ 小于 1 时，它不必等于整条轨迹的 Monte Carlo 回报。采样、旧价值、优势与 targets 均停止梯度，在同一批的更新期间保持固定。
@@ -447,8 +495,10 @@ KL 对 rollout 中出现的状态取平均，对两个动作精确求和。该�
 评估枚举全部四条路线，计算从起点出发的期望总回报：
 
 $$
-J=\pi(0\mid0)\pi(0\mid1)
-+0.2\,\pi(1\mid0)\pi(1\mid2).
+\begin{aligned}
+J&=\pi(0\mid0)\pi(0\mid1)\\
+&\quad+0.2\,\pi(1\mid0)\pi(1\mid2).
+\end{aligned}
 $$
 
 初始均匀策略的 $J=0.3$，理论最优值为 1。本地 seed=7、120 轮的结果为 **0.9996**，起点选择状态 1 的概率约 **0.9997**；原始 [CSV](assets/ppo-chain.csv) 和 [JSON](assets/ppo-chain.json) 包含配置、采样成本与首批轨迹。这是与第 8 节一步任务不同的环境，回报不能放进同一排行榜。
@@ -464,55 +514,58 @@ $$
 对于同一 prompt 的较优答案 $y_w$ 与较差答案 $y_l$，用奖励差表达偏好：
 
 $$
-P(y_w\succ y_l\mid x)
+\begin{gathered}
+P(y_w\succ y_l\mid x)\\
 =\sigma(r(x,y_w)-r(x,y_l)).
+\end{gathered}
 $$
 
 这个模型表达相对偏好，不保证 $y_w$ 绝对正确。“两个错误答案里较好的一个”仍然可能得到 chosen 标签。
 
 ### 5.2 从奖励目标得到策略形式
 
-对每个 prompt 考虑：
+固定一个 prompt。把策略与参考策略的 KL 散度简写成 $K(\pi)$，用期望奖励减去偏离参考策略的代价，再求最大值。
 
 $$
-\max_\pi\;
-\mathbb E_{y\sim\pi}[r(x,y)]
--\beta D_{\mathrm{KL}}(\pi\Vert\pi_{\mathrm{ref}}).
+\begin{gathered}
+K(\pi)=D_{\mathrm{KL}}(\pi\Vert\pi_{\mathrm{ref}}),\\
+\max_\pi\big\{\mathbb E_{y\sim\pi}[r(x,y)]-\beta K(\pi)\big\}.
+\end{gathered}
 $$
 
-加入概率和为 1 的约束，对各个 $\pi(y\mid x)$ 求导，可得到：
+加上概率和为 1 的约束，对各个 $\pi(y\mid x)$ 求导。可以把结果分成两步读。先按奖励调整每个回答的权重 $u(x,y)$，再除以所有权重的和 $Z(x)$。
 
 $$
-\pi^*(y\mid x)
-=\frac{\pi_{\mathrm{ref}}(y\mid x)\exp(r(x,y)/\beta)}{Z(x)}.
+\begin{gathered}
+u(x,y)=\pi_{\mathrm{ref}}(y\mid x)e^{r(x,y)/\beta},\\
+\pi^*(y\mid x)=\frac{u(x,y)}{Z(x)}.
+\end{gathered}
 $$
 
 反过来表达奖励：
 
 $$
-r(x,y)=
-\beta\log\frac{\pi^*(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}
-+\beta\log Z(x).
+\begin{aligned}
+r(x,y)&=\beta\log\frac{\pi^*(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}\\
+&\quad+\beta\log Z(x).
+\end{aligned}
 $$
 
 同题两个回答相减时，$Z(x)$ 消失。以可训练的 $\pi_\theta$ 代替目标策略，便得到 DPO 的偏好分类损失。这一步是理论上的重参数化关系，不等于有限数据和有限容量下必然找到真实奖励的最优策略。[DPO 原论文，第 4 节](https://arxiv.org/html/2305.18290v3)
 
 ### 5.3 DPO loss 与一次梯度更新
 
-定义相对参考策略的偏好间隔：
+先看同一策略下，偏好回答 $y_w$ 和另一条回答 $y_l$ 的概率之比。比值大于 1，取对数后就是正数。算出当前策略和参考策略各自的对数比，再把两者相减。实现时直接减去两个 log-probability，避免先算整段文本的概率。
 
 $$
 \begin{aligned}
-\Delta_\theta
-&=\log\pi_\theta(y_w\mid x)-\log\pi_\theta(y_l\mid x),\\
-\Delta_{\mathrm{ref}}
-&=\log\pi_{\mathrm{ref}}(y_w\mid x)-\log\pi_{\mathrm{ref}}(y_l\mid x),\\
-L_{\mathrm{DPO}}
-&=-\log\sigma(\beta(\Delta_\theta-\Delta_{\mathrm{ref}})).
+\Delta_\theta&=\log\frac{\pi_\theta(y_w\mid x)}{\pi_\theta(y_l\mid x)},\\
+\Delta_{\mathrm{ref}}&=\log\frac{\pi_{\mathrm{ref}}(y_w\mid x)}{\pi_{\mathrm{ref}}(y_l\mid x)},\\
+L_{\rm DPO}&=-\log\sigma\big(\beta(\Delta_\theta-\Delta_{\rm ref})\big).
 \end{aligned}
 $$
 
-用 `-F.logsigmoid(...)` 实现，避免不稳定的 `-log(sigmoid(...))`。当当前策略等于参考策略时，loss 为 $\log2\approx0.6931$，但梯度不为零。
+用 `-F.logsigmoid(...)` 实现，避免不稳定的 `-log(sigmoid(...))`。当策略与参考策略相同时，loss 为 $\log2\approx0.6931$，但梯度不为零。
 
 ```python
 import torch
@@ -582,16 +635,14 @@ $$
 {\pi_{\mathrm{old}}(y_{i,t}\mid x,y_{i,<t})}.
 $$
 
-单个 prompt 的目标可紧凑地写为：
+先把每个 token 的概率比裁剪为 $q_{i,t}$，算出该位置的策略项 $S_{i,t}$。再扣去 KL 惩罚，在每条回答内部求平均，得到 $J_i$。最后对同题的 $G$ 条回答求平均。
 
 $$
 \begin{aligned}
-S_{i,t}
-&=\min\left(\rho_{i,t}\hat A_i,
-\operatorname{clip}(\rho_{i,t},1-\epsilon,1+\epsilon)\hat A_i\right),\\
-J_{\mathrm{GRPO}}
-&=\frac1G\sum_i\frac1{T_i}
-\sum_{t=1}^{T_i}(S_{i,t}-\beta k_{i,t}).
+q_{i,t}&=\operatorname{clip}(\rho_{i,t},1-\epsilon,1+\epsilon),\\
+S_{i,t}&=\min(\rho_{i,t}\hat A_i,q_{i,t}\hat A_i),\\
+J_i&=\frac1{T_i}\sum_{t=1}^{T_i}(S_{i,t}-\beta k_{i,t}),\\
+J_{\rm GRPO}&=\frac1G\sum_i J_i.
 \end{aligned}
 $$
 
@@ -706,11 +757,12 @@ Temperature、top-k/top-p、EOS、最大生成长度、chat template 都会影�
 
 两条固定回答对应相同 prompt，故意采用不同长度：
 
-| 回答 | 完整 token ID | response mask | 计分 token 数 |
-| --- | --- | --- | ---: |
-| chosen | `[0,1,2,4,4]` | `[0,0,1,1,0]` | 2 |
-| rejected | `[0,1,3,3,4]` | `[0,0,1,1,1]` | 3 |
-{.table-readable}
+| 每个位置 | chosen | rejected |
+| --- | ---: | ---: |
+| token ID | `0 1 2 4 4` | `0 1 3 3 4` |
+| 计分标记 | `0 0 1 1 0` | `0 0 1 1 1` |
+| 计分个数 | 2 | 3 |
+{.table-compact .table-numeric}
 
 chosen 的倒数第二个 `4` 是真实 EOS，最后一个 `4` 是 PAD；编号相同，是否计分由位置和序列边界决定。如果使用 `mask & (ids != 4)`，两条回答都会漏掉一个有效 EOS。测试会检查这一错误，也会检查追加四个 PAD 后 loss 与**模型参数梯度**均保持不变。
 
@@ -860,9 +912,10 @@ $R_i-b_{-i}=\frac{G}{G-1}(R_i-\bar R)$。
 GSPO 的一个关键量是：
 
 $$
-s_i=\exp\left(
-\frac1{T_i}\sum_t(\log\pi_\theta-\log\pi_{\mathrm{old}})
-\right).
+\begin{aligned}
+d_{i,t}&=\log\pi_\theta-\log\pi_{\mathrm{old}},\\
+s_i&=\exp\left(\frac1{T_i}\sum_t d_{i,t}\right).
+\end{aligned}
 $$
 
 它是 token 概率比的几何平均，既不是算术平均，也不是未归一化的完整序列概率比。与本文 GRPO 的逐 token clipping 不同。完整推导、GSPO-token 与可运行梯度对照见 [GSPO 论文详解](../gspo/)。模型应用可继续阅读 [InternVL 3.5 的 GSPO 部分](../internvl-3-5/#63-gspo-的序列级重要性比)。
@@ -891,6 +944,7 @@ JSON 保存 `flipped_pair_indices`、`clean_preference_pairs` 和 `training_pref
 | 3 / 12 | 0.052461 | 0.900474 | 0.597673 |
 | 6 / 12 | 0.212633 | 1.484653 | 0.036860 |
 | 12 / 12 | 0.052461 | 3.444512 | −0.495651 |
+{.table-numeric .table-compact}
 
 可下载[完整配置与首末指标](assets/dpo-noise-results.json)，以及各轮 CSV：[0 对](assets/dpo.csv)、[3 对](assets/dpo-flips3.csv)、[6 对](assets/dpo-flips6.csv)、[12 对](assets/dpo-flips12.csv)。四组均访问 1440 次偏好对、执行 120 次 optimizer step；本对照控制了这些预算。
 
@@ -912,12 +966,12 @@ JSON 保存 `flipped_pair_indices`、`clean_preference_pairs` 和 `training_pref
 
 前面的训练目标决定策略怎样学，MPC 与 WBC 决定一个具体控制栈怎样利用模型规划和执行。以行走为例，策略可以输出期望速度，上层规划未来质心/接触运动，下层根据当前状态协调关节与接触；但这是一种组合方式，不是所有机器人都必须经过同样的模块。
 
-| 模块 | 被优化或计算的对象 | 主要反馈 |
+| 模块 | 算什么 | 主要反馈 |
 | --- | --- | --- |
-| PPO / DPO / GRPO | 策略参数及其概率分布 | rollout 奖励、优势或偏好标签 |
+| PPO / DPO / GRPO | 策略参数及其概率分布 | 采样奖励、优势或偏好标签 |
 | MPC | 从当前状态出发的一段未来控制与状态序列 | 新状态估计、预测误差、目标变化 |
 | WBC | 当前拍的全身任务协调与关节指令 | 当前构型、速度、接触与执行器边界 |
-{.table-readable}
+{.table-compact}
 
 ### 11.1 MPC 的滚动时域不是 PPO 的多轮更新
 
@@ -935,13 +989,13 @@ MPC 可以使用质心、单刚体或全身模型；某些实现优化接触力�
 
 ### 11.3 学习策略接入控制器时，先固定动作契约
 
-| 策略输出方式 | 控制器怎样消费 | 训练与部署需保持一致 |
+| 策略输出 | 怎样使用 | 训练和部署需对齐的内容 |
 | --- | --- | --- |
 | 高层速度或姿态目标 | MPC 生成参考，WBC 跟踪 | 单位、坐标系、更新周期与目标有效期 |
 | 任务空间参考 | WBC 协调末端、姿态等任务 | 任务权重、参考可达性与约束处理 |
 | 有界残差 | 叠加在已有参考或指令上，再执行约束处理 | 残差尺度、叠加位置与饱和规则 |
 | 优化器示范或偏好数据 | SFT/DPO 学习控制选择 | 标签质量、数据覆盖与独立闭环评测 |
-{.table-readable}
+{.table-compact}
 
 如果 $a_t\sim\pi_\theta(\cdot\mid s_t)$ 经控制器映射为实际命令 $u_t=C(s_t,a_t)$，将 C 视为环境的一部分时，PPO 的概率比仍对应原始采样动作 $a_t$。
 

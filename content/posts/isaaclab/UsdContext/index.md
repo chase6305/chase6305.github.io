@@ -100,6 +100,7 @@ python -c "import sys; print(sys.executable); print(sys.version)"
 | 有 `app ready`，没有 `module` | 应用对象已取得，USD 模块导入未完成 | 看完整导入异常和扩展日志 |
 | `class exported False`，却能打印 `context type` | 取得实例和直接引用类名在这次检查中给出了不同结果 | 查原脚本实际访问的符号及对应版本 API |
 | 能得到上下文，但 `stage present False` | 此刻没有取得场景 | 记录原应用在何处创建或打开场景，在加载完成节点再查一次 |
+{.table-compact}
 
 这些分支用替身模块分别检验过输出顺序与关闭行为。检查没有启动 Isaac Sim，也没有生成场景。脚本只观察当前状态。若原错误出现在场景加载之后，还要用项目的真实启动入口和可丢弃的测试场景复验。
 

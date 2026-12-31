@@ -12,6 +12,7 @@ import math
 import os
 import sys
 import tempfile
+from contextlib import redirect_stdout
 from importlib.metadata import version
 from pathlib import Path
 
@@ -126,6 +127,27 @@ def torch():
     torch.manual_seed(42)
     ns = {"__name__": "blog_test", "torch": torch, "nn": nn, "F": F, "math": math}
     source = blocks("ai/transformer-attention/index.md")
+    # Execute the opening example. Replacing a masked value must leave
+    # the weighted sum unchanged even when the replacement is very large.
+    display = io.StringIO()
+    with redirect_stdout(display):
+        masked = run(next(c for c in source if "masked_scores =" in c))
+    assert display.getvalue().splitlines()[-2:] == ["12.69", "12.69"]
+    weights = masked["weights"]
+    assert weights[-1].item() == 0
+    exact = 10 + 10 / (math.e + 1)
+    for third in (100.0, 1_000_000.0):
+        values = torch.tensor([10.0, 20.0, third])
+        assert abs((weights @ values).item() - exact) < 2e-6
+    assert round(masked["output"].item(), 2) == 12.69
+
+    quantize = run(next(c for c in source if "def fake_symmetric_quantize" in c),
+                   {"torch": torch}, definitions=True)["fake_symmetric_quantize"]
+    zero = torch.zeros(4, 8)
+    restored, levels, scale = quantize(zero)
+    assert scale.item() > 0
+    torch.testing.assert_close(levels, zero)
+    torch.testing.assert_close(restored, zero)
     for marker in ("class SimpleAttention", "class SimpleMultiHeadAttention",
                    "class InputEmbedding", "class FeedForward", "class TransformerBlock",
                    "class MiniGPT", "def make_lm_batch"):

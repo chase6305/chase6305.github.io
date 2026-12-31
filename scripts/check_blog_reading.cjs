@@ -164,11 +164,19 @@ async function main() {
                 summary.click();
                 const links = [...group.querySelectorAll('a[href^="#"]')];
                 if (!group.open || !links.length) checks.push({issue:"no visible review links"});
+                for (const replay of group.querySelectorAll('a[href^="?lab="]')) {
+                  const id = "try-" + new URL(replay.href).searchParams.get("lab");
+                  const height = replay.getBoundingClientRect().height;
+                  if (height < 44 || replay.hash !== "#" + id || !document.getElementById(id)) {
+                    checks.push({id, height, issue:"invalid exercise link or small target"});
+                  }
+                }
                 for (const link of links) {
                   const id = decodeURIComponent(link.hash.slice(1));
                   const heading = document.getElementById(id)?.closest("h2,h3,h4,h5,h6");
-                  if (!heading || link.getBoundingClientRect().height < 44) {
-                    checks.push({id, issue:"missing heading or hidden link"});
+                  const height = link.getBoundingClientRect().height;
+                  if (!heading || height < 44) {
+                    checks.push({id, height, issue:heading ? "small review link" : "missing heading"});
                     continue;
                   }
                   link.click();

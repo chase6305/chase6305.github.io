@@ -1,7 +1,7 @@
 ---
 title: "Transformer Attention 学习指南：从 Q/K/V 到现代大模型架构"
 date: 2026-08-27
-lastmod: 2026-12-27
+lastmod: 2026-12-30
 draft: false
 tags: ["Transformer", "Attention", "PyTorch"]
 categories: ["人工智能"]
@@ -19,22 +19,30 @@ related_posts:
   - "/posts/ai/distributed-training-memory"
 ---
 
-读到“它”时，我们往往要回头找这个字指代什么。在 Transformer 里，一个位置怎样取得其他位置的信息？把一个注意力头换成多个头，计算又会怎样变化？
+“桌上有个杯子。把它拿过来。”读到“它”，你大概已经回头找到了“杯子”。在 Transformer 里，一个位置怎样从其他位置取回信息？
 
 <!-- reading-guide -->
 
-> **学习目标**：读完后，你应该能解释 `X → Q/K/V → scores → attn → output` 的全过程，并能独立写出单头和多头自注意力的张量形状。
+先把一句话简化成三个位置。站在第二个位置，假设只能读取第一个位置和自己。第三个位置还没出现，要把它遮住。一次注意力计算可以拆成三步。
+
+1. **查找。** 当前位置给出一个查询向量 Q，各位置各有一个键向量 K。拿 Q 和每个 K 打分，假设前两处分别得到 2 分和 1 分。
+2. **分配权重。** Softmax 把分数换成总和为 1 的权重。前两处大约分到 73.1% 和 26.9%，被遮住的第三处权重为零。
+3. **取回内容。** 每处还提供一个值向量 V。只看其中一列，假设三个数依次是 10、20、100。输出的这一列约为 `0.731 × 10 + 0.269 × 20 = 12.69`。哪怕把第三处改成一百万，结果也不变。
+
+这组分数用来演示计算过程。实际模型用训练得到的参数生成 Q、K、V。注意力权重能告诉你哪些位置参与了这次加权，单凭它还无法判断模型是否理解了代词。
 
 本文默认读者了解 Python、矩阵乘法和 PyTorch 张量。代码建议使用 Python 3.10+ 与 PyTorch 2.x；除明确标出的训练示例外，CPU 即可运行。代码与批处理投影公式采用行向量约定，因此 `nn.Linear` 对应写成 `XWᵀ+b`；单向量打分的列向量记号在对应小节单独说明。
 
 ## 阅读路线
 
-1. 先用第 1 节建立 Transformer 层的全局认识。
-2. 再用第 3～4 节理解单头注意力的公式与代码。
-3. 掌握单头后，阅读第 5～6 节的多头拆分和形状变化。
-4. 最后组合完整 Block，并完成文末的自测与动手实验。
+- 想看懂刚才的 **12.69**，先看[单头注意力](#4-单头缩放点积注意力)。第 4.2 节会手算 73.1% 从哪里来。
+- 想自己写出 `X → Q/K/V → scores → attn → output`，先读[整体结构](#1-先看-transformer-层的全貌)，再用第 3～8 节核对各步张量形状。
+- 已经写过注意力层，可以直接接上[位置编码与前馈网络](#9-transformer-的其他模块)，最后运行 [MiniGPT](#13-端到端-minigpt从-token-到一次参数更新)。
 
 ### 快速目录
+
+<details>
+<summary>按主题跳到代码、架构或调试章节</summary>
 
 - [Transformer 全貌](#1-先看-transformer-层的全貌)
 - [符号与张量维度](#21-张量符号与示例配置)
@@ -56,7 +64,12 @@ related_posts:
 - [代码与形状速查](#19-代码与形状速查)
 - [运行、自测与完成标准](#20-运行与自测)
 
+</details>
+
 ### 配图阅读约定（图例）
+
+<details>
+<summary>矩阵行列、灰色单元格和绕行箭头分别表示什么？</summary>
 
 全文配图的具体颜色会随主题变化，应优先看框内文字与箭头。下面这些符号保持一致：
 
@@ -69,13 +82,13 @@ related_posts:
 | `×`、`·` 或连线汇入 | 矩阵乘法、点积或加权汇总，以相邻标签为准 |
 | `B, T, C, H, Dh, Cff` | Batch、序列长度、模型维度、Head 数、每头维度、FFN 中间维度 |
 
-图号按照正文首次出现顺序连续编号；图注不仅说明“画了什么”，也会指出阅读该图时需要注意的适用范围。
+</details>
 
 ## 1. 先看 Transformer 层的全貌
 
-Transformer 处理的不是原始文字，而是 token 对应的向量。一个典型的 Transformer 层由注意力子层和前馈网络组成，两个子层外都有残差连接与归一化。
+Transformer 把文字切分成词元（token），再把每个词元映射成向量。一个典型的 Transformer 层由注意力子层和前馈网络组成，两个子层外都有残差连接与归一化。
 
-<figure class="article-figure">
+<figure class="article-figure" id="fig-post-norm">
   {{< post-image src="assets/transformer-block-overview.webp" alt="Transformer 层总体框架" >}}
   <figcaption>
     <span class="article-figure__number">图 1</span>
@@ -259,7 +272,10 @@ $$
 `nn.Linear(C, C)` 只变换最后一维，同一组参数会应用到所有 batch 和 token：
 
 $$
-[B,T,C]\times[C,C]^\top+[C]\longrightarrow[B,T,C]
+\begin{gathered}
+\mathord{}[B,T,C]\times[C,C]^\top+[C]\\
+\longrightarrow[B,T,C]
+\end{gathered}
 $$
 
 Q、K、V 不是简单复制出来的。它们输入相同，但使用不同权重；这些权重在训练中通过反向传播学习。当前示例没有训练循环，因此使用的是随机初始化参数。
@@ -320,15 +336,14 @@ $$
 
 取一行分数 `z = [2, 1, 0]`。直接计算和稳定计算的结果相同，但实际实现会先减去最大值：
 
-| 步骤 | 计算 | 结果（近似） |
-|---|---|---|
-| 1. 减最大值 | `[2,1,0] - 2` | `[0,-1,-2]` |
-| 2. 求指数 | `[e⁰,e⁻¹,e⁻²]` | `[1,0.368,0.135]` |
-| 3. 求总和 | `1 + 0.368 + 0.135` | `1.503` |
-| 4. 分别除以总和 | `exp(z-2) / 1.503` | `[0.665,0.245,0.090]` |
-{.table-readable}
+| 分数 | 减去 2 | 取指数 | 权重 |
+| ---: | ---: | ---: | ---: |
+| 2 | 0 | 1.000 | 0.665 |
+| 1 | −1 | 0.368 | 0.245 |
+| 0 | −2 | 0.135 | 0.090 |
+{.table-numeric}
 
-最后三个权重之和为 1，较大的原始分数获得较大的概率。
+按列往右读。先减去最大值 2，再逐项取指数。第三列之和约为 `1 + 0.368 + 0.135 = 1.503`。用第三列各项除以这个总和，就得到最后一列的权重。表里保留三位小数，实际计算时只在最后舍入。
 
 <figure class="article-figure">
   {{< post-image src="assets/softmax-row-calculation.svg" alt="Softmax 对分数 2、1、0 按行归一化，并展示屏蔽第三个键后的重新归一化" >}}
@@ -343,9 +358,10 @@ $$
 Softmax 对所有输入同时平移一个常数，结果不变：
 
 $$
-\frac{e^{z_i-m}}{\sum_j e^{z_j-m}}
-=\frac{e^{z_i}/e^m}{\sum_j e^{z_j}/e^m}
-=\frac{e^{z_i}}{\sum_j e^{z_j}}
+\begin{aligned}
+\frac{e^{z_i-m}}{\sum_j e^{z_j-m}}&=\frac{e^{z_i}/e^m}{\sum_j e^{z_j}/e^m}\\
+&=\frac{e^{z_i}}{\sum_j e^{z_j}}
+\end{aligned}
 $$
 
 取 `m = max(z)` 后，最大的指数是 `e⁰ = 1`，其他指数不超过 1，可以避免 `exp(1000)` 一类的浮点溢出。
@@ -366,17 +382,28 @@ assert torch.allclose(manual, builtin)
 
 #### Mask 为什么会得到零权重
 
-被屏蔽的位置先填为负无穷。因为 `e⁻∞ = 0`，它在分子中变成 0，也不会贡献给分母：
+现在把第三个位置遮住，回到开头的情形。它原来的分数是 0，取指数后仍有权重。改填负无穷后，指数才变成 0，分母也只剩前两项。
+
+第一项的权重从 `1 / 1.503` 变成约 `1 / 1.368`，也就是 73.1%。第二项拿到剩下的 26.9%。乘上开头的 10 和 20 再相加，就是约 12.69。
 
 $$
-\operatorname{softmax}([2,1,-\infty])
+\begin{gathered}
+\operatorname{softmax}([2,1,-\infty])\\
 \approx[0.731,0.269,0]
+\end{gathered}
 $$
 
 ```python
+import torch
+
 masked_scores = torch.tensor([2.0, 1.0, -torch.inf])
-print(torch.softmax(masked_scores, dim=-1))
-# tensor([0.7311, 0.2689, 0.0000])
+weights = torch.softmax(masked_scores, dim=-1)
+print(weights)  # tensor([0.7311, 0.2689, 0.0000])
+
+for third in (100.0, 1_000_000.0):
+    values = torch.tensor([10.0, 20.0, third])
+    output = weights @ values
+    print(f"{output.item():.2f}")  # 两次都是 12.69
 ```
 
 > 如果一整行全是负无穷，softmax 会出现 `NaN`，因为计算退化为 `0 / 0`。构造 mask 时应确保每个有效 Query 至少能看到一个 Key，并单独处理 padding Query。
@@ -448,9 +475,14 @@ $$
 
 ### 5.2 每头独立计算
 
+把开头的三步分别记为打分 $S_i$、归一化权重 $A_i$ 和第 $i$ 个头的输出。注意这里 $A_i$ 的每一行都单独做一次 Softmax。
+
 $$
-\operatorname{head}_i=
-\operatorname{softmax}\left(\frac{Q_iK_i^\top}{\sqrt{d_h}}+M\right)V_i
+\begin{aligned}
+S_i&=\frac{Q_iK_i^\top}{\sqrt{d_h}}+M,\\
+A_i&=\operatorname{softmax}(S_i),\\
+\operatorname{head}_i&=A_iV_i
+\end{aligned}
 $$
 
 缩放因子变成 `sqrt(head_dim)`，因为每次点积只沿 `Dh` 维进行。形状 `[T,T]` 的 causal mask 会自动广播到 `[B,H,T,T]`。
@@ -663,10 +695,11 @@ Attention 只是 Transformer Block 的一部分。下面继续补齐位置编码
 `nn.Embedding` 把 token ID 映射为向量。由于 Attention 本身不理解顺序，还要加入位置编码：
 
 $$
-\begin{gathered}
-X_{\mathrm{tok}}=\operatorname{Embedding}(token\_ids),\\
-X_0=X_{\mathrm{tok}}+\operatorname{Position}(0,\ldots,T-1)
-\end{gathered}
+\begin{aligned}
+X_{\rm tok}&=\operatorname{Embedding}(token\_ids),\\
+P&=\operatorname{Position}(0,\ldots,T-1),\\
+X_0&=X_{\rm tok}+P
+\end{aligned}
 $$
 
 最容易理解的是可学习位置编码：
@@ -713,7 +746,10 @@ Attention 完成 token 之间的信息聚合后，FFN（Feed-Forward Network）�
 设模型维度为 $C$，FFN 的中间维度为 $C_{ff}$。把单个 token 的输入 $x$ 写成形状为 $[1,C]$ 的行向量，两层线性变换通常先把特征从 $C$ 维升到 $C_{ff}$ 维，再投影回 $C$ 维：
 
 $$
-\operatorname{FFN}(x)=\sigma(xW_1^\top+b_1)W_2^\top+b_2
+\begin{aligned}
+h&=\sigma(xW_1^\top+b_1),\\
+\operatorname{FFN}(x)&=hW_2^\top+b_2
+\end{aligned}
 $$
 
 其中：
@@ -767,10 +803,9 @@ class FeedForward(nn.Module):
 
 $$
 \begin{gathered}
-[B,T,C]\xrightarrow{W_1}[B,T,C_{ff}],\\
-[B,T,C_{ff}]
-\xrightarrow{\operatorname{GELU}}[B,T,C_{ff}]
-\xrightarrow{W_2}[B,T,C]
+\mathord{}[B,T,C]\xrightarrow{W_1}[B,T,C_{ff}]\\
+\mathord{}[B,T,C_{ff}]\xrightarrow{\operatorname{GELU}}[B,T,C_{ff}]\\
+\mathord{}[B,T,C_{ff}]\xrightarrow{W_2}[B,T,C]
 \end{gathered}
 $$
 
@@ -807,13 +842,17 @@ $$
 LayerNorm 则对**每个 token 的最后一个特征维度**独立归一化。对于某个 token 的向量 $x\in\mathbb{R}^{C}$：
 
 $$
-\mu=\frac{1}{C}\sum_{i=1}^{C}x_i,\qquad
-\sigma^2=\frac{1}{C}\sum_{i=1}^{C}(x_i-\mu)^2
+\begin{aligned}
+\mu&=\frac{1}{C}\sum_{i=1}^{C}x_i\\
+\sigma^2&=\frac{1}{C}\sum_{i=1}^{C}(x_i-\mu)^2
+\end{aligned}
 $$
 
 $$
-\operatorname{LayerNorm}(x)_i=
-\gamma_i\frac{x_i-\mu}{\sqrt{\sigma^2+\epsilon}}+\beta_i
+\begin{aligned}
+\hat x_i&=\frac{x_i-\mu}{\sqrt{\sigma^2+\epsilon}},\\
+\operatorname{LayerNorm}(x)_i&=\gamma_i\hat x_i+\beta_i
+\end{aligned}
 $$
 
 其中 $\gamma$ 和 $\beta$ 是可学习参数。对于 `[B,T,C]` 输入，`nn.LayerNorm(C)` 分别归一化每个样本、每个 token 的 $C$ 个特征，不会在 batch 维或序列维之间混合统计量。
@@ -823,7 +862,10 @@ $$
 **Post-Norm** 在子层与残差相加之后归一化：
 
 $$
-y=\operatorname{LayerNorm}(x+\operatorname{Sublayer}(x))
+\begin{aligned}
+r&=x+\operatorname{Sublayer}(x),\\
+y&=\operatorname{LayerNorm}(r)
+\end{aligned}
 $$
 
 下面的代码先执行 Attention，再执行 FFN；两次都使用 Post-Norm：
@@ -848,7 +890,10 @@ Dropout 只作用于子层输出，随后再与残差分支相加。即使丢弃
 **Pre-Norm** 则先归一化，再把结果送入子层：
 
 $$
-y=x+\operatorname{Sublayer}(\operatorname{LayerNorm}(x))
+\begin{aligned}
+h&=\operatorname{LayerNorm}(x),\\
+y&=x+\operatorname{Sublayer}(h)
+\end{aligned}
 $$
 
 对应的核心写法是：
@@ -866,7 +911,7 @@ x = x + dropout(ffn(norm2(x)))
   </figcaption>
 </figure>
 
-Post-Norm 是原始 Transformer 采用的形式，也与图 1 一致；Pre-Norm 的残差主路径更直接，训练较深网络时通常更容易优化，因此现代大模型中十分常见。无论采用哪一种，整个 Block 都保持 `[B,T,C] -> [B,T,C]`，从而可以连续堆叠多层。
+Post-Norm 是原始 Transformer 采用的形式，也与[图 1](#fig-post-norm) 一致；Pre-Norm 的残差主路径更直接，训练较深网络时通常更容易优化，因此现代大模型中十分常见。无论采用哪一种，整个 Block 都保持 `[B,T,C] -> [B,T,C]`，从而可以连续堆叠多层。
 
 ### 9.4 组合成一个 Transformer Block
 
@@ -911,17 +956,18 @@ out = block(x, causal=True)
 print(out.shape)  # [2, 4, 12]
 ```
 
-这个 Block 已覆盖图 1 的主体，但还没有 padding mask、交叉注意力、KV cache、输出词表投影和训练目标。
+这个 Block 已覆盖[图 1](#fig-post-norm) 的主体，但还没有 padding mask、交叉注意力、KV cache、输出词表投影和训练目标。
 
 ### 9.5 正弦位置编码
 
 可学习位置编码简单直观，但位置范围受训练时的 `max_seq_len` 限制。经典 Transformer 使用固定的正弦/余弦函数：
 
 $$
-\begin{gathered}
-PE(pos,2i)=\sin\left(\frac{pos}{10000^{2i/C}}\right),\\
-PE(pos,2i+1)=\cos\left(\frac{pos}{10000^{2i/C}}\right)
-\end{gathered}
+\begin{aligned}
+\phi_i&=\frac{pos}{10000^{2i/C}},\\
+PE(pos,2i)&=\sin\phi_i,\\
+PE(pos,2i+1)&=\cos\phi_i
+\end{aligned}
 $$
 
 ```python
@@ -1176,8 +1222,10 @@ print(Q_rot.shape, K_rot.shape)  # [2,3,4,8]
 LayerNorm 会减去均值再按方差缩放；RMSNorm 只根据均方根缩放：
 
 $$
-\operatorname{RMSNorm}(x)=
-\frac{x}{\sqrt{\operatorname{mean}(x^2)+\epsilon}}\odot g
+\begin{gathered}
+d=\sqrt{\operatorname{mean}(x^2)+\epsilon},\\
+\operatorname{RMSNorm}(x)=(x/d)\odot g
+\end{gathered}
 $$
 
 ```python
@@ -1201,7 +1249,8 @@ SwiGLU 使用一条门控分支和一条值分支：
 
 $$
 \begin{aligned}
-g&=\operatorname{SiLU}(xW_g^\top),\qquad v=xW_v^\top,\\
+g&=\operatorname{SiLU}(xW_g^\top),\\
+v&=xW_v^\top,\\
 \operatorname{SwiGLU}(x)&=(g\odot v)W_{down}^\top
 \end{aligned}
 $$
@@ -1442,13 +1491,17 @@ MoE 增加模型总参数量，但每个 token 只激活少量专家。训练时
 | INT8 | 推理权重/激活 | 更省显存，通常需校准 |
 | INT4 | 推理权重 | 压缩更强，量化误差更明显 |
 
-对称量化的基本思想是用缩放因子把浮点值映射到有限整数范围：
+先取张量中最大的绝对值，再除以正端点 $q_{max}$，就得到相邻两个整数等级之间的间距 $s$。下面的代码以 8 位为例，$q_{max}=127$，对称范围是 −127 到 127。
+
+有个边界情况值得先试一次。把输入全部换成零，直接取最大绝对值会让下一步除以零。这段浮点示例给最大绝对值设了 $10^{-8}$ 的下限，和代码中的 `clamp_min` 对应。
 
 $$
-\begin{gathered}
-s=\frac{\max|x|}{q_{max}},\\
-q=\operatorname{clamp}(\operatorname{round}(x/s),-q_{max},q_{max})
-\end{gathered}
+\begin{aligned}
+m&=\max\!\left(\max_i|x_i|,10^{-8}\right),\\
+s&=m/q_{max},\\
+u&=\operatorname{round}(x/s),\\
+q&=\operatorname{clamp}(u,-q_{max},q_{max})
+\end{aligned}
 $$
 
 ```python
@@ -1465,7 +1518,7 @@ x_hat, q, scale = fake_symmetric_quantize(x, bits=8)
 print(x.shape, q.dtype, scale.shape)
 ```
 
-这是理解量化误差的简化示例。`q` 的数值已经取整，但为了方便反量化仍存放在浮点 Tensor 中，并不代表真实的 INT8 存储压缩。工程实现通常采用逐通道或分组量化，并使用真正的整数打包与专用低比特内核；“文件更小”不自动等于“运行更快”。
+试着把输入换成 `torch.zeros(4, 8)`。在默认的浮点精度下，缩放因子仍为正，量化和还原的结果都应为零。`q` 的数值已经取整，但为了方便反量化仍存放在浮点 Tensor 中，并不代表真实的 INT8 存储压缩。工程实现通常采用逐通道或分组量化，并使用真正的整数打包与专用低比特内核；“文件更小”不自动等于“运行更快”。
 
 ## 12. 文本生成与解码加速
 
@@ -2018,9 +2071,11 @@ for scores in (dot_scores, scaled_scores, cosine_scores, additive_scores):
 绝对位置编码加到输入上；Relative Position Bias 根据 Query 与 Key 的相对距离给分数加偏置；RoPE 旋转 Q/K，使点积自然包含相对位置信息。ALiBi（Attention with Linear Biases）则不修改 Embedding，而是在分数上加入与距离成正比的线性惩罚：
 
 \[
-S_{h,i,j}=\frac{q_{h,i}k_{h,j}^{\top}}{\sqrt{D_h}}-m_h(i-j),\qquad j\le i
+\begin{aligned}
+S_{h,i,j}&=\frac{q_{h,i}k_{h,j}^{\top}}{\sqrt{D_h}}\\
+&\quad-m_h(i-j),\quad j\le i
+\end{aligned}
 \]
-
 其中 \(m_h\) 是第 \(h\) 个 Head 的固定斜率；距离越远，惩罚通常越大。不同 Head 使用不同斜率，可以同时关注局部与较远上下文。
 
 ```python
@@ -2046,6 +2101,7 @@ def add_alibi(scores, slopes):
 | Low-rank | 沿序列维压缩 K/V | 以低秩假设换取更低成本 |
 | Kernel/Linear | 用特征映射重排 `Q(KᵀV)` | 避免显式保存完整 `T × T` 矩阵 |
 | Recurrent Memory | 分段处理并复用前一段状态 | 上下文可跨 segment 延伸 |
+{.table-compact}
 
 必须特别区分：**FlashAttention 不改变标准 Attention 的数学结果，也不是低秩或稀疏近似**。它通过分块计算和减少显存读写来加速精确 Attention；而 Linformer、Kernel/Linear Attention 等会改变计算形式或采用近似假设。
 

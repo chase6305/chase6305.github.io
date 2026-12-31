@@ -1,7 +1,7 @@
 ---
 title: "MolmoMotion 详解：从三维点轨迹预测到机器人运动先验"
 date: 2026-09-25T03:14:26+08:00
-lastmod: 2026-12-27
+lastmod: 2026-12-30
 draft: false
 tags: ["MolmoMotion", "Motion Forecasting", "World Model", "Robotics", "Flow Matching", "Paper Notes"]
 categories: ["人工智能"]
@@ -396,7 +396,7 @@ README 的示例启动八个进程，发布配方表另写过两节点共 16 张
 | 内部 test loss | 名称看似表示留出评估 | 训练合并来源 train／test 条目；默认内部监控不构成独立留出验证 |
 | 全局 batch／warmup | 附录写 256／1,000 steps | `sft.py` 默认 128／200 steps，可被配置覆盖 |
 | 长序列 | 附录讨论 4,096 上下文限制 | README 的第二阶段命令设置 6,144 |
-| best-of-5 | 正文使用 best-of-5，README 提到参数 | 当前评估入口不接受 `--n_samples=5` |
+| <span class="table-term">best-of-5</span> | 正文使用 <span class="table-term">best-of-5</span>，README 提到参数 | 当前评估入口不接受 `--n_samples=5` |
 | 查询点局部特征 | 论文有该分支及消融 | 数据名需启用 `_2d`；已核对的发布 YAML 未设置该开关，类默认值为 false |
 {.table-readable}
 
@@ -691,13 +691,14 @@ ADE 使用五个有效点帧，得到 `(15+25+35+45+85)/5 = 41 mm`。如果 FDE 
 
 ### 13.4 论文还展示了轨迹条件视频生成
 
-论文将预测点轨迹输入 DaS，由它基于 CogVideoX-5B 生成视频。此时 MolmoMotion 负责“物体点怎样移动”，视频生成器负责把运动变成未来画面。这是论文已经展示的下游实验，与前面提出的后续研究建议分开看。[视频生成实验](https://arxiv.org/html/2606.18558v1#S4.SS3)
+MolmoMotion 先预测物体上各点的移动轨迹。DaS 再把这些轨迹交给 CogVideoX-5B，生成后续画面。这是论文已经展示的下游实验，与前面提出的后续研究建议分开看。下表将这套组合与单独生成视频的 CogVideoX-5B 和 Wan-14B 对比。[视频生成实验](https://arxiv.org/html/2606.18558v1#S4.SS3)
 
-| 论文报告的指标 | CogVideoX-5B | Wan-14B | DaS＋MolmoMotion |
+| 指标 | CogVideoX | Wan | DaS＋MolmoMotion |
 | --- | ---: | ---: | ---: |
 | 主体一致性 | 0.939 | 0.940 | 0.950 |
 | 运动平滑性 | 0.988 | 0.983 | 0.990 |
 | 动态程度 | 0.861 | 0.908 | 0.876 |
+{.table-numeric .table-compact}
 
 轨迹条件方案在表中的主体一致性和运动平滑性更高，动态程度则低于 Wan。完整表还包含背景一致性和时间一致性；附录说明时间一致性另由相邻帧 CLIP 特征计算，不能把五项都当作同一种运动误差。[论文表 2](https://arxiv.org/html/2606.18558v1#S4.T2)、[指标定义](https://arxiv.org/html/2606.18558v1#A6.T8)
 

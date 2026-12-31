@@ -19,7 +19,8 @@ function inspect() {
     height:summary.getBoundingClientRect().height, time:/约\s*\d+\s*分钟/.test(summary.textContent),
     links:actions.length, accessible:actions.every(el => visible(el) && el.origin === location.origin &&
       (el.pathname === location.pathname ? document.getElementById(decodeURIComponent(el.hash.slice(1))) :
-        el.pathname.includes('/labs/'))),
+        el.pathname.includes('/labs/') ||
+        (el.pathname.endsWith('/experiments/two-second-cart/') && ['#simulation','#policy'].includes(el.hash)))),
     focus:document.activeElement === summary, stage:!!inside, stageFocus:!!inside && document.activeElement === inside,
     rest:Math.round(next.getBoundingClientRect().top + scrollY),
     overflow:document.documentElement.scrollWidth > innerWidth + 1 || guide.scrollWidth > guide.clientWidth + 1

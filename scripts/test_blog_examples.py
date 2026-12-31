@@ -239,6 +239,14 @@ def test_markov():
     import numpy as np
 
     rl = blocks("rl/index.md", "python")
+    first = namespace(next(code for code in rl if 'transitions[current]' in code))
+    dense = namespace(next(code for code in rl if "two_steps = P @ P" in code))
+    rows = np.array([first["transitions"][state] for state in "SMC"])
+    np.testing.assert_allclose(rows, dense["P"])
+    # Enumerate the intermediate state in the three paths from S to C.
+    chances = [rows[0, i] * rows[i, 2] for i in range(3)]
+    np.testing.assert_allclose(chances, [.05, .08, .01])
+    np.testing.assert_allclose(dense["two_steps"][0, 2], sum(chances))
     ns = namespace(next(code for code in rl if "def convert_to_first_order" in code))
     histories, matrix, table = ns["histories"], ns["transition"], ns["second_order_probs"]
     rng = np.random.default_rng(31)
@@ -275,7 +283,8 @@ def test_markov():
             pass
         else:
             raise AssertionError("Missing history or invalid probabilities accepted")
-    return {"composite_states": len(histories), "propagation": "matches explicit history sum",
+    return {"idle_to_charging_two_steps": round(float(sum(chances)), 2),
+            "composite_states": len(histories), "propagation": "matches explicit history sum",
             "invalid_tables_rejected": len(bad_tables), "sampler_cases": 4}
 
 

@@ -98,6 +98,36 @@
         "shortcode": "identification-timing"
       },
       {
+        "id": "residual",
+        "post": "posts/ai/residual-reinforcement-learning/index.md",
+        "label": "残差控制",
+        "question": "补偿偏差为什么可能放大误差？",
+        "tryIt": "分别改常量补偿和反馈增益，观察平衡点与每一步误差倍率。再单独加长采样周期。",
+        "shortcode": "deployment-lab"
+      },
+      {
+        "id": "grasp",
+        "post": "posts/ai/robust-regression-loss/index.md",
+        "label": "夹指对称性",
+        "question": "偏了 179°，应该往哪边转？",
+        "tryIt": "保持预测角度和 Huber 阈值不变，切换夹指是否可互换，比较最短角和导数符号。",
+        "shortcode": "grasp-angle"
+      },
+      {
+        "id": "penalty",
+        "post": "posts/ai/robust-regression-loss/index.md",
+        "label": "鲁棒损失",
+        "question": "离群读数还会推着预测量走吗？",
+        "tryIt": "让预测值从 20 mm 出发，把读数从 20.5 mm 改到 23 mm。比较 Tukey 和 Huber 更新后的数值。",
+        "shortcode": "loss-step"
+      }
+    ]
+  },
+  {
+    "id": "simulation",
+    "title": "从运动到可微仿真",
+    "items": [
+      {
         "id": "cart-speed",
         "post": "posts/robotics/dynamics/differentiable-simulation/index.md",
         "label": "小车速度",
@@ -132,10 +162,18 @@
       {
         "id": "damping",
         "post": "posts/robotics/dynamics/differentiable-simulation/index.md",
-        "label": "可微仿真",
-        "question": "速度算得很准，阻尼导数也准吗？",
+        "label": "阻尼与迭代",
+        "question": "算准了速度，就能算准阻尼变大一点的影响吗？",
         "tryIt": "先只增加每步迭代次数，再细分半秒内的时间步，分别比较迭代、方程解和连续解的导数。",
         "shortcode": "gradient-lab"
+      },
+      {
+        "id": "bounce",
+        "post": "posts/robotics/dynamics/differentiable-simulation/index.md",
+        "label": "反弹与快门",
+        "question": "起点抬高 1 毫米，照片里的球会更高吗？",
+        "tryIt": "依次选 0.7 秒和 1.1 秒。原来都拍到 60 厘米高的球，再比较从松手计时和从落地计时的两台相机。",
+        "shortcode": "cart-bounce"
       },
       {
         "id": "impact",
@@ -144,7 +182,13 @@
         "question": "端点刚好碰墙，两点斜率还等于概率的导数吗？",
         "tryIt": "在两个端点刚好碰墙的预设间切换，比较两点斜率与成功概率的左右斜率。",
         "shortcode": "gradient-lab"
-      },
+      }
+    ]
+  },
+  {
+    "id": "policy",
+    "title": "用 APG 训练控制器",
+    "items": [
       {
         "id": "cart-gain",
         "post": "posts/robotics/dynamics/analytic-policy-gradient/index.md",
@@ -170,12 +214,28 @@
         "shortcode": "cart-stop"
       },
       {
+        "id": "force-loop",
+        "post": "posts/robotics/dynamics/analytic-policy-gradient/index.md",
+        "label": "仿真步数与调参",
+        "question": "引擎每秒从 5 步加到 6 步，为什么推力要往反方向调？",
+        "tryIt": "先选 5 步，再选 6 步。找出哪次调参只在训练模型里更准，换用平均速度复算却更差。",
+        "shortcode": "cart-force"
+      },
+      {
         "id": "apg",
         "post": "posts/robotics/dynamics/analytic-policy-gradient/index.md",
-        "label": "解析策略梯度 APG",
-        "question": "同一条轨迹为什么给出相反的更新方向？",
+        "label": "截断反传",
+        "question": "切断两步之间的联系，为什么会把增益调反？",
         "tryIt": "将第二步目标从 1 改成 0，比较完整梯度和截断梯度，再看各自更新一次后的真实损失。",
         "shortcode": "gradient-lab"
+      },
+      {
+        "id": "control-period",
+        "post": "posts/robotics/dynamics/analytic-policy-gradient/index.md",
+        "label": "仿真步长与控制周期",
+        "question": "多算一步，也要多发一次指令吗？",
+        "tryIt": "把 0.4 秒拆成两步。先看两车谁更快，再把总时间改成 0.5 秒，比较速度差是扩大还是缩小。",
+        "shortcode": "cart-period"
       },
       {
         "id": "cart-vote",
@@ -186,36 +246,20 @@
         "shortcode": "cart-compare"
       },
       {
+        "id": "target-width",
+        "post": "posts/robotics/dynamics/analytic-policy-gradient/index.md",
+        "label": "投球精度",
+        "question": "把高分区收窄，APG 和 PPO 谁的梯度估计更稳？",
+        "tryIt": "固定每批 32 次，先试半径 2 和 0.1。再把每批次数增到 128，比较平均斜率和两种标准误。",
+        "shortcode": "target-width"
+      },
+      {
         "id": "clipping",
         "post": "posts/robotics/dynamics/analytic-policy-gradient/index.md",
         "label": "PPO 裁剪",
         "question": "两个概率比都越界，PPO 还会更新吗？",
         "tryIt": "先只裁一项，再让概率比向相反方向越界，核对每个动作的梯度贡献。",
         "shortcode": "gradient-lab"
-      },
-      {
-        "id": "residual",
-        "post": "posts/ai/residual-reinforcement-learning/index.md",
-        "label": "残差控制",
-        "question": "补偿偏差为什么可能放大误差？",
-        "tryIt": "分别改常量补偿和反馈增益，观察平衡点与每一步误差倍率。再单独加长采样周期。",
-        "shortcode": "deployment-lab"
-      },
-      {
-        "id": "grasp",
-        "post": "posts/ai/robust-regression-loss/index.md",
-        "label": "夹指对称性",
-        "question": "偏了 179°，应该往哪边转？",
-        "tryIt": "保持预测角度和 Huber 阈值不变，切换夹指是否可互换，比较最短角和导数符号。",
-        "shortcode": "grasp-angle"
-      },
-      {
-        "id": "penalty",
-        "post": "posts/ai/robust-regression-loss/index.md",
-        "label": "鲁棒损失",
-        "question": "离群读数还会推着预测量走吗？",
-        "tryIt": "让预测值从 20 mm 出发，把读数从 20.5 mm 改到 23 mm。比较 Tukey 和 Huber 更新后的数值。",
-        "shortcode": "loss-step"
       }
     ]
   },
@@ -277,6 +321,30 @@
     "id": "learning",
     "title": "追踪梯度和训练信号",
     "items": [
+      {
+        "id": "policy-baseline",
+        "post": "posts/rl/index.md",
+        "label": "策略梯度基线",
+        "question": "减去平均得分，梯度的波动一定会变小吗？",
+        "tryIt": "先让小车左右转的机会各占一半，再把右转概率改为 90%。比较两列梯度的均值和方差。",
+        "shortcode": "policy-baseline"
+      },
+      {
+        "id": "route-change",
+        "post": "posts/rl/index.md",
+        "label": "旧路线与新策略",
+        "question": "按旧路线估计能多得分，换策略后为什么反而少了？",
+        "tryIt": "把下路概率调高 5 和 50 个百分点，同时调低到站后的扫码概率。比较两次到站频率对平均回报的影响。",
+        "shortcode": "route-change"
+      },
+      {
+        "id": "ppo-ratio",
+        "post": "posts/rl/index.md",
+        "label": "PPO 概率比",
+        "question": "两条概率比都越界，裁剪就一定会改变目标吗？",
+        "tryIt": "把新策略的右转概率在 30% 和 70% 之间切换，再看恰好为 60% 时，往两边调的效果是否相同。",
+        "shortcode": "ppo-ratio"
+      },
       {
         "id": "gradient",
         "post": "posts/ai/supermimic/index.md",

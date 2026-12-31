@@ -1,7 +1,7 @@
 ---
 title: "机器人阻抗控制：从弹簧阻尼模型到笛卡尔力矩控制"
 date: 2026-09-03
-lastmod: 2026-12-27
+lastmod: 2026-12-30
 draft: false
 math: true
 tags: ["Robotics", "Control", "Impedance Control", "Pinocchio"]
@@ -21,11 +21,13 @@ related_posts:
   - "/posts/pid"
 ---
 
-让机械臂擦桌子。桌面比模型里高了几毫米，夹爪碰到桌面后还要继续往下压吗？我们可以规定它遇到阻力时让开多少、让得多快。
+让机械臂拿着海绵擦桌子。桌面比模型里高了几毫米，海绵提前碰到了桌面。这时你最想知道的，可能是**桌面再往上顶一点，机械臂会让开多少，多久能停稳？**
 
 <!-- reading-guide -->
 
-阻抗控制不直接要求机器人严格跟踪某条位置轨迹，而是规定“运动误差与交互力之间应该呈现怎样的动态关系”。它让机器人表现得像一个可调的质量—弹簧—阻尼系统，常用于装配、打磨、拖动示教、人机协作和接触任务。
+想象在机械臂末端和目标位置之间装一根弹簧。桌面把末端向上推，弹簧就把它往回拉。只靠弹簧，松手后可能来回振荡。再加一个阻尼器，运动就会逐渐平息。
+
+**阻抗控制**把这种手感写进控制器。给定外力，末端偏离目标多少、运动多快，取决于设定的刚度、阻尼和惯性。擦桌子、装配、打磨、拖动示教和人机协作都需要考虑这种关系。
 
 阻抗控制中的 $M(q)$、$g(q)$、payload 和摩擦模型从哪里来，以及如何通过数据得到并验证，可参考[机器人动力学参数辨识专题]({{< relref "/posts/robotics/dynamics/parameter-identification" >}})。本文只讨论这些模型量进入阻抗控制后的使用方式。
 
@@ -41,31 +43,36 @@ related_posts:
 | 从需求计算参数 | 第 8 节：整定算例、离散极点和故障排查 |
 | 准备真机测试 | 第 9～10 节：状态机、安全保护和量化验收 |
 
-页面会根据屏幕宽度自动缩放正文、表格和图片；对于标注较密的技术图，还可以点击进入站点统一的放大视图查看细节。
+如果只想弄清楚外力和回正力的正负号，先沿着桌面的竖直方向算一遍。第 4 节再把这件事推广到同时包含平移和旋转的六维情形。
 
 ## 1. 阻抗控制到底控制什么
 
-理想笛卡尔阻抗关系为：
+取向上为正方向，用 $x_d$ 表示目标高度，用 $x$ 表示实际高度。桌面把末端向上推时，$x$ 比 $x_d$ 大，位移偏差 $\delta x$ 为正。理想的笛卡尔阻抗模型把外力分成三项。
 
-$$M_d\delta\ddot x+D_d\delta\dot x+K_d\delta x=F_{ext},
-\qquad \delta x=x-x_d$$
+$$
+\begin{gathered}
+\delta x=x-x_d\\
+M_d\delta\ddot x+D_d\delta\dot x+K_d\delta x=F_{ext}
+\end{gathered}
+$$
 
 ![阻抗控制的虚拟质量弹簧阻尼原理](assets/impedance-principle-v2.webp)
 
-其中 $\delta x=x-x_d$ 是相对目标的位移，$M_d$、$D_d$、$K_d$ 分别是期望惯性、阻尼和刚度，$F_{ext}$ 是外部作用力。直观上：
+从公式右端的 $F_{ext}$ 开始读，它表示环境施加在机器人上的外力。左边三项分别与相对加速度、相对速度和位移偏差有关。
 
-- $K_d$ 决定机器人偏离目标位置时“推回去”的力度；
-- $D_d$ 抑制振荡并决定响应快慢；
-- $M_d$ 决定机器人表现出的惯性感；
-- 外力越大，允许产生的位移或动态响应越明显。
+- **惯性** $M_d$ 决定了同样的净驱动力能产生多大加速度。
+- **阻尼** $D_d$ 决定相对运动受到多大阻力，影响振荡和停稳时间。
+- **刚度** $K_d$ 决定偏离同样距离时，弹簧产生多大的回正力。
 
-这里 $F_{ext}$ 表示环境施加在机器人上的外力，$\delta x$ 表示机器人相对目标的位移。控制器内部后文采用回正误差 $e=x_d-x=-\delta x$。区分这两个量可以避免把“外力导致的位移方向”和“弹簧控制力方向”混为一谈。
-
-在静态且速度为零时：
+先让目标保持不动，等末端也停稳。前两项都变成零，只剩下弹簧这一项。
 
 $$F_{ext}=K_d\delta x$$
 
-因此一维刚度为 $1000\,\mathrm{N/m}$ 时，$10\,\mathrm{N}$ 的恒定外力对应约 $10\,\mathrm{mm}$ 的静态位移。这个关系适合建立直觉，但真实机器人还受到重力补偿、摩擦、限幅和环境刚度影响。
+假设一维刚度为 $1000\,\mathrm{N/m}$，桌面向上施加 $10\,\mathrm N$ 的恒力。把 10 除以 1000，得到 $0.01\,\mathrm m$，也就是向上偏了 10 毫米。
+
+**同样这 10 毫米，写进控制器为什么带负号？** 描述实际位置时，$\delta x=x-x_d$ 是正 10 毫米。计算回正力时，用的是从当前位置指向目标的误差 $e=x_d-x=-\delta x$，即负 10 毫米。弹簧向下拉 10 牛，与桌面向上的力平衡。
+
+这个算例只描述理想静态关系。真实机器人还受到重力补偿、摩擦、限幅和环境刚度影响。
 
 ### 1.1 本文统一使用的符号
 
@@ -81,6 +88,7 @@ $$F_{ext}=K_d\delta x$$
 | $\Lambda$ | 操作空间惯量 | 平移与旋转混合单位 |
 | $M_d,D_d,K_d$ | 期望惯量、阻尼、刚度 | 按平移/旋转方向区分 |
 | $J^{\#},N$ | 动态一致广义逆与零空间投影 | 与任务、关节维度一致 |
+{.table-compact}
 
 六维量同时包含平移和旋转分量，因此不能只写“单位为 N”或直接比较平移、旋转增益的数值。本文默认下标 $d$ 表示 desired，$ext$ 表示环境施加在机器人上的 external wrench。
 
@@ -89,9 +97,11 @@ $$F_{ext}=K_d\delta x$$
 将位置误差写成六维向量，不意味着可以直接计算 $\|e\|_2$：前三维是 m，后三维是 rad；wrench 的前三维是 N，后三维是 N·m。若确实需要单一指标，可以先选择具有任务意义的特征长度 $\ell$，定义：
 
 $$
-e_s=\begin{bmatrix}e_p\\ \ell e_R\end{bmatrix},\qquad
-v_s=\begin{bmatrix}v\\ \ell\omega\end{bmatrix},\qquad
+\begin{gathered}
+e_s=\begin{bmatrix}e_p\\ \ell e_R\end{bmatrix}\\
+v_s=\begin{bmatrix}v\\ \ell\omega\end{bmatrix}\\
 F_s=\begin{bmatrix}f\\ \mu/\ell\end{bmatrix}
+\end{gathered}
 $$
 
 这样 $e_s$ 的所有分量具有长度尺度，$F_s$ 的所有分量具有力尺度，而且功率保持不变：
@@ -120,7 +130,12 @@ $S=\operatorname{diag}(I_3,\ell I_3)$ 将 twist 归一化，应对 $J_s=SJ$ 监�
 
 最基本的关节阻抗形式是：
 
-$$\tau=K_q(q_d-q)+D_q(\dot q_d-\dot q)+\tau_{ff}$$
+$$
+\begin{aligned}
+\tau&=K_q(q_d-q)\\
+&\quad+D_q(\dot q_d-\dot q)+\tau_{ff}
+\end{aligned}
+$$
 
 $\tau_{ff}$ 可以包含重力、科氏/离心力和期望加速度前馈：
 
@@ -265,8 +280,10 @@ F=\begin{bmatrix}f\\\mu\end{bmatrix}$$
 这里的“工具控制点”不一定等于 URDF 末端 frame 或力传感器原点。记传感器原点为 $S$、控制点为 $P$，并明确令 $r=p_P-p_S$ **从传感器指向控制点**。所有量用同一组坐标轴表达时，同一个 wrench 换算到控制点应为：
 
 $$
-f_P=f_S=f,\qquad
-\mu_P=\mu_S-r\times f
+\begin{aligned}
+f_P&=f_S=f\\
+\mu_P&=\mu_S-r\times f
+\end{aligned}
 $$
 
 例如 $r=[0,0,0.1]^T$ m，纯力 $f=[10,0,0]^T$ N 恰好作用于控制点且不附带力偶，则传感器原点处力矩为 $\mu_S=r\times f=[0,1,0]^T$ N·m；换到控制点后 $\mu_P=0$。若误用加号，会错误地得到 2 N·m。改变 $r$ 的方向时公式符号也须改变；完整坐标变换还需旋转坐标轴，可对照 [Jacobian 的 wrench 对偶检查]({{< relref "/posts/robotics/kinematics/jacobian" >}}#reference-point-duality)。
@@ -308,7 +325,12 @@ $$M(q)\ddot q+h(q,\dot q)=\tau+J^TF_{ext}$$
 
 $h$ 汇总科氏、离心和重力项。忽略零空间并假设任务满秩，可将其写成操作空间形式：
 
-$$\Lambda(q)\ddot x+\mu(q,\dot q)+p(q)=F_{ctrl}+F_{ext}$$
+$$
+\begin{gathered}
+\Lambda(q)\ddot x+\mu(q,\dot q)+p(q)\\
+=F_{ctrl}+F_{ext}
+\end{gathered}
+$$
 
 机器人质量矩阵为 $M(q)$，末端雅可比为 $J(q)$，操作空间惯量为：
 
@@ -316,8 +338,12 @@ $$\Lambda(q)=\left(JM^{-1}J^T\right)^{-1}$$
 
 最直接的逆动力学阻抗令：
 
-$$F_{ctrl}=\mu+p+\Lambda\ddot x_d
--D_d\delta\dot x-K_d\delta x$$
+$$
+\begin{aligned}
+F_{ctrl}&=\mu+p+\Lambda\ddot x_d\\
+&\quad-D_d\delta\dot x-K_d\delta x
+\end{aligned}
+$$
 
 代回操作空间动力学后得到：
 
@@ -350,11 +376,21 @@ $M_d\delta\ddot x+D_d\delta\dot x+K_d\delta x=F_{ext}$；外力通道仍受到�
 
 较简单的实现直接将弹簧—阻尼输出视为期望 wrench：
 
-$$F_{cmd}=K_de+D_d\dot e,\qquad \tau_{task}=J^TF_{cmd}$$
+$$
+\begin{aligned}
+F_{cmd}&=K_de+D_d\dot e\\
+\tau_{task}&=J^TF_{cmd}
+\end{aligned}
+$$
 
-这种形式直观、计算量较低，常用于已具备重力补偿的力矩接口。另一种形式先把阻抗输出解释为虚拟系统中的“驱动力”，通过 $M_d^{-1}$ 得到期望加速度，再使用 $\Lambda$ 进行操作空间惯量整形：
+这种形式直观、计算量较低，常用于已具备重力补偿的力矩接口。另一种形式先把阻抗输出解释为虚拟系统中的“驱动力”，通过 $M_d^{-1}$ 得到虚拟系统的加速度 $a_v$，再使用 $\Lambda$ 进行操作空间惯量整形：
 
-$$\tau_{task}=J^T\Lambda\left[M_d^{-1}(K_de+D_d\dot e)-\dot J\dot q\right]$$
+$$
+\begin{aligned}
+a_v&=M_d^{-1}(K_de+D_d\dot e)\\
+\tau_{task}&=J^T\Lambda(a_v-\dot J\dot q)
+\end{aligned}
+$$
 
 两种形式中的 $K,D$ 数值含义不完全相同，不能直接复制参数。阅读或移植控制器时，应先确认中间量究竟表示 wrench、加速度还是已经经过操作空间惯量整形的 wrench。
 
@@ -362,12 +398,22 @@ $$\tau_{task}=J^T\Lambda\left[M_d^{-1}(K_de+D_d\dot e)-\dot J\dot q\right]$$
 
 实际接触任务通常不希望六个方向使用相同刚度。例如插孔时，可以沿插入轴设置较低刚度以顺应接触，横向设置适中刚度用于对准，绕插入轴设置较低旋转刚度避免卡死：
 
-$$K_T=\operatorname{diag}(k_x,k_y,k_z,k_{rx},k_{ry},k_{rz})$$
+$$
+\begin{aligned}
+K_p&=\operatorname{diag}(k_x,k_y,k_z)\\
+K_r&=\operatorname{diag}(k_{rx},k_{ry},k_{rz})\\
+K_T&=\operatorname{diag}(K_p,K_r)
+\end{aligned}
+$$
 
 这里的 $K_T$ 通常定义在工具或任务坐标系 $T$ 中。若控制误差和 wrench 在基坐标系 $B$ 中表达，需要使用伴随变换将刚度、阻尼和误差一致地转换，不能仅旋转平移的三个对角元素。对只考虑同一点纯旋转的简化情形，可写成：
 
-$$K_B=\mathcal R K_T\mathcal R^T,\qquad
-\mathcal R=\operatorname{diag}(R_{BT},R_{BT})$$
+$$
+\begin{aligned}
+\mathcal R&=\operatorname{diag}(R_{BT},R_{BT})\\
+K_B&=\mathcal R K_T\mathcal R^T
+\end{aligned}
+$$
 
 当坐标原点也发生平移时，应使用完整的 wrench/twist 伴随变换。否则力与力矩之间的耦合会被遗漏。
 
@@ -431,15 +477,20 @@ $$
 但只要表面位置、环境刚度或工具长度发生变化，实际力就会偏离 $f_{z,d}$。因此“设置一个位置偏移”不是严格的力控制，也不能用力矩限幅代替接触力上限。需要稳定保持指定法向力时，应测量或可靠估计 $f_z$，在法向使用力反馈；其余方向仍可使用阻抗：
 
 $$
-S=\operatorname{diag}(1,1,0,1,1,1),\qquad
-F=S F_{imp}+(I-S)F_{force}
+\begin{aligned}
+S&=\operatorname{diag}(1,1,0,1,1,1)\\
+F&=S F_{imp}+(I-S)F_{force}
+\end{aligned}
 $$
 
 这里假设六维顺序是 `[x,y,z,rx,ry,rz]`，因此第三维由力环负责。一个简单法向力环可写成：
 
 $$
-f_{force,z}=f_{ff,z}+k_{pf}(f_{z,d}-\hat f_z)
-+k_{if}\int(f_{z,d}-\hat f_z)\,dt
+\begin{aligned}
+e_f&=f_{z,d}-\hat f_z\\
+f_{force,z}&=f_{ff,z}+k_{pf}e_f\\
+&\quad+k_{if}\int e_f\,dt
+\end{aligned}
 $$
 
 该式只展示结构。这里 $f_{z,d}$ 与 $\hat f_z$ 都采用“机器人对环境”的方向；若传感器估计输出的是前文的环境对机器人外力，须先使用 $\hat f_z=-\hat F_{ext,z}$，并统一坐标轴和作用点。力环增益不能照搬位置阻抗增益，两者单位和闭环对象都不同，实际反馈方向仍需在受控条件下验证。
@@ -468,9 +519,11 @@ $$
 为了让无外力的理想系统具有正的储能和耗散，通常要求：
 
 $$
-M_d=M_d^T\succ0,\qquad
-K_d=K_d^T\succeq0,\qquad
-D_d=D_d^T\succeq0
+\begin{aligned}
+M_d&=M_d^T\succ0\\
+K_d&=K_d^T\succeq0\\
+D_d&=D_d^T\succeq0
+\end{aligned}
 $$
 
 对应的候选储能函数为：
@@ -517,10 +570,14 @@ $\tau_{model}$ 是否需要单独包含重力/科氏补偿，取决于任务 wre
 
 $$\tau_{null}=N^T\left(-k_n\nabla_qV(q)-D_n\dot q\right)$$
 
-常见代价包括偏离中间关节位置、接近软限位以及可操作度降低。例如一个简单的归一化关节居中代价为：
+常见代价包括偏离中间关节位置、接近软限位以及可操作度降低。先把关节偏离中点的距离除以它的行程，得到无量纲偏移 $u_i$。把各关节的偏移平方求和，就得到一种关节居中代价。
 
-$$V_{center}(q)=\frac{1}{2}\sum_i
-\left(\frac{q_i-q_{mid,i}}{q_{max,i}-q_{min,i}}\right)^2$$
+$$
+\begin{aligned}
+u_i&=\frac{q_i-q_{mid,i}}{q_{max,i}-q_{min,i}}\\
+V_{center}(q)&=\frac{1}{2}\sum_i u_i^2
+\end{aligned}
+$$
 
 靠近机械限位时可以使用增长更快的 barrier，但梯度必须限幅并在软限位内提前生效。零空间投影只表示理想模型下不影响主任务；模型误差、数值伪逆、离散延迟和饱和仍会造成耦合。因此零空间力矩、变化率和势函数梯度都需要独立限制，并在主任务误差或奇异性增大时降低权重。
 
@@ -616,20 +673,23 @@ $$\tau_{target}=\tau_{task}+\tau_{nullspace}$$
 
 ### 6.1 输出保护的正确顺序
 
-设本周期未经限制的力矩为 $\tau_{raw,k}$，上一周期真正发送给驱动器的命令为 $\tau_{cmd,k-1}$。先限制单周期变化量：
+设本周期未经限制的力矩为 $\tau_{raw,k}$，上一周期真正发送给驱动器的命令为 $\tau_{cmd,k-1}$。先算本周期最多能改多少，记为 $r$。把期望变化量 $\delta_k$ 限制在这个范围内。
 
 $$
-\Delta\tau_k=\operatorname{clip}
-\left(\tau_{raw,k}-\tau_{cmd,k-1},
--\dot\tau_{max}\Delta t,\dot\tau_{max}\Delta t\right)
+\begin{aligned}
+r&=\dot\tau_{max}\Delta t\\
+\delta_k&=\tau_{raw,k}-\tau_{cmd,k-1}\\
+\Delta\tau_k&=\operatorname{clip}(\delta_k,-r,r)
+\end{aligned}
 $$
 
-再应用绝对力矩限制：
+把允许的变化量加回上一条命令，得到临时值 $\tau_*$。最后再检查绝对力矩限制。
 
 $$
-\tau_{cmd,k}=\operatorname{clip}
-\left(\tau_{cmd,k-1}+\Delta\tau_k,
--\tau_{max},\tau_{max}\right)
+\begin{aligned}
+\tau_*&=\tau_{cmd,k-1}+\Delta\tau_k\\
+\tau_{cmd,k}&=\operatorname{clip}(\tau_*,-\tau_{max},\tau_{max})
+\end{aligned}
 $$
 
 下一周期必须以 $\tau_{cmd,k}$ 而不是 $\tau_{raw,k}$ 为变化率限制的起点。若驱动层还会执行更严格的动态限幅，最好读取或估计其实际接受的命令，否则上层控制器会误以为期望 wrench 已经执行。
@@ -649,12 +709,13 @@ $$
 
 $$c=J^Ta$$
 
-对每个关节的非对称力矩限制 $\tau_{min,i}\le\tau_i\le\tau_{max,i}$，都可得到一个标量区间：
+对每个关节的非对称力矩限制 $\tau_{min,i}\le\tau_i\le\tau_{max,i}$，都可得到一个标量区间。先看 $c_i>0$ 的情形，下面两行必须同时成立。
 
 $$
-\frac{\tau_{min,i}-\tau_{fixed,i}}{c_i}
-\le f\le
-\frac{\tau_{max,i}-\tau_{fixed,i}}{c_i},\qquad c_i>0
+\begin{aligned}
+f&\ge\frac{\tau_{min,i}-\tau_{fixed,i}}{c_i}\\
+f&\le\frac{\tau_{max,i}-\tau_{fixed,i}}{c_i}
+\end{aligned}
 $$
 
 当 $c_i<0$ 时交换上下界；当 $c_i\approx0$ 时，该关节不限制这个方向的 $f$，但仍需确认 $\tau_{fixed,i}$ 自身没有越界。所有关节区间取交集后得到 $[f_{min},f_{max}]$。若交集为空，说明仅固定项就已冲突，或者当前构型无法在约束内产生该方向的 wrench，控制器应降级而不是继续裁剪。
@@ -670,27 +731,30 @@ $$
 
 第二个关节先成为瓶颈。实际命令还应乘小于 1 的安全系数，并为模型误差、摩擦、碰撞瞬态和底层控制器保留余量。
 
-同样的方法也可纳入力矩变化率限制：先将本周期允许区间收紧为
+再考虑力矩变化率。把上一条命令 $\tau_{cmd,k-1}$ 简写为 $\tau_{prev}$，单周期变化上限仍记为 $r=\dot\tau_{max}\Delta t$。绝对力矩范围 $I_1$ 和本周期可达范围 $I_2$ 必须同时满足。
 
 $$
-[\tau_{lower,k},\tau_{upper,k}]
-=[\tau_{min},\tau_{max}]
-\cap[\tau_{cmd,k-1}-\dot\tau_{max}\Delta t,
-      \tau_{cmd,k-1}+\dot\tau_{max}\Delta t]
+\begin{gathered}
+I_1=[\tau_{min},\tau_{max}]\\
+I_2=[\tau_{prev}-r,\tau_{prev}+r]\\
+[\tau_{lower,k},\tau_{upper,k}]=I_1\cap I_2
+\end{gathered}
 $$
 
-再计算 $f$ 的区间。这样得到的是“本周期能够实现多少”，可能显著小于静态力矩上限。$J(q)$ 和 $\tau_{fixed}$ 都随状态变化，因此可行区间需要在线更新；配置中的 `wrench_abs_limit` 只应作为额外的任务级上限。
+用两者的交集计算 $f$ 的区间。这样得到的是“本周期能够实现多少”，可能显著小于静态力矩上限。$J(q)$ 和 $\tau_{fixed}$ 都随状态变化，因此可行区间需要在线更新；配置中的 `wrench_abs_limit` 只应作为额外的任务级上限。
 
 这里的 $a$ 应代表物理意义明确的纯力轴或纯力矩轴。不要把 N 与 N·m 混在同一个欧氏单位向量里归一化。一般六维 wrench、多方向优先级和零空间同时存在时，应改用带约束 QP；上述一维区间法适合快速检查单方向接触力是否可能实现。
 
 ### 6.2 积分项与 anti-windup
 
-最简单的积分状态更新为：
+先把本周期的误差积分加到旧值上，得到 $z_k$。限幅后的 $\eta_k$ 才会进入下一周期。
 
 $$
-\eta_k=\operatorname{clip}
-\left(\eta_{k-1}+e_k\Delta t,-\eta_{max},\eta_{max}\right),
-\qquad F_i=K_i\eta_k
+\begin{aligned}
+z_k&=\eta_{k-1}+e_k\Delta t\\
+\eta_k&=\operatorname{clip}(z_k,-\eta_{max},\eta_{max})\\
+F_i&=K_i\eta_k
+\end{aligned}
 $$
 
 仅限制 $\eta$ 的大小还不够：当关节力矩已经饱和时，积分仍可能继续朝错误方向累积。常见处理有两种：
@@ -711,8 +775,10 @@ $$
 阻尼项直接使用速度，因此编码器差分噪声会被 $D_d$ 放大为力矩噪声。若驱动器没有提供质量足够的关节速度，可以先差分再低通：
 
 $$
-\dot q_k^{raw}=\frac{q_k-q_{k-1}}{\Delta t_k},\qquad
-\dot q_k^f=\alpha_k\dot q_{k-1}^f+(1-\alpha_k)\dot q_k^{raw}
+\begin{aligned}
+\dot q_k^{raw}&=\frac{q_k-q_{k-1}}{\Delta t_k}\\
+\dot q_k^f&=\alpha_k\dot q_{k-1}^f+(1-\alpha_k)\dot q_k^{raw}
+\end{aligned}
 $$
 
 一阶低通系数应由实际周期和截止频率计算：
@@ -812,17 +878,21 @@ final position:               -0.000000 m
 这组参数对应的自然频率和阻尼比为：
 
 $$
-f_n=\frac{1}{2\pi}\sqrt{\frac{K_d}{M_d}}
-\approx3.56\,\mathrm{Hz},\qquad
-\zeta=\frac{D_d}{2\sqrt{M_dK_d}}\approx0.894
+\begin{aligned}
+f_n&=\frac{1}{2\pi}\sqrt{\frac{K_d}{M_d}}
+\approx3.56\,\mathrm{Hz}\\
+\zeta&=\frac{D_d}{2\sqrt{M_dK_d}}\approx0.894
+\end{aligned}
 $$
 
 $\zeta$ 略小于 1，因此响应较快并只有很小超调。示例峰值约为
 $10.013\,\mathrm{mm}$，相对 $10\,\mathrm{mm}$ 静态值的超调约为：
 
 $$
-M_p=\frac{x_{peak}-x_{ss}}{x_{ss}}\times100\%
-\approx0.13\%
+\begin{aligned}
+M_p&=\frac{x_{peak}-x_{ss}}{x_{ss}}\times100\%\\
+&\approx0.13\%
+\end{aligned}
 $$
 
 若只将刚度提高到 $2000\,\mathrm{N/m}$，同样的外力会把静态位移减为 $5\,\mathrm{mm}$，但在质量和阻尼不变时，自然频率升高、阻尼比下降，响应可能更容易超调。若希望保持相同阻尼比，应同步按 $D_d\propto\sqrt{K_d}$ 调整阻尼。这个例子说明“刚度更高”不仅改变静态柔顺度，也同时改变闭环动态。
@@ -916,7 +986,10 @@ Eigen::VectorXd task_torque = J.transpose() * task_wrench;
 Pinocchio 的 `getFrameAcceleration()` 返回空间加速度，而控制点位置 $p$ 的二阶导数是经典线加速度。二者的线性部分并不总是相同。对同一点且采用相容表达时，有：
 
 $$
-a_{classic,linear}=a_{spatial,linear}+\omega\times v_{linear}
+\begin{gathered}
+a_{classic,linear}\\
+=a_{spatial,linear}+\omega\times v_{linear}
+\end{gathered}
 $$
 
 因此末端同时旋转和平移时，不能把 `getFrameAcceleration(...).linear()` 直接当作 $\ddot p$。[Pinocchio 官方 frame API](https://gepettoweb.laas.fr/doc/stack-of-tasks/pinocchio/master/doxygen-html/frames_8hpp_source.html)为此单独提供了 `getFrameClassicalAcceleration()`，其说明明确包含离心效应。
@@ -973,8 +1046,10 @@ Eigen::VectorXd tau_inverse_dynamics =
 其理想刚体含义是：
 
 $$
-\tau_{inverse\ dynamics}
+\begin{gathered}
+\tau_{inverse\ dynamics}\\
 =M(q)\ddot q_d+C(q,\dot q)\dot q+g(q)
+\end{gathered}
 $$
 
 当 `desired_joint_acceleration` 为零时，RNEA 的刚体部分与 `nonLinearEffects` 对应；它并不包含 URDF 刚体模型之外的摩擦、线缆力或驱动器内部补偿。
@@ -1065,7 +1140,10 @@ safety:
 `contact` 将第 4.4 节和图中的接触状态参数落实到配置。`normal_axis` 给出任务 frame 中的期望接触方向，力目标使用非负幅值，实际符号由该方向与 `wrench_sign` 共同确定。示例关闭接触力控制，因此目标幅值为零，但仍保留检测和安全阈值供回放测试。开启后必须满足：
 
 $$
-F_{off}<F_{on}<F_{allowed\ peak}<F_{emergency}
+\begin{gathered}
+F_{off}<F_{on}<F_{allowed\ peak}\\
+F_{allowed\ peak}<F_{emergency}
+\end{gathered}
 $$
 
 目标作业力还必须不高于允许峰值。`allowed_peak_force_n` 用于受控降级或退出，`emergency_force_n` 用于立即进入经验证的安全路径，两者不能合并。阈值比较通常针对期望法向投影的幅值；反方向力、切向力或合 wrench 超限仍需独立安全检查，不能因法向符号不匹配而被忽略。
@@ -1114,6 +1192,7 @@ valid: impedance_example.yaml
 | 虚拟质量 $M_d$ | 响应更平缓、加速度更小 | 接触响应迟缓，需要更大力矩维持带宽 |
 | 积分 $K_i$ | 减少恒定扰动造成的稳态误差 | windup、接触力持续增大 |
 | 零空间刚度 $K_n$ | 更积极保持偏好关节姿态 | 与主任务耦合，接近限位时产生大力矩 |
+{.table-compact}
 
 ### 8.1 从任务指标反推参数：一个算例
 
@@ -1134,9 +1213,11 @@ $$
 再由 $k_z=m_{d,z}\omega_n^2$ 反推虚拟质量，其中 $\omega_n=2\pi f_n$：
 
 $$
-m_{d,z}=\frac{k_z}{(2\pi f_n)^2}
-=\frac{2000}{(2\pi\times3)^2}
-\approx5.63\,\mathrm{kg}
+\begin{aligned}
+m_{d,z}&=\frac{k_z}{(2\pi f_n)^2}\\
+&=\frac{2000}{(2\pi\times3)^2}\\
+&\approx5.63\,\mathrm{kg}
+\end{aligned}
 $$
 
 临界阻尼为：
@@ -1165,13 +1246,10 @@ $$
 一维无外力阻抗可以写成状态空间形式：
 
 $$
-\frac{d}{dt}
-\begin{bmatrix}e\\\dot e\end{bmatrix} =
-\underbrace{\begin{bmatrix}
-0&1\\
--K_d/M_d&-D_d/M_d
-\end{bmatrix}}_{A}
-\begin{bmatrix}e\\\dot e\end{bmatrix}
+\begin{gathered}
+z=\begin{bmatrix}e\\\dot e\end{bmatrix},\qquad\frac{dz}{dt}=Az\\
+A=\begin{bmatrix}0&1\\-K_d/M_d&-D_d/M_d\end{bmatrix}
+\end{gathered}
 $$
 
 若教学示例使用前向 Euler，离散状态矩阵为：
@@ -1227,11 +1305,14 @@ $$f_n=\frac{1}{2\pi}\sqrt{\frac{K_d}{M_d}}$$
 | `FAULT` | 冻结参考、撤销积分并请求安全控制器接管 | 预先验证的安全输出 | 人工复位且故障已消除 |
 {.table-readable}
 
-进入 `ARMING` 时应令 $x_d=x$、$q_n=q$，并把上一控制器的实际输出作为力矩斜坡起点。这样初始误差为零，不会因为目标仍停留在旧值而产生瞬时弹簧力。目标、刚度、阻尼和选择矩阵都应经过连续插值：
+进入 `ARMING` 时应令 $x_d=x$、$q_n=q$，并把上一控制器的实际输出作为力矩斜坡起点。这样初始误差为零，不会因为目标仍停留在旧值而产生瞬时弹簧力。目标、刚度、阻尼和选择矩阵都应经过连续插值。以单个标量为例，令 $b=\Delta u_{max}$ 表示每个周期允许改变的最大幅度。
 
 $$
-u_k=u_{k-1}+\operatorname{clip}
-\left(u_k^{target}-u_{k-1},-\Delta u_{max},\Delta u_{max}\right)
+\begin{aligned}
+d_k&=u_k^{target}-u_{k-1}\\
+\Delta u_k&=\operatorname{clip}(d_k,-b,b)\\
+u_k&=u_{k-1}+\Delta u_k
+\end{aligned}
 $$
 
 这里的 $u$ 可以表示目标位姿的平移分量、单个刚度元素或允许力矩上限。姿态目标应在 $SO(3)$ 上插值，不能直接逐元素插值旋转矩阵。
@@ -1240,12 +1321,11 @@ $$
 $f_n=a_f^T\hat f_{ext}$，再同时检查其方向、末端法向速度和持续时间，并使用不同的进入/退出阈值形成滞回：
 
 $$
-\begin{aligned}
-\text{enter contact}:&\quad |f_n|>F_{on}
-\text{ 持续 }T_{on}\\
-\text{leave contact}:&\quad |f_n|<F_{off}
-\text{ 持续 }T_{off},\qquad F_{off}<F_{on}
-\end{aligned}
+\begin{gathered}
+\text{进入}\quad |f_n|>F_{on}\ \text{持续 }T_{on}\\
+\text{退出}\quad |f_n|<F_{off}\ \text{持续 }T_{off}\\
+F_{off}<F_{on}
+\end{gathered}
 $$
 
 这里使用绝对值只表示检测接触存在；进入力控前还必须确认 $f_n$ 的符号符合预期接触方向。若任务需要检测任意方向碰撞，应使用分别具有 N 和 N·m 单位的逐轴阈值，或按第 1.2 节缩放后的 wrench 指标，不能直接对原始六维 wrench 求欧氏范数。
@@ -1327,9 +1407,10 @@ $$
 忽略阻尼、控制延迟、结构高频模态和主动卸载，仅用能量守恒估算，接近速度 $v_0$ 对应的碰撞峰值约为：
 
 $$
-\frac{1}{2}m_{eff}v_0^2\approx\frac{F_{peak}^2}{2K_{eq}},
-\qquad
+\begin{gathered}
+\frac{1}{2}m_{eff}v_0^2\approx\frac{F_{peak}^2}{2K_{eq}}\\
 F_{peak}\approx v_0\sqrt{m_{eff}K_{eq}}
+\end{gathered}
 $$
 
 该式不是安全认证模型，但能说明三个直接结论：速度翻倍会近似使峰值力翻倍；高等效质量构型更难安全停止；环境越硬，降低机器人刚度越重要，但不能替代限速。若试验给定允许碰撞力 $F_{allow}$，一个保守候选速度起点为：
@@ -1373,8 +1454,10 @@ $$P=F^Tv$$
 先看固定目标 $x_d=0$、常量质量 $m$ 的一维连续模型：
 
 $$
-m\ddot x+d\dot x+k(t)x=F_{ext},\qquad
+\begin{gathered}
+m\ddot x+d\dot x+k(t)x=F_{ext}\\
 V=\frac12m\dot x^2+\frac12k(t)x^2.
+\end{gathered}
 $$
 
 沿运动求导，得到：
@@ -1388,7 +1471,10 @@ $$
 让外部约束将弹簧保持在 $x=10\,\mathrm{mm}$、$\dot x=0$，把刚度从 $100$ 提高到 $1000\,\mathrm{N/m}$：
 
 $$
-\Delta V=\frac12(1000-100)(0.01)^2=0.045\,\mathrm J.
+\begin{aligned}
+\Delta V&=\frac12(1000-100)(0.01)^2\\
+&=0.045\,\mathrm J.
+\end{aligned}
 $$
 
 在保持阶段，机械端口功 $\int F_{ext}\dot x\,dt$ 和阻尼耗散都为零，增加的 $45\,\mathrm{mJ}$ 来自调参所需的能量供给。将线性斜坡拉长会降低供能功率，但不会消除这笔能量：
@@ -1399,15 +1485,18 @@ $$
 | 1 s | 0.045 W | 45 mJ |
 | 10 s | 0.0045 W | 45 mJ |
 
-能量罐的作用是把这笔供给纳入可追踪的储能预算。只对本例的**固定位置、离散刚度更新**，若罐中能量是 $E$、下限是 $E_{min}$，允许的正向增量可以限制为：
+能量罐的作用是把这笔供给纳入可追踪的储能预算。只对本例的**固定位置、离散刚度更新**，若罐中能量是 $E$、下限是 $E_{min}$，先算出可用能量 $E_u$，再把它换算成刚度增量上限 $B$。把请求的增量和 $B$ 比较，取较小值，再扣除这次更新用掉的能量。以下假设 $x\ne0$。
 
 $$
-\Delta k_{allowed}=\min\!\left(\Delta k_{requested},
-\frac{2\max(0,E-E_{min})}{x^2}\right),\qquad
-E^+=E-\frac12x^2\Delta k_{allowed}.
+\begin{aligned}
+E_u&=\max(0,E-E_{min})\\
+B&=2E_u/x^2\\
+\Delta k_{allowed}&=\min(\Delta k_{requested},B)\\
+E^+&=E-\tfrac12 x^2\Delta k_{allowed}.
+\end{aligned}
 $$
 
-这个式子要求 $x\ne0$；若恰好 $x=0$，本次固定位置更新的弹簧能量代价为零，无需做除法，但仍需满足其他增益和输出约束。设 $E=30\,\mathrm{mJ}$、$E_{min}=5\,\mathrm{mJ}$，可用预算只有 $25\,\mathrm{mJ}$，刚度最多升至 $600\,\mathrm{N/m}$，而非请求的 $1000\,\mathrm{N/m}$。
+若恰好 $x=0$，本次固定位置更新的弹簧能量代价为零，无需做除法，但仍需满足其他增益和输出约束。设 $E=30\,\mathrm{mJ}$、$E_{min}=5\,\mathrm{mJ}$，可用预算只有 $25\,\mathrm{mJ}$，刚度最多升至 $600\,\mathrm{N/m}$，而非请求的 $1000\,\mathrm{N/m}$。
 
 <figure class="article-figure" id="fig-stiffness-energy">
   {{< post-image src="assets/stiffness-energy.png" alt="固定十毫米偏移时，刚度请求从一百升到一千牛每米，能量预算将实际值限制到六百；弹簧势能增加与能量罐减少相抵，总储能保持三十五毫焦" >}}
@@ -1461,12 +1550,13 @@ $$
 e_{rms}=\sqrt{\frac{1}{N}\sum_{k=1}^{N}\lVert p_{d,k}-p_k\rVert^2}
 $$
 
-阶跃响应还应记录最大超调、稳定时间和稳态误差。接触测试的核心不是位置误差最小，而是实测柔顺度是否接近期望值。沿单一方向缓慢施加多个已知外力，可通过直线斜率估计等效柔顺度：
+阶跃响应还应记录最大超调、稳定时间和稳态误差。接触测试的核心不是位置误差最小，而是实测柔顺度是否接近期望值。沿单一方向缓慢施加多个已知外力，用直线斜率估计等效柔顺度。先从力和位移中分别减去各自的均值，得到 $f_k$ 和 $u_k$。
 
 $$
-\hat C=\frac{\sum_k(F_k-\bar F)(\Delta x_k-\overline{\Delta x})}
-{\sum_k(F_k-\bar F)^2},\qquad
-\hat K=\hat C^{-1}
+\begin{gathered}
+f_k=F_k-\bar F,\quad u_k=\Delta x_k-\overline{\Delta x}\\
+\hat C=\frac{\sum_k f_k u_k}{\sum_k f_k^2},\quad \hat K=\hat C^{-1}
+\end{gathered}
 $$
 
 应在摩擦死区之外、饱和之前拟合，并分别进行加载与卸载，以观察迟滞。六维场景可以逐轴测试，也可以拟合 $\Delta x=C F$ 的完整柔顺矩阵，检查非期望轴间耦合。
@@ -1476,16 +1566,20 @@ $$
 静态加载只能验证刚度，不能判断阻尼和表观惯量是否正确。对单一方向施加小幅正弦外力，并记录稳态位移响应：
 
 $$
-F(t)=F_0\sin(\omega t),\qquad
-\delta x(t)=X_0\sin(\omega t-\phi)
+\begin{aligned}
+F(t)&=F_0\sin(\omega t)\\
+\delta x(t)&=X_0\sin(\omega t-\phi)
+\end{aligned}
 $$
 
 对理想二阶阻抗
 $M_d\delta\ddot x+D_d\delta\dot x+K_d\delta x=F$，定义从位移到外力的动态刚度：
 
 $$
-Z_x(j\omega)=\frac{F(j\omega)}{\delta X(j\omega)}
-=K_d-M_d\omega^2+jD_d\omega
+\begin{aligned}
+Z_x(j\omega)&=\frac{F(j\omega)}{\delta X(j\omega)}\\
+&=K_d-M_d\omega^2+jD_d\omega
+\end{aligned}
 $$
 
 因此不同频段提供的信息并不相同：
@@ -1514,11 +1608,13 @@ python3 impedance_frequency_response.py
 $\operatorname{Re}(Z_x)=K_d-M_d\omega^2$ 和
 $\operatorname{Im}(Z_x)=D_d\omega$ 回归参数。脚本末尾会检查估计值与仿真真值的相对误差是否小于 $2\%$。这只是理想线性基线；真机版本还需要窗口函数、相干性、异常区间排除、置信区间和独立重复试验。
 
-运行限制可用占空比表达。例如关节 $i$ 的力矩饱和率为：
+运行限制可用占空比表达。例如，关节 $i$ 的原始力矩幅值超过限值时，记 $b_{i,k}=1$，其余时刻记 0。把这些标记求平均，就得到按采样点计的饱和率。
 
 $$
-d_{sat,i}=\frac{1}{N}\sum_{k=1}^{N}
-\mathbf{1}\left(|\tau_{raw,i,k}|>\tau_{limit,i}\right)
+\begin{aligned}
+b_{i,k}&=\mathbf{1}\left(|\tau_{raw,i,k}|>\tau_{limit,i}\right)\\
+d_{sat,i}&=\frac{1}{N}\sum_{k=1}^{N}b_{i,k}
+\end{aligned}
 $$
 
 同时记录力矩变化率限幅占空比、控制周期的均值与最大值、deadline miss 次数、最小奇异值以及接触峰值力。验收阈值不能脱离机器人和任务统一规定，但必须在试验前写入测试配置，不能看完结果后再修改“通过标准”。最终报告应同时给出中位数、最差值和多次重复试验的离散程度。
@@ -1637,8 +1733,10 @@ $$
 例如采用自然操作空间惯量 $\Lambda$，控制器包含位置和速度误差，但遗漏目标加速度前馈时，运动误差近似满足：
 
 $$
-\Lambda\delta\ddot x+D_d\delta\dot x+K_d\delta x
+\begin{gathered}
+\Lambda\delta\ddot x+D_d\delta\dot x+K_d\delta x\\
 =F_{ext}-\Lambda\ddot x_d
+\end{gathered}
 $$
 
 即使 $F_{ext}=0$，非零 $\ddot x_d$ 仍会驱动跟踪误差。加入一致的 $\Lambda\ddot x_d$ 前馈可以在理想模型中消除这一项，但真实系统仍受模型误差和饱和限制。若控制器连 $\dot x_d$ 也未使用，匀速轨迹还会通过阻尼项形成额外跟随误差。
@@ -1657,6 +1755,7 @@ $$
 | 接近特定位姿突然放大 | Jacobian 病态、可操作度下降 | 记录最小奇异值和伪逆阻尼 |
 | 误差增大时力矩长期贴限 | 输出饱和或变化率限制 | 对比限幅前后力矩与饱和占空比 |
 | 使能瞬间固定方向跳变 | 目标未锁存、补偿重复或上一命令未初始化 | 令 $q_d=q$，逐项关闭补偿支路 |
+{.table-readable}
 
 这些特征不是唯一判据。例如摩擦和重力误差可能同时存在，因此每次只改变一个变量，并保留分项力矩与时间戳日志，避免凭单条曲线直接下结论。
 
@@ -1779,8 +1878,12 @@ $$
 
 沿用本文“环境作用于机器人”的方向，把执行器实际施加到关节的力矩记为 $\tau_{act}$：
 
-$$M(q)\ddot q+h(q,\dot q)=\tau_{act}+\tau_{ext},\qquad
-\tau_{ext}=J^TF_{ext}.$$
+$$
+\begin{gathered}
+M(q)\ddot q+h(q,\dot q)=\tau_{act}+\tau_{ext}\\
+\tau_{ext}=J^TF_{ext}.
+\end{gathered}
+$$
 
 如果 $\tau_{meas}$ 确实估计的是 $\tau_{act}$，那么模型残差应写为：
 
@@ -1813,8 +1916,11 @@ $$\hat F_{ext}=J^{T\#}\hat\tau_{ext}$$
 腕部传感器的原始值不能直接当作环境接触力。统一在传感器坐标系 $S$ 表达时，可以把测量模型写成：
 
 $$
-\phantom{}^SF_{raw}={}^SF_{contact}+{}^SF_{tool}(q,\dot q,\ddot q)
-+{}^Sb+{}^Sn
+\begin{aligned}
+\phantom{}^SF_{raw}&={}^SF_{contact}\\
+&\quad+{}^SF_{tool}(q,\dot q,\ddot q)\\
+&\quad+{}^Sb+{}^Sn
+\end{aligned}
 $$
 
 其中 $F_{tool}$ 是传感器下游工具和 payload 的重力、惯性以及旋转运动贡献，$b$ 是零偏，$n$ 是噪声。因此接触 wrench 估计为：
@@ -1851,6 +1957,7 @@ $$
 | 低速往返运动 | 残差不随速度方向出现大幅翻转 | 时间对齐、线缆拖曳和摩擦串扰 |
 | 保守加减速 | 惯性补偿后峰值明显降低且没有反向放大 | 惯量、$\ddot q$ 质量和符号 |
 | 已知方向轻推 | 估计力的轴与方向正确，卸载后回零 | frame、六维排列和力臂变换 |
+{.table-readable .table-compact}
 
 验收报告至少保存每轴均值、标准差、峰值、温度、姿态范围、工具版本和滤波参数。接触阈值应基于这些数据设置，例如高于无接触噪声与模型残差的统计上界并保留工程裕量，而不是为所有工具固定同一个经验数字。
 

@@ -8,8 +8,10 @@
 *{box-sizing:border-box}
 body{margin:0;color:#162c47;background:#f4f7fb;font:1.05rem/1.75 system-ui,sans-serif;overflow-wrap:anywhere}
 main{width:min(100%,48rem);margin:auto;padding:clamp(14px,4vw,38px)}
-h1,h2,p{margin:0 0 .6em}
+h1,h2,p{margin:0 0 .6em;text-wrap:pretty}
+h1,h2,summary{text-wrap:balance}
 h1{font-size:1.9em;line-height:1.3}
+h1 span{display:inline-block;max-width:100%}
 h2{font-size:1.2em}
 header,section{margin-bottom:1.45em}
 header p:first-child{font-size:.9em;color:#205394;font-weight:bold}
@@ -20,7 +22,7 @@ input{width:100%;margin:0;min-height:44px;accent-color:#18539a}
 button{min-height:44px;padding:.3em .7em;background:white;color:#11467e;border:1px solid #53779f;border-radius:.5em;font:inherit;cursor:pointer}
 button[aria-pressed=true]{background:#11467e;color:white;text-decoration:underline;text-underline-offset:.2em}
 :focus-visible{outline:3px solid #973613;outline-offset:3px}
-section,article{background:white;padding:1em;border:1px solid #b8cbe1;border-radius:.8em}
+section,article{background:white;padding:clamp(12px,4.4vw,1em);border:1px solid #b8cbe1;border-radius:.8em}
 .results{margin-block:.8em}
 article{flex:1 1 15em;min-width:0;border-top:5px solid #19599c}
 article+article{border-top-color:#007664}
@@ -30,34 +32,60 @@ aside{border-left:4px solid #007664;padding-left:.8em}
 p:last-child{margin:0}
 details{margin-block:.8em}
 summary{font-weight:bold;cursor:pointer;padding:.55em 0;min-height:44px}
+@page{size:auto;margin:13mm 15mm}
 @media print{
- body{font-size:11pt;background:white;color:black}main{width:auto;padding:0}
+ body{font:10.8pt/1.48 "Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;background:white;color:black}
+ main{width:auto;padding:0}
  .controls{display:none}section,article,details{break-inside:avoid}
+ main h1{font-size:1.7em;margin-bottom:.25em}
+ main h2{font-size:1.16em;margin-bottom:.3em}
+ main p{margin-bottom:.22em}
+ main header,main section{margin-bottom:.58em}
+ main section,main article{padding:.45em .7em}
+ main section .shot-meter{margin:.4em 0}
+ main .results{margin-block:.35em}
+ main article strong{font-size:1.17em;margin-bottom:.25em}
+ main details{margin:.2em 0}
+ main details::details-content{content-visibility:visible;display:block}
+ main summary{min-height:0;padding:.2em 0;list-style:none}
 }
 @media (forced-colors:active){:focus-visible{outline-color:Highlight}}
 </style>
+<link rel="stylesheet" href="../../../assets/css/shot-scale.css">
 </head>
 <body>
 <main>
 <header>
 <p>解析策略梯度 APG　/　近端策略优化 PPO</p>
-<h1>越过目标，还要往右调吗？</h1>
-<p>把动作想成一次投球的落点，目标在 +1。瞄准中心设在 0，球却落在 +2。下次瞄准时，准星该往左移，还是往右移？</p>
-<p>先只看这一次。落点离目标越远，扣分越多。旧策略平均得 −1 分。一次得分比平均分高多少，就把这个差叫作<strong>优势</strong>。</p>
+<h1><span>越过目标，</span><span>还要往右调吗？</span></h1>
+<p>把一条数轴当作球场。准星在 0，目标在 +1。假如这一球落在 +2，只凭这条记录，该往哪边调准星？</p>
+<p>落点离目标越远，扣分越多。旧策略平均得 −1 分。把这一球的得分减去平均分，就得到了<strong>优势</strong>。</p>
 </header>
 <section aria-labelledby="choice">
 <h2 id="choice">换一个落点，比较两种建议</h2>
-<div class="controls" hidden>
+<div class="controls shot-controls" hidden>
 <label for="move">这次落点</label>
 <input id="move" type="range" min="-2" max="3" step="0.1" value="2">
+<div class="shot-choices">
 <button type="button" value="-1">−1</button>
+<button type="button" value="-0.2">−0.2</button>
 <button type="button" value="0">0</button>
 <button type="button" value="1">+1</button>
 <button type="button" value="2">+2</button>
+<button type="button" value="2.4">+2.4</button>
+<button type="button" value="2.5">+2.5</button>
 <button type="button" value="3">+3</button>
 </div>
+</div>
+<div class="shot-meter">
+<p>三角标出落点。框内得分高于平均分。</p>
+<div class="shot-scale" aria-hidden="true">
+<div class="shot-track"></div>
+<i></i><span>−2</span><span>0</span><span>1</span><span>3</span>
+</div>
+</div>
 <div role="status" aria-atomic="true">
-<p>落点 <strong id="action">+2</strong>，得分 <strong id="reward">−0.5</strong>，优势 <strong id="advantage">+0.5</strong>。</p>
+<p class="shot-stats"><span>落点 <strong id="action">+2</strong>，</span><span>得分 <strong id="reward">−0.5</strong>，</span><span>优势 <strong id="advantage">+0.5</strong>。</span></p>
 <div class="results">
 <article>
 <h2>APG</h2>
@@ -73,26 +101,42 @@ summary{font-weight:bold;cursor:pointer;padding:.55em 0;min-height:44px}
 <aside id="verdict">方向相反。这次落点虽然偏右，得分却高于平均分。</aside>
 </div>
 </section>
-<h2>两个数字各在算什么？</h2>
-<p>这里的准星就是动作分布的均值。正数表示往右，负数表示往左，零表示这条记录在当前位置没有一阶贡献。实际训练会合并一批记录，再决定移动多少。</p>
-<details>
-<summary>把落点 +2 代入算式</summary>
-<p>用正态分布描述投球误差，标准差固定为 1。落点记为 u，得分为 −½ × (u − 1)²。落在 +2 得 −0.5 分，优势是 −0.5 − (−1) = +0.5。</p>
-<p><strong>APG 保持投球偏差不变。</strong>准星挪一点，这次落点就挪同样的距离。得分曲线的斜率是 1 − u，代入 +2 得 −1。</p>
-<p><strong>PPO 保留这次落点和优势。</strong>在第一次更新前，新旧策略相同，概率密度比为 1，裁剪尚未生效。此时对均值求导，这条记录的贡献是优势乘以落点与旧均值之差，即 0.5 × (2 − 0) = +1。</p>
+<p>数字表示斜率。正值建议右移，负值建议左移。零只表示一阶贡献为零。</p>
+<details class="shot-work">
+<summary>这一球的两个数怎么算？</summary>
+<p>准星在 0，目标在 +1。落点服从标准差为 1 的正态分布。</p>
+<div role="status" aria-atomic="true">
+<p>离目标的距离平方后除以二，再取负号就是得分。<span data-shot-score>−½ × 1² = −0.5</span></p>
+<p>优势等于得分减去平均分。<span data-shot-advantage>−0.5 − (−1) = +0.5</span></p>
+<p><b>APG</b> 让落点跟着准星移动。得分斜率等于目标减去落点。<span data-shot-path>1 − 2 = −1</span></p>
+<p><b>PPO</b> 固定这次落点和优势。用优势乘以落点与旧准星的差。<span data-shot-ratio>0.5 × (2 − 0) = +1</span></p>
+</div>
+<p>起初概率密度比为 1。准星右移 0.01 后，所选范围内的密度比仍在 0.8 到 1.2 之间。裁剪未生效，PPO 策略项等于密度比乘以优势。</p>
+<div aria-live="polite" aria-atomic="true">
+<p>APG 保持投球偏差不变，球落在 <b data-shot-next>+2.01</b>，得分变化 <b data-shot-gain>−0.01005</b>。</p>
+<p>PPO 保留旧记录。密度比约为 <b data-shot-weight>1.02015</b>，策略项变化约 <b data-shot-change>+0.010075</b>。</p>
+</div>
 </details>
 <details>
-<summary>如果恰好命中 +1 呢？</summary>
-<p>已经命中，得分曲线的斜率为 0。得分 0 比平均分高 1 分，PPO 仍建议把准星向右移。再算一次落在 −1 的记录，APG 给出 +2，PPO 给出 +1。只取这两条记录，双方的平均贡献恰好都是 +1。</p>
+<summary>从 +2.4 到 +2.5，谁改了方向？</summary>
+<p>两次都投过头，APG 都建议左移。+2.4 得 −0.98 分，高于平均分，PPO 建议右移。+2.5 得 −1.125 分，低于平均分，PPO 改为建议左移。</p>
+<p>方框从约 −0.414 到 +2.414。框内的落点离目标不到 √2，得分高于 −1。比如 −0.2 得 −0.72 分，在准星左边。要让这个落点附近的球更常见，就得左移准星。</p>
 </details>
-<p>这是单步、单参数的例子。换掉奖励、标准差或旧均值，或对旧样本多次更新，数值和方向都可能变化。</p>
+
+<details>
+<summary>再加一球，方向会变吗？</summary>
+<p>第二球固定在 −1，APG 给出 +2，PPO 给出 +1。两球权重相同，仍用原来的平均分 −1。</p>
+<p role="status" aria-atomic="true">两球取平均，APG <b data-path-average>+0.5，向右</b>。PPO <b data-ratio-average>+1，向右</b>。</p>
+<p>若第一球命中 +1，它对 APG 的贡献为 0，对 PPO 的贡献为 +1。两球合起来，双方的平均贡献恰好都是 +1。</p>
+</details>
+<p>不管上面选哪一球，准星从 0 移到 0.01，长期平均得分都从 −1 升到 −0.99005。</p>
 </main>
 <script>
 const byId = id => document.getElementById(id);
 const move = byId('move');
 const buttons = [...document.querySelectorAll('.controls button')];
 function signed(value) {
-  const n = Number(value.toFixed(4));
+  const n = Number(value.toFixed(5));
   return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
 }
 function direction(value) {
@@ -100,6 +144,7 @@ function direction(value) {
 }
 function update() {
   const u = move.valueAsNumber;
+  document.querySelector('.shot-scale').style.setProperty('--shot-position', ((u + 2) * 20) + '%');
   const reward = -0.5 * (u - 1) ** 2;
   const advantage = reward + 1;
   const path = 1 - u;
@@ -107,8 +152,27 @@ function update() {
   for (const [key, value] of Object.entries({action:u, reward, advantage})) {
     byId(key).textContent = signed(value);
   }
+  const plain = n => signed(n).replace(/^\+/, '');
+  const term = u < 0 ? '(' + plain(u) + ')' : plain(u);
+  const show = (name, value) => { document.querySelector('[data-shot-' + name + ']').textContent = value; };
+  show('score', '−½ × ' + plain(Math.abs(path)) + '² = ' + signed(reward));
+  show('advantage', plain(reward) + ' − (−1) = ' + signed(advantage));
+  show('path', '1 − ' + term + ' = ' + signed(path));
+  show('ratio', plain(advantage) + ' × (' + plain(u) + ' − 0) = ' + signed(ratio));
+  const weight = Math.exp(.01 * u - .00005);
+  const next = u + .01;
+  const change = advantage * (weight - 1);
+  show('next', signed(next));
+  show('gain', signed(-.5 * (next - 1) ** 2 - reward));
+  show('weight', String(Number(weight.toFixed(6))));
+  show('change', (change > 0 ? '+' : '−') + Math.abs(Number(change.toFixed(6))));
   byId('path').textContent = signed(path) + '　' + direction(path);
   byId('ratio').textContent = signed(ratio) + '　' + direction(ratio);
+  const mean = (key, n) => {
+    document.querySelector('[data-' + key + '-average]').textContent = signed(n) + '，' + direction(n);
+  };
+  mean('path', (path + 2) / 2);
+  mean('ratio', (ratio + 1) / 2);
   byId('path-note').textContent = path === 0 ? '正好命中，得分在这里最高。' :
     '让这次落点稍微' + (path > 0 ? '右' : '左') + '移，就能更接近目标。';
   byId('ratio-note').textContent = u === 0 ? '落点在分布中心，密度对均值的导数为零。' :

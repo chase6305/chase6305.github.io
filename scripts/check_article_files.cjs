@@ -47,7 +47,7 @@ async function check() {
   };
   try {
     await b.navigate(new URL('posts/', origin).href);
-    const inventory = await evaluate('JSON.parse(document.getElementById("blog-filter-data").textContent)');
+    const inventory = await evaluate('JSON.parse(document.getElementById("blog-filter-data").textContent).articles');
     const available = inventory.filter(row => row.files.length);
     const samples = [available.find(row => row.files.length === 1),
       available.reduce((a, z) => a.files.length > z.files.length ? a : z),

@@ -185,6 +185,7 @@ $$
 | 噪声动作／预测动作 | $B\times30\times20$，默认配置 | 30 个动作槽位 |
 | 选中的软提示 | $B\times32\times1024$ | 当前数据域的条件向量 |
 | 动作主干 | 24 层、16 个 attention head | 以实际 checkpoint 配置为准 |
+{.table-compact}
 
 这些默认数值来自[模型配置](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/models/configuration_xvla.py)。其中 $B$ 为 batch size，$V$ 为视角槽位数，$W_h,W_w$ 为图像高宽；实际运行应读取所用 checkpoint 的配置。
 
@@ -220,6 +221,7 @@ $$
 | 颜色增强 | 训练时启用 ColorJitter | 服务代码没有显式加入该增强 |
 | 转张量与归一化 | `ToTensor` 后使用 ImageNet 均值、标准差 | 由 image processor 执行 |
 | 缺失视角 | 预处理后补零并设置 mask | processor 补零并设置 mask |
+{.table-compact}
 
 训练归一化的均值和标准差分别为：
 
@@ -409,8 +411,8 @@ MSE 在各自张量上求均值。训练时夹爪采用 BCE 目标，网络输�
 
 | 约定 | 六个数的顺序 | 本次核对到的代码路径 |
 | --- | --- | --- |
-| 交错排列 | $[R_{00},R_{01},R_{10},R_{11},R_{20},R_{21}]$ | `datasets/utils.py` 中的转换函数 |
-| 整列拼接 | $[R_{00},R_{10},R_{20},R_{01},R_{11},R_{21}]$ | LIBERO 客户端的 `LiberoAbsActionProcessor` |
+| 交错排列 | $[R_{00},R_{01},\allowbreak R_{10},R_{11},\allowbreak R_{20},R_{21}]$ | `datasets/utils.py` 中的转换函数 |
+| 整列拼接 | $[R_{00},R_{10},R_{20},\allowbreak R_{01},R_{11},R_{21}]$ | LIBERO 客户端的 `LiberoAbsActionProcessor` |
 {.table-readable}
 
 公共工具通过 `matrix[..., :, :2].reshape(..., 6)` 编码，并按偶数／奇数下标解码；LIBERO 客户端则拼接完整的第一列与第二列，并按前三个／后三个值解码。两处可分别查阅 [`datasets/utils.py`](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/datasets/utils.py#L54)和 [LIBERO 的旋转处理器](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/evaluation/libero/libero_client.py#L77)。
@@ -1047,6 +1049,7 @@ python libero_client.py \
 | Simpler WidowX | 95.8% | 指定机器人及任务设置 |
 | RoboTwin2 | 70% | 表中注明每任务 50 条示范的双臂设置 |
 | VLABench | 51.1 score | 基准分数，不应直接当作成功率 |
+{.table-compact}
 
 VM 指 Visual Matching，VA 指 Variant Aggregation，可结合 [Simpler 的评测配置](https://github.com/2toinf/X-VLA/blob/6bc2513f5f1cbec715cc668b414392a6cae5c671/evaluation/simpler/README.md)检查具体任务与变化范围。
 
@@ -1074,6 +1077,7 @@ VM 指 Visual Matching，VA 指 Variant Aggregation，可结合 [Simpler 的评�
 | 同一 checkpoint 中，将提示 token 置零 | 其他参数、序列长度、输入 | 训练好的策略是否依赖这些提示值？ |
 | 重新训练有提示与无提示的两组模型 | 数据划分、动作表示、优化预算和评测协议 | 在该训练配方下，加入提示是否带来收益？ |
 | 直接更换整条请求的 `domain_id` | 观测与生成设置 | 整组域相关模块变化如何影响输出？ |
+{.table-compact .table-readable}
 
 前两项属于推理干预：替换值可能离开训练分布，即使出现退化，也不能直接估计“从头训练一个无提示模型会差多少”。第三项才能更接近评估结构本身的收益；移除 token 还会改变序列长度，比较速度时应同时报告这一变化。
 

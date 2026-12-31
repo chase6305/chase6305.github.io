@@ -1,0 +1,35 @@
+@media print {
+  main, main * { text-wrap: wrap; }
+  h2 { margin: 0 0 2.5mm; font-size: 19pt; }
+  h2 + p { margin: 0 0 4mm; font-size: 11pt; }
+  .locator { break-before: page; }
+  .locator summary { display: none; }
+  .rows li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .6mm 3mm;
+    padding: 3.7mm 0;
+    break-inside: avoid;
+  }
+  .rows h3 { font-size: 12pt; }
+  .rows h3 small { display: inline; margin-right: 3mm; font-size: 10pt; }
+  .rows p { grid-column: 1/-1; font-size: 11pt; text-wrap: balance; }
+  .rows .next-page { color: var(--sky); white-space: nowrap; font-size: 10pt; }
+  .page {
+    grid-row: 1; grid-column: 2;
+    white-space: nowrap;
+    color: var(--sky);
+    font-size: 10pt;
+    font-variant-numeric: tabular-nums;
+  }
+  #experiments h3 { margin: 3mm 0 1mm; font-size: 13pt; }
+  #experiments li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 14mm 18mm;
+    padding-block: 2.4mm;
+    gap: 2mm;
+    break-inside: avoid;
+  }
+  #experiments a { padding: 0; min-height: auto; }
+  #experiments .task { grid-column: 2; text-align: right; font-size: 10pt; }
+  #experiments .page { grid-column: 3; text-align: right; }
+}

@@ -4,7 +4,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const {selectArticles} = require("../assets/js/blog-filter.js");
+const {selectArticles, unpackArticles} = require("../assets/js/blog-filter.js");
 const base = process.argv[2] || "http://127.0.0.1:13143";
 const port = process.argv[3] || "9229";
 const output = process.argv[4] || "/tmp/chase-blog-round5-discovery";
@@ -99,7 +99,7 @@ let ws;
   await cdp("Page.bringToFront");
   await viewport(1440, 1000);
   await navigate("/posts/");
-  const articles = await evaluate("JSON.parse(document.getElementById('blog-filter-data').textContent)");
+  const articles = unpackArticles(await evaluate("JSON.parse(document.getElementById('blog-filter-data').textContent)"));
   for (const article of articles) article.topicTitle = topics.find(t=>t.id === article.topic)?.title;
   const checkLearningGroups = async () => {
     const expected = [];

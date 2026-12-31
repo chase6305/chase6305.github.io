@@ -88,6 +88,11 @@ class Page(HTMLParser):
         self.duplicate_figure_labels = set()
         self._figure_label_depth = 0
         self._figure_label_text = ""
+        self._figure_ids = []
+        self.figure_numbers = {}
+        self.figure_references = []
+        self._fragment_href = ""
+        self._fragment_text = ""
         self.links = []
         self.images = []
         self.schemas = []
@@ -129,6 +134,8 @@ class Page(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         classes = attrs.get("class", "").split()
+        if tag == "figure":
+            self._figure_ids.append(attrs.get("id"))
         if tag == "aside" and "blog-reading-guide" in classes:
             self._in_guide = True
         if tag == "div" and self._in_guide and attrs.get("id") == "article-experiments":
@@ -207,6 +214,9 @@ class Page(HTMLParser):
         if tag == "a" and attrs.get("href"):
             self.links.append(attrs["href"])
             href = attrs["href"]
+            if href.startswith("#"):
+                self._fragment_href = href
+                self._fragment_text = ""
             if self._download is not None:
                 if "download" in attrs:
                     self._download.update(href=href, name=attrs["download"], anchor=attrs.get("id"))
@@ -237,6 +247,8 @@ class Page(HTMLParser):
             self.case_title += data
         if self._figure_label_depth:
             self._figure_label_text += data
+        if self._fragment_href:
+            self._fragment_text += data
         # Goldmark attributes may consume a TeX line beginning with {} while
         # leaving the display delimiters as prose, without any KaTeX error.
         if not self._math_literal_depth and re.search(r"(?m)^\s*\$\$\s*$", data):
@@ -247,6 +259,13 @@ class Page(HTMLParser):
             self._filter_text += data
 
     def handle_endtag(self, tag):
+        if tag == "figure" and self._figure_ids:
+            self._figure_ids.pop()
+        if tag == "a" and self._fragment_href:
+            label = re.sub(r"\s+", "", self._fragment_text)
+            if re.fullmatch(r"图[0-9]+", label):
+                self.figure_references.append((self._fragment_href, label))
+            self._fragment_href = ""
         if tag in ("span", "a"):
             self._card_description = False
         if tag == "aside":
@@ -279,6 +298,8 @@ class Page(HTMLParser):
                     self.duplicate_figure_labels.add(label)
                 if label:
                     self.figure_labels.add(label)
+                    if self._figure_ids and self._figure_ids[-1]:
+                        self.figure_numbers[self._figure_ids[-1]] = label
         if tag in ("pre", "code", "script", "style", "math"):
             self._math_literal_depth = max(0, self._math_literal_depth - 1)
         if tag == "nav":
@@ -291,10 +312,31 @@ class Page(HTMLParser):
             self._schema_text = None
         if tag == "script" and self._filter_text is not None:
             try:
-                self.filter_data = json.loads(self._filter_text)
-            except json.JSONDecodeError:
-                self.filter_data = "invalid JSON"
+                self.filter_data = unpack_filter_data(json.loads(self._filter_text))
+            except ValueError:
+                self.filter_data = "invalid filter index"
             self._filter_text = None
+
+
+def unpack_filter_data(data):
+    """Resolve Hugo tag indices while keeping each article's original order."""
+    if not isinstance(data, dict) or not isinstance(data.get("articles"), list):
+        raise ValueError("Missing article list")
+    tags = data.get("tags")
+    if not isinstance(tags, list) or any(
+        not isinstance(tag, dict) or not isinstance(tag.get("name"), str) or not tag["name"]
+        or not isinstance(tag.get("url"), str) or not tag["url"].startswith("/")
+        or tag["url"].startswith("//") for tag in tags
+    ) or len({tag["url"] for tag in tags}) != len(tags):
+        raise ValueError("Invalid tag catalog")
+    articles = []
+    for row in data["articles"]:
+        if not isinstance(row, dict) or not isinstance(row.get("tags"), list) or any(
+            type(i) is not int or not 0 <= i < len(tags) for i in row["tags"]
+        ):
+            raise ValueError("Invalid tag reference")
+        articles.append({**row, "tags": [tags[i] for i in row["tags"]]})
+    return articles
 
 
 def same_content(left, right):
@@ -350,7 +392,8 @@ def recommendation_errors(page, current, neighbors, related, published_cases):
 def shared_search_errors(discovery):
     """Shared landing pages have the same title and chapters in both menus."""
     errors = []
-    for route in ("/posts/", "/learning-paths/", "/experiments/"):
+    for route in ("/posts/", "/learning-paths/", "/experiments/", "/experiments/two-second-cart/",
+                  "/experiments/two-second-cart/practice/"):
         first = None
         for language, pages in discovery.items():
             item = pages.get(route)
@@ -469,6 +512,12 @@ def check_html_pages(public, html, *, strict_math=None):
             errors.append(f"Duplicate HTML ids: {relative}: {sorted(page.duplicate_ids)}")
         if page.duplicate_figure_labels:
             errors.append(f"Duplicate figure labels: {relative}: {sorted(page.duplicate_figure_labels)}")
+        # A stable fragment may be named "figure-1" even after an earlier
+        # illustration has been inserted. Compare the visible caption instead.
+        for href, stated in page.figure_references:
+            actual = page.figure_numbers.get(unquote(href[1:]))
+            if actual and stated != actual:
+                errors.append(f"Figure number mismatch: {relative}: {stated} -> {href} ({actual})")
         if page.unrendered_math:
             warning = f"Unrendered display math: {relative}: {page.unrendered_math}"
             math_warnings.append(warning)

@@ -8,7 +8,7 @@
 
 {{- $pages := where .Site.Pages "Kind" "in" (slice "page" "section") -}}
 {{- $shared := where hugo.Sites.Default.Pages "Section" "posts" -}}
-{{- range slice "/learning-paths" "/experiments" -}}
+{{- range slice "/learning-paths" "/experiments" "/two-second-cart" "/cart-practice" -}}
   {{- with hugo.Sites.Default.GetPage . -}}
     {{- $shared = $shared | append . -}}
   {{- end -}}
@@ -24,6 +24,22 @@
   {{- $pageLink := $page.RelPermalink -}}
   {{- $language := $page.Params.contentLanguage | default $page.Language.Locale | default $page.Language.Lang -}}
   {{- $data := partial "utils/fragments" (dict "context" $page "type" $indexType) -}}
+  {{- if eq $indexType "content" -}}
+    {{/* A short search excerpt can introduce alternate terminology. Keep the
+         chapter text and its actual anchor, including in the other language. */}}
+    {{- range $anchor, $excerpt := $page.Params.searchSummaries -}}
+      {{- $found := false -}}
+      {{- range $key, $text := $data -}}
+        {{- if strings.HasPrefix $key (printf "%s#" $anchor) -}}
+          {{- $found = true -}}
+          {{- $data = merge $data (dict $key (printf "%s\n%s" $excerpt $text)) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if not $found -}}
+        {{- errorf "Search summary points to missing chapter: %s#%s" $pageLink $anchor -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
   {{- $output = $output | merge (dict $pageLink (dict "title" $pageTitle "language" $language "data" $data)) -}}
 {{- end -}}
 

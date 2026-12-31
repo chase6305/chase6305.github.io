@@ -330,6 +330,7 @@ ratio = sequence_ratio.detach()[:, None] * (
 | 图 1 | GSPO 在训练奖励与三个基准曲线上显示更好的效率趋势 | 横轴 Training Compute 没有给出可换算的绝对刻度 |
 | 图 2 | clipped token fraction：GSPO 0.15，GRPO 0.0013 | 约 115 倍差异，不代表同等倍数的速度或样本效率增益 |
 | 图 3 | GRPO 有无 Routing Replay 的稳定性对照 | 支持该 MoE 配置下路由处理的重要性 |
+{.table-readable}
 
 ![GSPO v1 图 1：训练奖励与 AIME24、LiveCodeBench、CodeForces 曲线，对照为使用 Routing Replay 的 GRPO](assets/paper-figure-1.png "对照组是启用 Routing Replay 的 GRPO。上图是训练奖励，下方三图分别是 AIME24、LiveCodeBench 和 CodeForces 的评测结果。原图见 arXiv:2507.18071v1 第 5 页图 1。")
 
@@ -467,6 +468,7 @@ optimizer.step()
 | 2 | 0.123243 | 0.587146 | 0.825708 | 1.174292 |
 | 3 | 0.141421 | 0.627986 | 0.744028 | 1.255972 |
 | 4、5 | 0.141421 | 0.627986 | 0.744028 | 1.255972 |
+{.table-numeric .table-compact}
 
 这个小实验值得逐行读：
 

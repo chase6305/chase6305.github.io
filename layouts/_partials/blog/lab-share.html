@@ -1,13 +1,15 @@
-{{- $js := resources.Get "js/lab-share.js" | minify | fingerprint -}}
-<div class="lab-share">
-  <p data-share-static>当前未读取链接参数。启用脚本后，可按链接中的设置复算。</p>
+<div class="lab-share{{ if .inline }} lab-share--inline{{ end }}">
+  <p data-share-static>{{ if .inline }}这里显示默认示例。启用脚本后，可载入链接中的参数。{{ else }}当前未读取链接参数。启用脚本后，可按链接中的设置复算。{{ end }}</p>
   <div data-share-tools hidden>
     <div class="lab-share__actions">
       <button type="button" data-copy-settings>复制实验链接</button>
-      <a data-replay target="_blank" rel="noopener">在新标签页复算 <span aria-hidden="true">↗</span></a>
+      <a data-replay target="_blank" rel="noopener">{{ if .inline }}另页复算{{ else }}在新标签页复算{{ end }} <span aria-hidden="true">↗</span></a>
     </div>
     <p role="status" aria-atomic="true"></p>
     <label hidden>手动复制实验链接<input type="text" readonly spellcheck="false"></label>
   </div>
 </div>
+{{- if or .load (not .inline) -}}
+{{- $js := resources.Get "js/lab-share.js" | minify | fingerprint -}}
 <script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
+{{- end -}}

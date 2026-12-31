@@ -178,6 +178,7 @@ int main() {
 | 12.8 | 12 | 12080 | `libcudart.so.12` | 140 |
 | 13.0 | 11 | 13000 | `libcudart.so.13` | 140 |
 | 13.0 | 12 | 13000 | `libcudart.so.13` | 140 |
+{.table-numeric}
 
 再做一次反向检查。用 12.8 和 G++ 11 时，将 `--cudart shared` 改成 `--cudart none`，这里的链接器报告 `__cudaRegisterFatBinary` 等符号未定义。即使只在主机上算平方和，`nvcc` 为这份 `.cu` 产物生成的注册代码仍然依赖运行时。若链接已经失败，就没有进入主函数的机会。
 

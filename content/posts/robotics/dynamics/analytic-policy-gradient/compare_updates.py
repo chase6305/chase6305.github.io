@@ -7,6 +7,7 @@ from statistics import mean, median, stdev
 BATCH = 32
 ROUNDS = 32
 SEEDS = 32
+LEFT, RIGHT = 0.5, 1.5
 # (label, use path derivative, gradient steps per rollout, step size, clip ratio)
 METHODS = (("APG", True, 1, 0.1, False), ("PPO1", False, 1, 0.1, True),
            ("PPO4", False, 4, 0.1, True), ("PPO4small", False, 4, 0.025, True),
@@ -16,12 +17,61 @@ METHODS = (("APG", True, 1, 0.1, False), ("PPO1", False, 1, 0.1, True),
 
 def expected(mu, binary):
     if binary:
-        return (erf((1.5-mu)/sqrt(2))-erf((0.5-mu)/sqrt(2)))/2
+        return (erf((RIGHT-mu)/sqrt(2))-erf((LEFT-mu)/sqrt(2)))/2
     return -((mu-1)**2+1)/2
 
 
 def reward(u, binary):
-    return float(0.5 < u < 1.5) if binary else -(u-1)**2/2
+    return float(LEFT < u < RIGHT) if binary else -(u-1)**2/2
+
+
+def moved_aim(u):
+    """Keep the noise for APG and the old record for PPO. Old mean 0, new mean .01."""
+    if not -2 <= u <= 3:
+        raise ValueError("Choose a landing in the lesson range [-2, 3]")
+    shift = .01
+    advantage = reward(u, False) - expected(0., False)
+    new_landing = u + shift
+    replay = reward(new_landing, False) - reward(u, False)
+    # Divide densities for the same old landing. Clipping is inactive on this range.
+    weight = exp(-.5*(u-shift)**2) / exp(-.5*u**2)
+    policy = weight * advantage - advantage
+    population = expected(shift, False) - expected(0., False)
+    return new_landing, replay, weight, policy, population
+
+
+def show_move(u):
+    landing, replay, weight, policy, population = moved_aim(u)
+    print(f"APG new_landing={landing:+.4f} score_change={replay:+.8f}")
+    print(f"PPO old_landing={u:+.4f} density_ratio={weight:.8f} policy_change={policy:+.8f}")
+    print(f"expected_score_change={population:+.8f}")
+
+
+def crossings(mu, shift):
+    """Mass entering and leaving the gate for a positive right shift."""
+    if not 0 < shift < RIGHT - LEFT:
+        raise ValueError("shift must be positive and smaller than the opening")
+
+    def strip(edge):
+        top = (edge-mu)/sqrt(2)
+        return (erf(top)-erf(top-shift/sqrt(2)))/2
+
+    return strip(LEFT), strip(RIGHT)
+
+
+def gate_slope(mu):
+    """Each boundary contributes the old density there, with opposite signs."""
+    return (exp(-0.5*(LEFT-mu)**2) - exp(-0.5*(RIGHT-mu)**2))/sqrt(2*pi)
+
+
+def show_gate():
+    print("mu   shift  enter/10k  leave/10k  net/10k   change/shift  slope")
+    for mu in (0., 1., 2.):
+        for shift in (0.01, 0.001):
+            enter, leave = crossings(mu, shift)
+            net = enter - leave
+            print(f"{mu:g}    {shift:.3f}  {1e4*enter:9.4f}  {1e4*leave:9.4f}"
+                  f"  {1e4*net:+8.4f}  {net/shift:+12.6f}  {gate_slope(mu):+.6f}")
 
 
 def ratio_gradient(mu, old, samples, clip):
@@ -67,18 +117,41 @@ def check():
         if not isclose(a, b, abs_tol=2e-8, rel_tol=2e-7):
             raise AssertionError((a, b))
 
+    for index in range(-20, 31):
+        u = index/10
+        new, change, weight, policy, population = moved_aim(u)
+        close(new, (10*index+1)/100)
+        close(change, .01*(1-u) - .00005)
+        close(weight, exp(.01*u - .00005))
+        if not .8 < weight < 1.2:
+            raise AssertionError(weight)
+        close(policy, (1-.5*(u-1)**2)*(exp(.01*u-.00005)-1))
+        close(population, .00995)
+        if abs(u) <= 2:
+            close((change + moved_aim(-u)[1])/2, population)
     close(expected(0, False), -1)
     close(expected(1, False), -0.5)
     close(expected(0, True), 0.2417303374571288)
     close(expected(1, True), 0.3829249225480262)
+    for mu in (0., 0.7, 1., 2.):
+        for step in (0.01, 0.001):
+            enter, leave = crossings(mu, step)
+            close(enter-leave, expected(mu+step, True)-expected(mu, True))
+        h = 1e-5
+        close(gate_slope(mu), (expected(mu+h, True)-expected(mu-h, True))/(2*h))
+
     # Independent quadrature over fixed actions. Boundaries lie on cell edges.
     width = 0.0002
     for binary in (False, True):
-        for mu in (0., 0.7, 1.):
-            integral = 0.
+        for mu in (0., .01, 0.7, 1., 2.):
+            integral = score = 0.
             for i in range(-50000, 50000):
                 u = (i+0.5)*width
-                integral += reward(u, binary)*exp(-(u-mu)**2/2)
+                weighted = reward(u, binary)*exp(-(u-mu)**2/2)
+                integral += weighted
+                score += (u-mu)*weighted
+            if binary:
+                close(width*score/sqrt(2*pi), gate_slope(mu))
             close(width*integral/sqrt(2*pi), expected(mu, binary))
 
         # Keep the finite-difference stencil away from the reward discontinuities.
@@ -121,9 +194,22 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--seeds", action="store_true", help="also print individual final returns")
     parser.add_argument("--paired", action="store_true", help="show paired differences by seed")
+    examples = parser.add_mutually_exclusive_group()
+    examples.add_argument("--move", type=float, metavar="LANDING", help="move aim right by .01 for one landing in [-2, 3]")
+    examples.add_argument("--gate", action="store_true", help="only show expected boundary crossings per 10,000 throws")
     args = parser.parse_args()
+    if args.move is not None and (args.seeds or args.paired or not -2 <= args.move <= 3):
+        parser.error("--move takes one landing in [-2, 3] without --seeds or --paired")
+    if args.gate and (args.seeds or args.paired):
+        parser.error("--gate is a population calculation without paired seeds")
     if args.check:
         check()
+    if args.move is not None:
+        show_move(args.move)
+        raise SystemExit
+    if args.gate:
+        show_gate()
+        raise SystemExit
     print("reward   method     samples  updates    mean        sd")
     for binary in (False, True):
         scores = experiment(binary)

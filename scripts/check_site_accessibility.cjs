@@ -295,6 +295,21 @@ async function main() {
     await key('Escape', 'Escape', 27);
     assert(await evaluate("!document.querySelector('[data-image-viewer][open]') && document.activeElement.classList.contains('post-image-link')"));
     await cdp('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
+    // Even a 0.01 ms transition on "all" delays the new font size and can
+    // start thousands of unrelated transitions on a long, zoomed article.
+    const reducedReflow = await evaluate(`(() => {
+      const root = document.documentElement;
+      const oldValue = root.style.fontSize;
+      const oldSize = parseFloat(getComputedStyle(root).fontSize);
+      root.style.fontSize = oldSize * 2 + 'px';
+      const newSize = parseFloat(getComputedStyle(root).fontSize);
+      const text = document.querySelector('.content p');
+      const transitions = [root, text].map(e=>getComputedStyle(e).transitionProperty);
+      root.style.fontSize = oldValue;
+      return {oldSize,newSize,transitions};
+    })()`);
+    assert.equal(reducedReflow.newSize, 2 * reducedReflow.oldSize);
+    assert.deepEqual(reducedReflow.transitions, ['none','none']);
     await key('Enter', 'Enter', 13);
     await delay(150);
     assert(await evaluate("!!document.querySelector('[data-image-viewer][open]')"));

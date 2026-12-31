@@ -1,4 +1,8 @@
 {{- $records := slice -}}
+{{- /* Repeated tags keep their exact Hugo title and permalink. Use a zero-based
+       index into the shared list, including on pages below a site prefix. */ -}}
+{{- $catalog := slice -}}
+{{- $indices := newScratch -}}
 {{- range . -}}
   {{- $page := . -}}
   {{- $topic := "" -}}
@@ -9,7 +13,13 @@
   {{- end -}}
   {{- $tags := slice -}}
   {{- range $page.GetTerms "tags" -}}
-    {{- $tags = $tags | append (dict "name" .LinkTitle "url" .RelPermalink) -}}
+    {{- $id := $indices.Get .RelPermalink -}}
+    {{- if eq $id nil -}}
+      {{- $id = len $catalog -}}
+      {{- $indices.Set .RelPermalink $id -}}
+      {{- $catalog = $catalog | append (dict "name" .LinkTitle "url" .RelPermalink) -}}
+    {{- end -}}
+    {{- $tags = $tags | append $id -}}
   {{- end -}}
   {{- $files := partialCached "blog/article-files.html" $page $page.RelPermalink -}}
   {{- $experiments := partialCached "blog/experiments.html" $page $page.RelPermalink -}}
@@ -45,4 +55,4 @@
   {{- end -}}
   {{- $records = $records | append $record -}}
 {{- end -}}
-{{- return $records -}}
+{{- return (dict "tags" $catalog "articles" $records) -}}

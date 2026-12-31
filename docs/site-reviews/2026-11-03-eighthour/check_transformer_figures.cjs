@@ -88,7 +88,9 @@ function readFigures(targets){
       await page(formulaTargets=>{
         const all=[...document.querySelectorAll('.content .katex-display')];
         window.__tfRegions=formulaTargets.map(target=>{
-          const matches=all.filter(r=>r.querySelector('annotation[encoding="application/x-tex"]')?.textContent.includes(target.needle));
+          // An aligned display marks the equals sign with an ampersand.
+          const matches=all.filter(r=>r.querySelector('annotation[encoding="application/x-tex"]')
+            ?.textContent.replaceAll('&=', '=').includes(target.needle));
           if(matches.length!==1)throw Error('Expected one displayed equation: '+target.name);return matches[0];
         });
       },formulaTargets);

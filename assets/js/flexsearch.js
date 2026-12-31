@@ -187,10 +187,20 @@
     const fields = pageIndex.search(query, maxPageResults, {
       enrich: true, suggest: false, index: ['title', 'headings', 'content']
     });
+    const {normalize} = window.chaseSearchTerms;
+    const phrase = normalize(query).trim();
+    function priority(field, doc) {
+      if (field !== 'title') return field === 'headings' ? 1 : 0;
+      // Matching chapter count shouldn't put a passing reference ahead
+      // of the article whose title is the query or begins with it.
+      const title = normalize(doc.title).trim();
+      if (title === phrase) return 4;
+      return title.startsWith(phrase) ? 3 : 2;
+    }
     const candidates = new Map();
     for (const field of fields) {
-      const tier = field.field === 'title' ? 2 : field.field === 'headings' ? 1 : 0;
       for (const result of field.result) {
+        const tier = priority(field.field, result.doc);
         const previous = candidates.get(result.id);
         if (!previous || tier > previous.tier) candidates.set(result.id, {...result, tier});
       }
@@ -244,6 +254,9 @@
         if (pageTitleMatches[a._page_rk] !== pageTitleMatches[b._page_rk]) {
           return pageTitleMatches[b._page_rk] - pageTitleMatches[a._page_rk];
         }
+        // Keep across-chapter matches, but let readers jump straight to a
+        // paragraph containing all their terms when one is available.
+        if (!!a.matches.length !== !!b.matches.length) return a.matches.length ? -1 : 1;
         return a._page_rk - b._page_rk;
       })
       .slice(0, maxPageResults)

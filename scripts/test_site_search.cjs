@@ -167,6 +167,21 @@ async function checkLanguageMetadata() {
   }));
   for (const uiLanguage of ['en', 'zh-cn']) {
     const search = load(data, uiLanguage), oldSearch = load(oldData, uiLanguage);
+    // A tutorial can have fewer matching chapters than a long application
+    // note. Match the start of the actual title before counting chapters.
+    const rank = load({
+      '/many/': {title: '用反馈增益训练小车', data: {
+        'a#反馈增益一': '改大一点', 'b#反馈增益二': '改小一点'}},
+      '/prefix/': {title: '反馈增益入门', data: {'x#起点': '观察小车'}},
+      '/exact/': {title: '反馈增益', data: {'x#起点': '设置旋钮'}},
+      '/across/': {title: '跨章', data: {'a#开头': 'left', 'b#结尾': 'right'}},
+      '/together/': {title: '同段', data: {'c#比较': 'left and right'}},
+      '/full/': {title: '用 APG 解题', data: {'a#APG 示例': '两秒'}},
+      '/latin/': {title: 'APG 入门', data: {'b#入门': '三米'}}
+    }, uiLanguage);
+    assert.deepEqual((await rank('反馈增益')).map(group => group.route), ['/exact/', '/prefix/', '/many/']);
+    assert.deepEqual((await rank('  ａｐｇ ')).map(group => group.route), ['/latin/', '/full/']);
+    assert.deepEqual((await rank('left right')).map(group => group.route), ['/together/', '/across/']);
     const groups = await search('qk');
     const chinese = groups.find(group => group.route === '/manual/zh/guide/');
     assert(chinese && chinese.matches.length, 'Chinese chapter fixture was not returned');

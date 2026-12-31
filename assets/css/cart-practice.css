@@ -1,0 +1,88 @@
+/* Screen disclosures and the separate print key use the same answer text. */
+@media screen {
+  main:has(.cart-sheet) > h1 {
+    font-size: clamp(1.7rem, 6vw, 2.25rem);
+    line-height: 1.35;
+    text-wrap: balance;
+  }
+  main:has(.cart-sheet) > h1 + div:empty { margin-bottom: 1.5rem; }
+  .content .cart-sheet h2 {
+    margin: 0 0 .45em;
+    padding: 0;
+    border: 0;
+    font-size: 1.25em;
+    line-height: 1.5;
+    text-wrap: balance;
+  }
+  .content .cart-sheet p { margin: .5em 0; line-height: 1.8; }
+  .cart-sheet section { padding-block: 1.3em; border-top: 1px solid var(--chase-border); }
+  .cart-sheet nav { display: flex; flex-wrap: wrap; gap: .3em 1.25em; margin-block: .8em; }
+  .content .cart-sheet :is(summary, a) {
+    min-height: 44px;
+    padding-block: .5em;
+    cursor: pointer;
+    color: var(--chase-accent);
+    font-weight: 600;
+    line-height: 1.6;
+    text-underline-offset: .25em;
+  }
+  .content .cart-sheet a { display: inline-block; text-decoration: underline; }
+  .content .cart-sheet summary { text-wrap: balance; }
+  .content .cart-sheet details {
+    margin: .7em 0 0;
+    padding: .15em clamp(.6rem, 3vw, 1.1em);
+    color: var(--chase-text);
+    background: var(--chase-surface);
+    border: 1px solid var(--chase-border);
+    border-radius: .65em;
+  }
+  .content .cart-sheet details[open] { padding-bottom: .4em; }
+  .content .cart-sheet details[open] summary { border-bottom: 1px solid var(--chase-border); }
+  .content .cart-sheet :is(a,summary):focus-visible,
+  .content .cart-sheet h2:target {
+    outline: 3px solid var(--chase-accent);
+    outline-offset: 3px;
+  }
+  .cart-sheet__print { display: none; }
+}
+@media (forced-colors: active) {
+  .content .cart-sheet :is(a,summary):focus-visible,
+  .content .cart-sheet h2:target { outline-color: Highlight; }
+}
+@page { size: auto; margin: 13mm 15mm; }
+@media print {
+  article main#content:has(.cart-sheet) {
+    font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  article main#content:has(.cart-sheet) > :is(br, div:empty),
+  .cart-sheet .cart-sheet__intro,
+  .cart-sheet nav,
+  .cart-sheet section details { display: none !important; }
+  article main#content:has(.cart-sheet) h1 {
+    font-size: 18pt !important;
+    line-height: 1.4;
+    margin: 0 0 2mm;
+  }
+  .content .cart-sheet {
+    font: 11.5pt/1.56 "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .content .cart-sheet p { margin: 1mm 0; line-height: 1.56; }
+  .content .cart-sheet :is(h2, h3) {
+    font-size: 12pt;
+    line-height: 1.35;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .cart-sheet :is(section, .cart-sheet__answers > div) {
+    break-inside: avoid-page;
+    border-top: 1px solid #899baa;
+    margin-top: 2.6mm;
+    padding-top: 1.8mm;
+  }
+  .cart-sheet__space { height: 13mm; }
+  .cart-sheet__answers { break-before: page; }
+  .content .cart-sheet__answers h2 { font-size: 18pt; text-align: center; }
+  .content .cart-sheet__answers > div { margin-top: 4mm; padding-block: 3.5mm; }
+  .content .cart-sheet__answers p { font-size: 12pt; line-height: 1.65; }
+}

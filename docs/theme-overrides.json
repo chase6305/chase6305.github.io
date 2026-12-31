@@ -13,6 +13,7 @@
         "Use repository-owned normalized technical/CJK encoder",
         "Require all query terms instead of silent partial suggestions",
         "Rank page titles, chapter headings, then body matches",
+        "Prefer a whole title or its opening phrase and break remaining ties with a direct excerpt before dispersed term matches",
         "Deduplicate chapter destinations and retain page-only results",
         "Validate HTTP status and data shape before building indexes",
         "Build indexes in cooperatively scheduled chapter-sized batches to keep the dialog responsive",
@@ -56,7 +57,8 @@
       "upstream": "assets/json/search-data.json",
       "local": "assets/json/search-data.json",
       "changes": [
-        "Include the shared canonical blog, learning paths and experiment directory in both language search indexes",
+        "Include the canonical blog, learning paths, experiment directory, two-second cart primer and its practice questions in both language search indexes",
+        "Prepend optional reader-facing summaries to existing chapter text in the content index and reject missing chapter destinations",
         "Retain language-specific pages, exclusion rules and glossary handling",
         "Emit each page’s declared content language, falling back to its site locale"
       ]
@@ -74,7 +76,10 @@
       "local": "assets/js/core/toc-scroll.js",
       "changes": [
         "Mark the chapter at the reading edge after scrolling, fragment navigation or layout changes",
-        "Keep the current desktop chapter visible inside its own list while preserving independent pointer and keyboard navigation"
+        "Keep the current desktop chapter visible inside its own list while preserving independent pointer and keyboard navigation",
+        "Open the mobile chapter list at the same reading edge, retaining native navigation and math labels",
+        "Keep the chapter dialog open when the wider layout still offers its trigger",
+        "Reveal keyboard focus after the chapter list reflows while respecting independent scrolling"
       ]
     },
     {
@@ -135,6 +140,7 @@
       "local": "assets/js/core/menu.js",
       "changes": [
         "Synchronize mobile navigation visibility, aria-expanded and inert background state",
+        "Release the site drawer before navigating to the article contents, including the native fragment fallback",
         "Trap mobile overlay focus while preserving separate search dialog navigation",
         "Close the overlay synchronously before printing so article content remains available to tagged PDF output",
         "Release scroll locking and restore the menu entry after print only when the reader has retained focus",
@@ -166,7 +172,8 @@
       "upstream": "layouts/_partials/navbar.html",
       "local": "layouts/_partials/navbar.html",
       "changes": [
-        "Render a native disclosure with configured navigation and language links before mobile menu enhancement or when core scripts are unavailable"
+        "Render a native disclosure with configured navigation and language links before mobile menu enhancement or when core scripts are unavailable",
+        "Link long-form posts to their inline table of contents and reserve an optional chapter dialog for narrow screens"
       ]
     },
     {
